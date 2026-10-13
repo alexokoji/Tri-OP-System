@@ -14,6 +14,7 @@ export const MODULES: Record<string, string[]> = {
   performance: ['view', 'set_targets', 'enter_actuals', 'manage'],
   reports: ['view', 'submit', 'review', 'manage'],
   learning: ['view', 'grade', 'results', 'manage'],
+  chat: ['view', 'announce', 'manage'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -42,7 +43,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' || m === 'learning' ? ['manage'] : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' || m === 'learning' ? ['manage'] : m === 'chat' ? ['view', 'manage'] : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -146,6 +147,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
     if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director'].includes(r.key)) {
       r.scopeOverrides = { ...r.scopeOverrides, learning: r.key === 'customer_experience_lead' ? 'department' : 'own' };
     }
+    // Team chat: every member of staff chats; management announces; HR administers (export, retention, access).
+    const CHAT: Record<string, string[]> = { hr_officer: ['view', 'announce', 'manage'], group_executive: ['view', 'announce'], company_executive: ['view', 'announce'], operations_director: ['view', 'announce'] };
+    r.grants = { ...r.grants, chat: CHAT[r.key] ?? ['view'] };
     // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
     const CX: Record<string, string[]> = {
       customer_experience: ['view', 'create', 'edit', 'assign', 'export'], customer_experience_lead: ['view', 'create', 'edit', 'assign', 'manage', 'export'],

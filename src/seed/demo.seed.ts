@@ -17,6 +17,7 @@ import { ReportingService } from '../modules/reporting/reporting.service';
 import { periodContaining } from '../modules/reporting/periods';
 import { LearningService } from '../modules/learning/learning.service';
 import { AssessmentsService } from '../modules/learning/assessments.service';
+import { ChatService } from '../modules/chat/chat.service';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
@@ -402,7 +403,7 @@ export async function seedDemo(app: INestApplication) {
       { kind: 'multi', prompt: 'Which of these belong in a good follow-up message?', options: [{ key: 'a', text: 'What was agreed' }, { key: 'b', text: 'An apology for everything' }, { key: 'c', text: 'The next step and date' }], correct: ['a', 'c'], points: 3 },
       { kind: 'short', prompt: 'In two sentences, describe how you would calm an upset client.', points: 5 },
     ]);
-    const asm = await tests.create(prog.id, { bank_id: bank.id, title: 'Client service check', question_count: 4, duration_minutes: 20, max_attempts: 2, closes_at: inDays(10), weight: 2 }, hr);
+    const asm = await tests.create(prog.id, { bank_id: bank.id, title: 'Client service check', question_count: 6, duration_minutes: 20, max_attempts: 2, closes_at: inDays(10), weight: 2 }, hr);
     await tests.setStatus(asm.id, 'published', hr);
     ids.assessment = asm.id;
   });
@@ -429,6 +430,33 @@ export async function seedDemo(app: INestApplication) {
     for (const q of await tests.gradingQueue()) {
       if (q.person.startsWith('Sade')) await tests.grade(hr, q.id, Object.fromEntries(q.to_mark.map((m: any) => [m.question_id, m.points - 1])));
     }
+  });
+
+  // Team chat: standing channels filled from the org chart, an announcement, a thread, a direct message, a shared task
+  const chat = app.get(ChatService);
+  const cu: Record<string, any> = {};
+  for (const e of ['coo@triconna.demo', 'hod.sales@triconna.demo', 'sales1@triconna.demo', 'sales2@triconna.demo', 'sales.manager@triconna.demo']) cu[e] = await authSvc.loadUser(idCache[e], co.id);
+  await db.runInTenant(co.id, undefined, async () => { await chat.syncMemberships(); });
+  const chans: Record<string, string> = {};
+  await as('coo@triconna.demo', async () => {
+    for (const c of await chat.listChannels(cu['coo@triconna.demo'])) chans[c.name] = c.id;
+    const m = await chat.post(cu['coo@triconna.demo'], chans['announcements'], { body: 'Welcome to Tri-OP. Please keep chat to work matters and use threads for replies.' });
+    await chat.pin(cu['coo@triconna.demo'], m.id, true);
+  });
+  await as('sales.manager@triconna.demo', async () => {
+    const mgr = cu['sales.manager@triconna.demo'];
+    const sales = (await chat.listChannels(mgr)).find((c: any) => c.name === 'Sales team')!;
+    chans['Sales team'] = sales.id;
+    const root = await chat.post(mgr, sales.id, { body: 'Site inspection for Sky View is on Saturday. @sales1 @sales2 please confirm who is driving.' });
+    await chat.react(mgr, root.id, '👍', true);
+    const t = (await db.one(`SELECT id FROM tasks WHERE title ILIKE 'Site survey%' LIMIT 1`));
+    if (t) await chat.post(mgr, sales.id, { body: 'The survey task for reference.', link: { entity_type: 'task', entity_id: t.id } }).catch(() => undefined);
+    ids.chatRoot = root.id;
+  });
+  await as('sales1@triconna.demo', async () => {
+    await chat.post(cu['sales1@triconna.demo'], chans['Sales team'], { body: 'I can drive. Leaving at 7am from the office.', parent_id: ids.chatRoot });
+    const dm = await chat.openConversation(cu['sales1@triconna.demo'], [idCache['sales2@triconna.demo']]);
+    await chat.post(cu['sales1@triconna.demo'], dm.id, { body: 'Can you cover my follow-ups on Friday?' });
   });
   // Scorecards now include training, so check for alerts again once everything is in
   await db.runInTenant(co.id, undefined, async () => { await perf.runAlerts(true); });

@@ -236,7 +236,8 @@ describe('Realtor network (TARP)', () => {
 
   describe('Reports (RLT-10, RLT-11)', () => {
     it('reports recruitment by source and campaign with cost per recruit and conversion', async () => {
-      const rep = (await c.get(RD, '/realtors/reports/recruitment')).body;
+      const to = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);          // events set a few hours ahead can fall on the next UTC day
+      const rep = (await c.get(RD, `/realtors/reports/recruitment?to=${to}`)).body;
       const camp = rep.by_campaign.find((x: any) => x.id === consultantId);
       expect(camp.recruits).toBeGreaterThan(0);
       expect(camp.cost_per_recruit_kobo).toBe(Math.round(200_000_00 / camp.recruits));

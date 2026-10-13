@@ -9,7 +9,7 @@ Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Pro
 ```bash
 npm install
 npm run dev          # builds, then starts on :3000 in demo mode with synthetic seed data
-npm test             # 284 tests against an in-memory Postgres
+npm test             # 328 tests against an in-memory Postgres
 ```
 
 Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
@@ -64,7 +64,8 @@ Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
 | Performance management (PRF) | ✅ | KPI library tied to live system data (sales, collections, tasks, attendance, tickets, CSAT, realtors, time) or entered by hand, assigned by role with weights; monthly/quarterly targets per person or department; traffic-light scorecards judged against the pace expected so far in the period; department scorecards and a company overview; sales targets per officer and team (CRM-08, also on the sales dashboard); alerts to the line manager for underperformance and missed deadlines, once per person and period. Not built: appraisal cycles (PRF-03, P3). |
 | Departmental reporting (RPT) | ✅ | Report templates built as forms (follow-up items, text, numbers, figures tables, declaration), with the weekly, monthly and annual departmental reports ready-made; reports raised automatically each period for department heads (or named roles/people), with deadlines; draft → submit → accept/return by the line manager (else department head, else a company executive); every decision kept; reminders, overdue notices and escalation; the register of who owes what, when it arrived and whether it was late (replaces TR-OPS-REG-001); figures pre-filled from system data (P2), open follow-ups carried forward from the last report, and ad-hoc requests. Not built: the executive digest (P3). |
 | Learning & development (LND) | ✅ | Quarterly programmes with a cohort (everyone, departments, roles or named people) and weighted continuous assessment; sessions with invitations, RSVP, reschedule/cancel notices and attendance; materials by link and a required reading list; assignments with late handling and marking; question banks (single choice, multiple answer, short answer); timed, randomised assessments with server-kept clocks, automatic marking, manual marking of short answers and results rules; per-person training record and quarter results; certificates; reminders; training attendance and results feed the performance scorecards. Not built: uploading files (materials and submissions are links), the shared calendar service with Realtor events (sessions have their own calendar feed). |
-| Team chat | ⬜ | Planned; see the build plan. |
+| Team chat (CHAT) | ✅ | Public, private, direct and group conversations; standing #general, #announcements (management post, anyone replies in a thread) and a channel per department kept in step with the org chart (leavers and transfers handled); threads, edits with history, soft deletes, reactions, pins, @mentions and notifications, mute, unread counts and read state; records (task, project, ticket, lead) shared into a conversation without granting access; message → task; search that honours membership; presence that follows clock-in; admin export (JSON/CSV, never direct or group chats), retention by channel or company, and revoking a leaver's access. No external guests. Not built: live push delivery (clients sync by sequence number for now; WebSocket/SSE arrives with the frontend), Slack history import (P2), calls (P3), file upload (attachments are links). |
+
 
 ## Preview deployment
 
