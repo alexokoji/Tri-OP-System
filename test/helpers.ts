@@ -25,6 +25,7 @@ export async function boot(): Promise<Ctx> {
   process.env.MFA_ENFORCE = 'false';
   process.env.JWT_SECRET = 'test-secret-test-secret-test-secret-123456';
   delete process.env.DATABASE_URL;
+  process.env.STORAGE_DRIVER = 'memory'; process.env.EMAIL_DRIVER = 'memory'; process.env.SMS_DRIVER = 'memory';
   const app = await createApp({ logger: false, seed: true });
   await app.listen(0, '127.0.0.1');
   const db = app.get(DbService);

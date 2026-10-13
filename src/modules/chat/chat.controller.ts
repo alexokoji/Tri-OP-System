@@ -14,7 +14,8 @@ class MembersDto extends createZodDto(z.object({ user_ids: z.array(uuid).min(1).
 class RoleDto extends createZodDto(z.object({ role: z.enum(['member', 'admin']) })) {}
 class MuteDto extends createZodDto(z.object({ muted: z.boolean() })) {}
 class ReadDto extends createZodDto(z.object({ up_to_seq: z.number().int().min(0).optional() })) {}
-const attachment = z.object({ name: z.string().min(1).max(200), url: z.string().url(), size_bytes: z.number().int().min(0).optional(), content_type: z.string().max(100).optional() });
+const attachment = z.object({ file_id: uuid.optional(), name: z.string().min(1).max(200).optional(), url: z.string().url().optional(), size_bytes: z.number().int().min(0).optional(), content_type: z.string().max(100).optional() })
+  .refine((a) => a.file_id || (a.name && a.url), 'Attach an uploaded file (file_id) or give a name and link');
 class PostDto extends createZodDto(z.object({
   body: z.string().max(4000), parent_id: uuid.optional(), mentions: z.array(uuid).max(50).optional(), mention_all: z.boolean().optional(), attachments: z.array(attachment).max(5).optional(),
   link: z.object({ entity_type: z.enum(['task', 'project', 'ticket', 'lead']), entity_id: uuid }).optional(),

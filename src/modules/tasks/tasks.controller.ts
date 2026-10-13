@@ -24,7 +24,7 @@ class MoveDto extends createZodDto(z.object({ status, before_task_id: z.string()
 class CommentDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), mentions: z.array(z.string().uuid()).max(20).optional() })) {}
 class ItemDto extends createZodDto(z.object({ text: z.string().min(1).max(300) })) {}
 class TickDto extends createZodDto(z.object({ done: z.boolean() })) {}
-class AttachmentDto extends createZodDto(z.object({ file_ref: z.string().min(3), file_name: z.string().min(1), mime_type: z.string().optional(), size_bytes: z.number().int().min(0).optional() })) {}
+class AttachmentDto extends createZodDto(z.object({ file_ref: z.string().min(3), file_name: z.string().min(1).optional(), mime_type: z.string().optional(), size_bytes: z.number().int().min(0).optional() })) {}
 class FollowerDto extends createZodDto(z.object({ user_id: z.string().uuid().optional() })) {}
 class DependencyDto extends createZodDto(z.object({ depends_on_id: z.string().uuid() })) {}
 class ViewDto extends createZodDto(z.object({ name: z.string().min(2).max(60), filters: z.record(z.any()), shared: z.boolean().default(false) })) {}

@@ -16,6 +16,8 @@ const audience = z.discriminatedUnion('type', [
 const weights = z.object({ attendance: z.number(), assignments: z.number(), assessments: z.number(), reading: z.number() });
 const quarter = z.string().regex(/^\d{4}-Q[1-4]$/, 'Use YYYY-Qn');
 const when = z.string().datetime();
+/** A web link, or `file:<id>` for a file uploaded through POST /files. */
+const linkOrFile = z.string().refine((v) => /^file:[0-9a-f-]{36}$/i.test(v) || /^https?:\/\/\S+$/.test(v), 'Give a web link, or the ref of an uploaded file');
 
 class ProgrammeDto extends createZodDto(z.object({ title: z.string().min(3).max(120), theme: z.string().max(200).optional(), quarter, description: z.string().max(2000).optional(), audience: audience.optional(), weights: weights.optional(), pass_mark: z.number().int().min(1).max(100).optional(), owner_id: z.string().uuid().optional() })) {}
 class ProgrammePatchDto extends createZodDto(z.object({ title: z.string().min(3).max(120), theme: z.string().max(200), description: z.string().max(2000), audience, weights, pass_mark: z.number().int().min(1).max(100), owner_id: z.string().uuid() }).partial()) {}
@@ -24,10 +26,10 @@ class SessionPatchDto extends createZodDto(z.object({ title: z.string().min(3).m
 class RsvpDto extends createZodDto(z.object({ response: z.enum(['yes', 'no']) })) {}
 class InviteDto extends createZodDto(z.object({ user_ids: z.array(z.string().uuid()).min(1).max(500) })) {}
 class AttendanceDto extends createZodDto(z.object({ marks: z.array(z.object({ user_id: z.string().uuid(), status: z.enum(['present', 'late', 'absent', 'excused']), note: z.string().max(300).optional() })).min(1).max(500) })) {}
-class MaterialDto extends createZodDto(z.object({ title: z.string().min(2).max(160), kind: z.enum(['link', 'document', 'video', 'reading']).optional(), url: z.string().url(), description: z.string().max(1000).optional(), required: z.boolean().optional(), session_id: z.string().uuid().optional(), position: z.number().int().optional() })) {}
+class MaterialDto extends createZodDto(z.object({ title: z.string().min(2).max(160), kind: z.enum(['link', 'document', 'video', 'reading']).optional(), url: linkOrFile, description: z.string().max(1000).optional(), required: z.boolean().optional(), session_id: z.string().uuid().optional(), position: z.number().int().optional() })) {}
 class DoneDto extends createZodDto(z.object({ done: z.boolean() })) {}
 class AssignmentDto extends createZodDto(z.object({ title: z.string().min(3).max(160), instructions: z.string().max(4000).optional(), due_at: when, max_score: z.number().positive().max(1000).optional(), weight: z.number().int().min(1).max(10).optional(), allow_late: z.boolean().optional(), session_id: z.string().uuid().optional() })) {}
-class SubmissionDto extends createZodDto(z.object({ content: z.string().max(20000).optional(), url: z.string().url().optional() })) {}
+class SubmissionDto extends createZodDto(z.object({ content: z.string().max(20000).optional(), url: linkOrFile.optional() })) {}
 class GradeSubmissionDto extends createZodDto(z.object({ score: z.number().min(0), feedback: z.string().max(4000).optional() })) {}
 class BankDto extends createZodDto(z.object({ title: z.string().min(3).max(120), description: z.string().max(500).optional() })) {}
 const question = z.object({ kind: z.enum(['mcq', 'multi', 'short']), prompt: z.string().min(3).max(2000), options: z.array(z.object({ key: z.string().min(1).max(10), text: z.string().min(1).max(500) })).optional(), correct: z.array(z.string()).optional(), points: z.number().positive().max(100).optional(), explanation: z.string().max(1000).optional() });

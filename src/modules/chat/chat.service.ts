@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
+import { FilesService } from '../../platform/files/files.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { CxService } from '../cx/cx.service';
@@ -13,15 +14,20 @@ const MAX_BODY = 4000;
 const MAX_GROUP = 9;                                         // including the person starting it
 const PAGE = 50;
 
-export interface PostInput { body: string; parent_id?: string; mentions?: string[]; mention_all?: boolean; attachments?: { name: string; url: string; size_bytes?: number; content_type?: string }[]; link?: { entity_type: 'task' | 'project' | 'ticket' | 'lead'; entity_id: string } }
+export interface PostInput { body: string; parent_id?: string; mentions?: string[]; mention_all?: boolean; attachments?: { file_id?: string; name?: string; url?: string; size_bytes?: number; content_type?: string }[]; link?: { entity_type: 'task' | 'project' | 'ticket' | 'lead'; entity_id: string } }
 
 /**
  * Team chat: channels (public, private, direct, group) with threads, reactions, mentions, pins and shared records. Staff only.
  * Delivery is by request for now (cursor-based sync); live push is added with the frontend.
  */
 @Injectable()
-export class ChatService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private tasks: TasksService, private projects: ProjectsService, private cx: CxService) {}
+export class ChatService implements OnModuleInit {
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private tasks: TasksService, private projects: ProjectsService, private cx: CxService, private files: FilesService) {}
+
+  onModuleInit() {
+    // A file in a message can be opened by whoever can read that message
+    this.files.registerOwner('chat_message', async (user, id) => { try { await this.message(user, id, 'read'); return true; } catch { return false; } });
+  }
 
   private isManager = (u: AuthUser) => this.policy.can(u, 'chat', 'manage');
   private canAnnounce = (u: AuthUser) => this.policy.can(u, 'chat', 'announce');
@@ -275,7 +281,7 @@ export class ChatService {
         deleted, body: deleted ? null : r.body, mention_all: deleted ? false : r.mention_all,
         mentions: deleted ? [] : mentions.filter((x) => x.message_id === r.id).map((x) => ({ id: x.id, name: x.full_name })),
         reactions: deleted ? [] : reactions.filter((x) => x.message_id === r.id).map((x) => ({ emoji: x.emoji, count: x.n, mine: x.mine })),
-        attachments: deleted ? [] : attachments.filter((x) => x.message_id === r.id).map(({ message_id, ...a }) => a),
+        attachments: deleted ? [] : attachments.filter((x) => x.message_id === r.id).map(({ message_id, ...a }) => ({ ...a, download_url: this.files.link(a.url) })),
         links: deleted ? [] : links.filter((x) => x.message_id === r.id).map(({ message_id, ...l }) => l),
         reply_count: rep?.n ?? 0, last_reply_at: rep?.last_at ?? null,
       };
@@ -320,7 +326,14 @@ export class ChatService {
     const msg = await this.db.one(`INSERT INTO chat_messages (company_id, channel_id, author_id, parent_id, body, mention_all) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, channelId, user.id, i.parent_id ?? null, body, !!i.mention_all]);
     for (const x of mentioned) await this.db.query(`INSERT INTO chat_mentions (message_id, user_id, company_id) VALUES ($1,$2,$3)`, [msg.id, x, this.db.companyId]);
-    for (const a of (i.attachments ?? []).slice(0, 5)) await this.db.query(`INSERT INTO chat_attachments (company_id, message_id, name, url, size_bytes, content_type) VALUES ($1,$2,$3,$4,$5,$6)`, [this.db.companyId, msg.id, a.name, a.url, a.size_bytes ?? null, a.content_type ?? null]);
+    for (const a of (i.attachments ?? []).slice(0, 5)) {
+      let name = a.name, url = a.url, size = a.size_bytes ?? null, type = a.content_type ?? null;
+      if (a.file_id) {
+        const f = await this.files.attach(`file:${a.file_id}`, 'chat_message', msg.id, user);
+        name = f.name; url = `file:${a.file_id}`; size = f.size_bytes; type = f.content_type;
+      } else if (!name || !url) throw new BadRequestException('An attachment needs an uploaded file or a name and link');
+      await this.db.query(`INSERT INTO chat_attachments (company_id, message_id, name, url, size_bytes, content_type) VALUES ($1,$2,$3,$4,$5,$6)`, [this.db.companyId, msg.id, name, url, size, type]);
+    }
     if (i.link) await this.db.query(`INSERT INTO chat_links (company_id, message_id, entity_type, entity_id, label) VALUES ($1,$2,$3,$4,$5)`, [this.db.companyId, msg.id, i.link.entity_type, i.link.entity_id, label]);
     await this.db.query(`UPDATE chat_members SET last_read_seq = greatest(last_read_seq, $3) WHERE channel_id = $1 AND user_id = $2`, [channelId, user.id, msg.seq]);
 

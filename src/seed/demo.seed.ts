@@ -201,8 +201,8 @@ export async function seedDemo(app: INestApplication) {
         await db.query(`INSERT INTO holidays (company_id, holiday_date, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [co.id, `${y}-${md}`, name]);
       }
     }
-    await hrs.addDocument(empIds['staff@triconna.demo'], { doc_type: 'contract', title: 'Employment contract (fixed term)', file_ref: 'demo/contract-staff.pdf', expires_on: new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10) }, userIdOf('hr@triconna.demo'));
-    await hrs.addDocument(empIds['finance1@triconna.demo'], { doc_type: 'certificate', title: 'ICAN certificate', file_ref: 'demo/ican-finance1.pdf' }, userIdOf('hr@triconna.demo'));
+    await hrs.addDocument(empIds['staff@triconna.demo'], { doc_type: 'contract', title: 'Employment contract (fixed term)', file_ref: 'demo/contract-staff.pdf', expires_on: new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10) }, { id: userIdOf('hr@triconna.demo') });
+    await hrs.addDocument(empIds['finance1@triconna.demo'], { doc_type: 'certificate', title: 'ICAN certificate', file_ref: 'demo/ican-finance1.pdf' }, { id: userIdOf('hr@triconna.demo') });
     const ann = await hrs.publishAnnouncement({ title: 'Updated code of conduct', body: 'Please read the updated code of conduct and acknowledge it.', requires_ack: true }, userIdOf('hr@triconna.demo'));
     await db.query(`INSERT INTO announcement_reads (announcement_id, user_id, company_id, read_at, acknowledged_at) VALUES ($1,$2,$3,now(),now())`, [ann.id, userIdOf('coo@triconna.demo'), co.id]);
     // Attendance for the last 10 working days

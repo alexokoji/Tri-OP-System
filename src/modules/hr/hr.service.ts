@@ -1,9 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { decryptJson, encryptJson } from '../../common/crypto';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
+import { FilesService } from '../../platform/files/files.service';
+import { fileIdOf } from '../../platform/files/sniff';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
@@ -16,8 +18,16 @@ export interface EmployeeInput {
 export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string }
 
 @Injectable()
-export class HrService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService) {}
+export class HrService implements OnModuleInit {
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService) {}
+
+  onModuleInit() {
+    // Employees open their own documents; HR opens everyone's
+    this.files.registerOwner('employee_document', async (user, employeeId) => {
+      if (this.policy.can(user, 'hr', 'documents')) return true;
+      return !!(await this.db.one(`SELECT 1 FROM employees WHERE id = $1 AND user_id = $2`, [employeeId, user.id]));
+    });
+  }
 
   async employeeOfUser(userId: string) {
     return this.db.one(`SELECT * FROM employees WHERE user_id = $1`, [userId]);
@@ -129,9 +139,14 @@ export class HrService {
 
   // ───────── Document vault (HR-02) ─────────
 
-  async addDocument(employeeId: string, d: { doc_type: string; title: string; file_ref: string; file_name?: string; mime_type?: string; issued_on?: string; expires_on?: string }, actorId: string) {
+  async addDocument(employeeId: string, d: { doc_type: string; title: string; file_ref: string; file_name?: string; mime_type?: string; issued_on?: string; expires_on?: string }, actor: Pick<AuthUser, 'id'>) {
+    const actorId = actor.id;
     const e = await this.db.one(`SELECT id FROM employees WHERE id = $1`, [employeeId]);
     if (!e) throw new NotFoundException('Employee not found');
+    if (fileIdOf(d.file_ref)) {
+      const f = await this.files.attach(d.file_ref, 'employee_document', employeeId, actor);
+      d = { ...d, file_name: d.file_name ?? f.name, mime_type: f.content_type };
+    }
     const row = await this.db.one(
       `INSERT INTO employee_documents (company_id, employee_id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, uploaded_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
@@ -145,7 +160,7 @@ export class HrService {
     const e = await this.db.one(`SELECT id, user_id FROM employees WHERE id = $1`, [employeeId]);
     if (!e) throw new NotFoundException('Employee not found');
     if (e.user_id !== user.id && !this.policy.can(user, 'hr', 'documents')) throw new ForbiddenException('Restricted to the employee and HR');
-    const rows = await this.db.rows(`SELECT id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, created_at FROM employee_documents WHERE employee_id = $1 ORDER BY created_at DESC`, [employeeId]);
+    const rows = await this.db.rows(`SELECT id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, created_at FROM employee_documents WHERE employee_id = $1 ORDER BY created_at DESC`, [employeeId]).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
     await this.audit.record({ action: 'employee_document.accessed', entity: 'employee', entityId: employeeId, meta: { count: rows.length, by: user.email } });
     return rows;
   }

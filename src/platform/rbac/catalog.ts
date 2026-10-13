@@ -15,6 +15,7 @@ export const MODULES: Record<string, string[]> = {
   reports: ['view', 'submit', 'review', 'manage'],
   learning: ['view', 'grade', 'results', 'manage'],
   chat: ['view', 'announce', 'manage'],
+  files: ['upload', 'manage'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -147,6 +148,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director'].includes(r.key)) {
       r.scopeOverrides = { ...r.scopeOverrides, learning: r.key === 'customer_experience_lead' ? 'department' : 'own' };
     }
+    r.grants = { ...r.grants, files: ['upload'] };          // everyone can upload; only IT (all actions) sees storage use and can delete
     // Team chat: every member of staff chats; management announces; HR administers (export, retention, access).
     const CHAT: Record<string, string[]> = { hr_officer: ['view', 'announce', 'manage'], group_executive: ['view', 'announce'], company_executive: ['view', 'announce'], operations_director: ['view', 'announce'] };
     r.grants = { ...r.grants, chat: CHAT[r.key] ?? ['view'] };

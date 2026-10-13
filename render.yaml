@@ -14,3 +14,8 @@ services:
         generateValue: true
       - key: TRIPAY_WEBHOOK_SECRET
         generateValue: true
+      # For a real installation, also set (see docs/files-email-sms.md):
+      #   STORAGE_DRIVER=s3 with S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION (and S3_ENDPOINT for non-AWS stores)
+      #   EMAIL_DRIVER=smtp|sendgrid with its credentials, EMAIL_FROM
+      #   SMS_DRIVER=termii|africastalking|twilio with its credentials, SMS_SENDER_ID
+      #   MESSAGING_WEBHOOK_SECRET (long random string) if delivery reports are used

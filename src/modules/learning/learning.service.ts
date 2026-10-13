@@ -1,7 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
+import { FilesService } from '../../platform/files/files.service';
+import { fileIdOf } from '../../platform/files/sniff';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
@@ -20,8 +22,20 @@ export interface Progress { user_id: string; attendance: number | null; assignme
  * continuous assessment per person, certificates, and the training record. Assessments live in AssessmentsService.
  */
 @Injectable()
-export class LearningService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private assessments: AssessmentsService) {}
+export class LearningService implements OnModuleInit {
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private assessments: AssessmentsService, private files: FilesService) {}
+
+  onModuleInit() {
+    this.files.registerOwner('lnd_material', async (user, id) => {
+      const m = await this.db.one(`SELECT programme_id FROM lnd_materials WHERE id = $1`, [id]);
+      if (!m) return false;
+      try { await this.visibleProgramme(user, m.programme_id); return true; } catch { return false; }
+    });
+    this.files.registerOwner('lnd_submission', async (user, id) => {
+      const s = await this.db.one(`SELECT user_id FROM lnd_submissions WHERE id = $1`, [id]);
+      return !!s && (s.user_id === user.id || this.policy.can(user, 'learning', 'grade') || this.isManager(user));
+    });
+  }
 
   // ───────── Cohorts ─────────
 
@@ -239,6 +253,7 @@ export class LearningService {
     if (i.session_id && !(await this.db.one(`SELECT 1 FROM lnd_sessions WHERE id = $1 AND programme_id = $2`, [i.session_id, programmeId]))) throw new BadRequestException('That session is not part of this programme');
     const m = await this.db.one(`INSERT INTO lnd_materials (company_id, programme_id, session_id, title, kind, url, description, required, position, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [this.db.companyId, programmeId, i.session_id ?? null, i.title, i.kind ?? 'link', i.url, i.description ?? null, i.required ?? false, i.position ?? 0, user.id]);
+    if (fileIdOf(i.url)) await this.files.attach(i.url, 'lnd_material', m.id, user);
     await this.audit.record({ action: 'lnd.material_added', entity: 'lnd_material', entityId: m.id, after: { title: i.title, required: m.required } });
     return m;
   }
@@ -253,7 +268,7 @@ export class LearningService {
     await this.visibleProgramme(user, programmeId);
     return this.db.rows(
       `SELECT m.id, m.title, m.kind, m.url, m.description, m.required, m.session_id, m.position, (mp.user_id IS NOT NULL) AS completed, mp.completed_at
-         FROM lnd_materials m LEFT JOIN lnd_material_progress mp ON mp.material_id = m.id AND mp.user_id = $2 WHERE m.programme_id = $1 ORDER BY m.position, m.title`, [programmeId, user.id]);
+         FROM lnd_materials m LEFT JOIN lnd_material_progress mp ON mp.material_id = m.id AND mp.user_id = $2 WHERE m.programme_id = $1 ORDER BY m.position, m.title`, [programmeId, user.id]).then((r) => r.map((m: any) => ({ ...m, download_url: this.files.link(m.url) })));
   }
 
   async setMaterialDone(user: AuthUser, id: string, done: boolean) {
@@ -304,7 +319,7 @@ export class LearningService {
     if (this.policy.can(user, 'learning', 'grade')) {
       const cohort = await this.cohort(audience);
       const subs = await this.db.rows<any>(`SELECT s.id, s.user_id, u.full_name AS person, s.content, s.url, s.submitted_at, s.late, s.status, s.score, s.feedback FROM lnd_submissions s JOIN users u ON u.id = s.user_id WHERE s.assignment_id = $1 ORDER BY s.submitted_at`, [id]);
-      out.submissions = subs.map((s) => ({ ...s, score: num(s.score) }));
+      out.submissions = subs.map((s) => ({ ...s, score: num(s.score), download_url: this.files.link(s.url) }));
       out.not_submitted = cohort.filter((c) => !subs.some((s) => s.user_id === c.id)).map((c) => ({ user_id: c.id, name: c.full_name }));
     }
     return out;
@@ -323,7 +338,8 @@ export class LearningService {
       `INSERT INTO lnd_submissions (company_id, assignment_id, user_id, content, url, late) VALUES ($1,$2,$3,$4,$5,$6)
        ON CONFLICT (assignment_id, user_id) DO UPDATE SET content = EXCLUDED.content, url = EXCLUDED.url, submitted_at = now(), late = EXCLUDED.late RETURNING *`,
       [this.db.companyId, id, user.id, i.content ?? null, i.url ?? null, late]);
-    return { ...row, score: num(row.score) };
+    if (fileIdOf(i.url)) await this.files.attach(i.url!, 'lnd_submission', row.id, user);
+    return { ...row, score: num(row.score), download_url: this.files.link(row.url) };
   }
 
   async gradeSubmission(user: AuthUser, submissionId: string, i: { score: number; feedback?: string }) {

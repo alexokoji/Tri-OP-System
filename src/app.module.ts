@@ -33,6 +33,11 @@ import { LearningService } from './modules/learning/learning.service';
 import { AssessmentsService } from './modules/learning/assessments.service';
 import { ChatController } from './modules/chat/chat.controller';
 import { ChatService } from './modules/chat/chat.service';
+import { FilesController } from './platform/files/files.controller';
+import { FilesService } from './platform/files/files.service';
+import { StorageService } from './platform/storage/storage.service';
+import { MessagingController } from './platform/messaging/messaging.controller';
+import { MessagingService } from './platform/messaging/messaging.service';
 import { TasksController } from './modules/tasks/tasks.controller';
 import { OpsController } from './modules/ops/ops.controller';
 import { ProjectsController } from './modules/ops/projects.controller';
@@ -61,11 +66,11 @@ import { PublicController } from './platform/public.controller';
 @Module({
   controllers: [
     PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
   ],
   providers: [
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, TasksService, ProjectsService, RecurringService, TimeService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

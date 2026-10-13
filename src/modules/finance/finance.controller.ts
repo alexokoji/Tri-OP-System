@@ -14,7 +14,7 @@ import { LedgerService } from './ledger.service';
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const kobo = z.number().int().positive();
 class OfflinePaymentDto extends createZodDto(z.object({
-  sale_id: z.string().uuid(), amount_kobo: kobo, channel: z.enum(['cash', 'bank_lodgement']), paid_on: date.optional(), note: z.string().optional(),
+  sale_id: z.string().uuid(), amount_kobo: kobo, channel: z.enum(['cash', 'bank_lodgement']), paid_on: date.optional(), note: z.string().optional(), proof_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the proof first and pass the returned ref').optional(),
 })) {}
 class RequisitionDto extends createZodDto(z.object({
   title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(),

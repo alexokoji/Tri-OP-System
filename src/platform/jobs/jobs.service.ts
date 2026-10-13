@@ -7,6 +7,8 @@ import { PerformanceService } from '../../modules/performance/performance.servic
 import { ReportingService } from '../../modules/reporting/reporting.service';
 import { LearningService } from '../../modules/learning/learning.service';
 import { ChatService } from '../../modules/chat/chat.service';
+import { FilesService } from '../files/files.service';
+import { MessagingService } from '../messaging/messaging.service';
 import { RecurringService } from '../../modules/ops/recurring.service';
 import { TasksService } from '../../modules/ops/tasks.service';
 import { CxService } from '../../modules/cx/cx.service';
@@ -23,7 +25,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -54,6 +56,7 @@ export class JobsService implements OnModuleDestroy {
           reports: await this.reporting.runJobs(),
           learning: await this.learning.runJobs(),
           chat: await this.chat.runJobs(),
+          files: await this.files.runJobs(),
           recurring: await this.recurringTasks.runJobs(),
           tasks: await this.tasks.runJobs(),
           cx: await this.cx.runJobs(),
@@ -62,6 +65,7 @@ export class JobsService implements OnModuleDestroy {
         }));
       }
       result.outbox = await this.outbox.relayOnce();
+      result.messaging = await this.messaging.dispatchAll();
       return result;
     } finally {
       this.running = false;

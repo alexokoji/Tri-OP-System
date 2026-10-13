@@ -1,8 +1,10 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { ApprovalsService } from '../../platform/approvals/approvals.service';
+import { FilesService } from '../../platform/files/files.service';
+import { fileIdOf } from '../../platform/files/sniff';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { analyse } from './gantt';
@@ -17,8 +19,12 @@ export interface TaskInput {
 }
 
 @Injectable()
-export class TasksService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private approvals: ApprovalsService) {}
+export class TasksService implements OnModuleInit {
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private approvals: ApprovalsService, private files: FilesService) {}
+
+  onModuleInit() {
+    this.files.registerOwner('task', async (user, id) => !!(await this.requireTask(user, id)));
+  }
 
   // ───────── Visibility ─────────
 
@@ -185,7 +191,7 @@ export class TasksService {
       this.db.rows(`SELECT id, text, done, done_at, sort_order FROM task_checklist_items WHERE task_id = $1 ORDER BY sort_order, id`, [id]),
       this.db.rows(`SELECT u.id, u.full_name FROM task_followers f JOIN users u ON u.id = f.user_id WHERE f.task_id = $1 ORDER BY u.full_name`, [id]),
       this.db.rows(`SELECT c.id, c.body, c.mentions, c.created_at, u.full_name AS author FROM task_comments c JOIN users u ON u.id = c.author_id WHERE c.task_id = $1 ORDER BY c.created_at`, [id]),
-      this.db.rows(`SELECT id, file_name, file_ref, mime_type, size_bytes, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at`, [id]),
+      this.db.rows(`SELECT id, file_name, file_ref, mime_type, size_bytes, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at`, [id]).then((r) => r.map((a: any) => ({ ...a, download_url: this.files.link(a.file_ref) }))),
       this.db.rows(`SELECT p.id, p.title, p.status FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1`, [id]),
       this.db.rows(`SELECT s.id, s.title, s.status FROM task_dependencies d JOIN tasks s ON s.id = d.task_id WHERE d.depends_on_id = $1`, [id]),
       this.db.rows(`SELECT a.id, a.action, a.detail, a.at, u.full_name AS actor FROM task_activity a LEFT JOIN users u ON u.id = a.actor_id WHERE a.task_id = $1 ORDER BY a.id`, [id]),
@@ -231,10 +237,15 @@ export class TasksService {
     return { deleted: true };
   }
 
-  async addAttachment(id: string, a: { file_ref: string; file_name: string; mime_type?: string; size_bytes?: number }, user: AuthUser) {
+  /** `file_ref` is either `file:<id>` from an upload (name, type and size then come from the file) or a link to a file kept elsewhere. */
+  async addAttachment(id: string, a: { file_ref: string; file_name?: string; mime_type?: string; size_bytes?: number }, user: AuthUser) {
     const t = await this.requireTask(user, id);
+    if (fileIdOf(a.file_ref)) {
+      const f = await this.files.attach(a.file_ref, 'task', id, user);
+      a = { file_ref: a.file_ref, file_name: f.name, mime_type: f.content_type, size_bytes: f.size_bytes };
+    } else if (!a.file_name) throw new BadRequestException('Give the file a name');
     const row = await this.db.one(`INSERT INTO task_attachments (company_id, task_id, project_id, file_ref, file_name, mime_type, size_bytes, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [this.db.companyId, id, t.project_id, a.file_ref, a.file_name, a.mime_type ?? null, a.size_bytes ?? null, user.id]);
+      [this.db.companyId, id, t.project_id, a.file_ref, a.file_name!, a.mime_type ?? null, a.size_bytes ?? null, user.id]);
     await this.log(id, t.project_id, user.id, 'attachment_added', { file_name: a.file_name });
     return row;
   }

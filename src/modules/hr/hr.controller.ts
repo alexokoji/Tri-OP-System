@@ -114,7 +114,7 @@ export class HrController {
 
   // ── Document vault (HR-02) ──
   @Post('employees/:id/documents') @Can('hr', 'documents')
-  addDocument(@Param('id') id: string, @Body() dto: DocumentDto, @CurrentUser() u: AuthUser) { return this.hr.addDocument(id, dto, u.id); }
+  addDocument(@Param('id') id: string, @Body() dto: DocumentDto, @CurrentUser() u: AuthUser) { return this.hr.addDocument(id, dto, u); }
 
   @Get('employees/:id/documents')
   async documents(@Param('id') id: string, @CurrentUser() u: AuthUser) { return { data: await this.hr.listDocuments(id, u) }; }

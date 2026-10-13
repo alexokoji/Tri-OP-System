@@ -3,6 +3,9 @@ import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { ApprovalsService } from '../../platform/approvals/approvals.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { FilesService } from '../../platform/files/files.service';
+import { PolicyService } from '../../platform/rbac/policy.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
@@ -18,10 +21,11 @@ export class FinanceService implements OnModuleInit {
   constructor(
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService,
     private notifications: NotificationsService, private numbering: NumberingService, private outbox: OutboxService,
-    private inventory: InventoryService,
+    private inventory: InventoryService, private files: FilesService, private policy: PolicyService,
   ) {}
 
   onModuleInit() {
+    this.files.registerOwner('client_payment', async (user) => this.policy.can(user, 'finance', 'view'));
     this.approvals.register('offline_payment', {
       onApproved: async (req) => {
         const pay = await this.db.one(`SELECT * FROM client_payments WHERE id = $1`, [req.doc_id]);
@@ -166,14 +170,20 @@ export class FinanceService implements OnModuleInit {
 
   // ───────── Offline payments (FIN-03) ─────────
 
-  async recordOffline(input: { sale_id: string; amount_kobo: number; channel: 'cash' | 'bank_lodgement'; paid_on?: string; note?: string }, actor: { id: string }) {
+  async recordOffline(input: { sale_id: string; amount_kobo: number; channel: 'cash' | 'bank_lodgement'; paid_on?: string; note?: string; proof_file?: string }, actor: Pick<AuthUser, 'id'>) {
     const sale = await this.db.one(`SELECT * FROM sales WHERE id = $1`, [input.sale_id]);
     if (!sale) throw new NotFoundException('Sale not found');
     if (input.amount_kobo > sale.price_kobo - sale.paid_kobo) throw new UnprocessableEntityException('Amount exceeds the outstanding balance');
+    if (input.proof_file) await this.files.assertUsable(input.proof_file, actor);          // before a number is used
     const ref = await this.numbering.next('offline_payment', 'OFF');
     const pay = await this.db.one(
       `INSERT INTO client_payments (company_id, sale_id, external_ref, amount_kobo, channel, paid_on) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, sale.id, ref, input.amount_kobo, input.channel, input.paid_on ?? today()]);
+    if (input.proof_file) {
+      await this.files.attach(input.proof_file, 'client_payment', pay.id, actor);
+      pay.proof_url = input.proof_file;
+      await this.db.query(`UPDATE client_payments SET proof_url = $2 WHERE id = $1`, [pay.id, input.proof_file]);
+    }
     const req = await this.approvals.submit({ docType: 'offline_payment', docId: pay.id, title: `Offline ${input.channel.replace('_', ' ')} ${ref} for ${sale.sale_no}`, amountKobo: input.amount_kobo, payload: { note: input.note } }, actor);
     return { payment: pay, approval_request_id: req.id };
   }
