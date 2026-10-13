@@ -6,6 +6,7 @@ import { CrmService } from '../modules/crm/crm.service';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { FinanceService } from '../modules/finance/finance.service';
 import { RealtorsService, ONBOARDING_ITEMS } from '../modules/realtors/realtors.service';
+import { CxService } from '../modules/cx/cx.service';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
@@ -24,6 +25,7 @@ export const DEMO_USERS: { email: string; name: string; role: string; dept?: str
   { email: 'sales2@triconna.demo', name: 'Segun Sales Executive', role: 'sales_executive', dept: 'Sales', manager: 'sales.manager@triconna.demo' },
   { email: 'property@triconna.demo', name: 'Peju Property Manager', role: 'property_manager', dept: 'Operations' },
   { email: 'cx@triconna.demo', name: 'Chioma Customer Experience', role: 'customer_experience', dept: 'Customer Experience' },
+  { email: 'cxlead@triconna.demo', name: 'Ifeoma Head of Customer Experience', role: 'customer_experience_lead', dept: 'Customer Experience' },
   { email: 'hr@triconna.demo', name: 'Hadiza HR Officer', role: 'hr_officer', dept: 'HR' },
   { email: 'tarp.admin@triconna.demo', name: 'Tola TARP Admin', role: 'tarp_admin', dept: 'Realtors Development' },
   { email: 'rd.manager@triconna.demo', name: 'Rasheed Realtors Development Manager', role: 'realtors_development', dept: 'Realtors Development' },
@@ -255,5 +257,32 @@ export async function seedDemo(app: INestApplication) {
     await rs.createEvent({ kind: 'onboarding_session', title: 'Onboarding session: Batch 2026-11-A', starts_at: new Date(Date.now() + 5 * 864e5).toISOString(), location: 'Head office, Lagos', batch: '2026-11-A' }, userIdOf(tarp));
     await rs.createEvent({ kind: 'site_tour', title: 'Site tour: Sky View', starts_at: new Date(Date.now() + 12 * 864e5).toISOString(), location: 'Sky View, Ibeju-Lekki', batch: '2026-10-A' }, userIdOf(tarp));
   });
+
+  // Customer experience: tickets across channels and priorities, one breached, one resolved with a satisfaction score
+  const cxs = app.get(CxService);
+  let csatTicket = '';
+  await as('cx@triconna.demo', async () => {
+    const cxUser = { id: userIdOf('cx@triconna.demo') };
+    const mk = (i: Parameters<CxService['create']>[0]) => cxs.create(i, cxUser);
+    const clientOf = async (saleNo: string) => (await db.one(`SELECT id, client_id, plot_id FROM sales WHERE sale_no = $1`, [saleNo]))!;
+    const s0 = await clientOf(sold[0].saleNo), s1 = await clientOf(sold[1].saleNo), s2 = await clientOf(sold[2].saleNo);
+    const t1 = await mk({ channel: 'phone', subject: 'Receipt not received for last payment', category: 'payment', sale_id: s0.id, description: 'Client says the transfer was confirmed but no receipt arrived.' });
+    const t2 = await mk({ channel: 'walk_in', subject: 'Wants to book a site inspection', category: 'site', sale_id: s1.id, priority: 'normal' });
+    const t3 = await mk({ channel: 'email', subject: 'Allocation letter still outstanding', category: 'allocation', sale_id: s2.id, requester_email: 'client@example.invalid' });
+    const t4 = await mk({ channel: 'phone', subject: 'Boundary dispute with neighbouring plot', category: 'complaint', priority: 'urgent', requester_name: 'Prospective client', requester_phone: '08077770000' });
+    const t5 = await mk({ channel: 'email', subject: 'Which estates have 600sqm plots?', category: 'enquiry', requester_email: 'enquirer@example.invalid', requester_name: 'Enquirer' });
+    const asAgent = { id: cxUser.id, fullName: 'Chioma Customer Experience', perms: { cx: { view: 'company', edit: 'company' } }, teamIds: [cxUser.id], companyId: co.id, roles: ['customer_experience'] } as any;
+    await cxs.reply(t1.id, { body: 'We have asked Finance to reissue the receipt today.', kind: 'reply' }, asAgent);
+    await cxs.changeStatus(t2.id, 'waiting_client', 'Waiting for the client to choose a date', asAgent);
+    await cxs.reply(t3.id, { body: 'Documents are being prepared; you will hear from us this week.', kind: 'reply' }, asAgent);
+    await cxs.changeStatus(t3.id, 'resolved', 'Allocation letter issued and emailed', asAgent);
+    await cxs.changeStatus(t3.id, 'closed', 'Confirmed by the client', asAgent);
+    csatTicket = t3.id;
+    // Make the urgent complaint look overdue so the escalation shows
+    await db.query(`UPDATE tickets SET created_at = now() - interval '2 days', first_response_due_at = now() - interval '47 hours', resolution_due_at = now() - interval '44 hours' WHERE id = $1`, [t4.id]);
+    void t5;
+  });
+  await db.system(`UPDATE csat_responses SET score = 5, comment = 'Quick and helpful', responded_at = now() WHERE ticket_id = $1`, [csatTicket]);
+  await db.runInTenant(co.id, undefined, async () => { await cxs.runJobs(); });
   return { seeded: true, company_id: co.id };
 }

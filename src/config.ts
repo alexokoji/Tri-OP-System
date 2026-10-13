@@ -11,5 +11,6 @@ export const cfg = {
   get tripayApiKey() { return process.env.TRIPAY_API_KEY || ''; },
   /** Key for application-level encryption of salary, ID and bank data. Set DATA_ENCRYPTION_KEY in production. */
   get dataKey() { return process.env.DATA_ENCRYPTION_KEY || process.env.JWT_SECRET || 'dev-only-data-key-change-me-please-0123456789'; },
+  get inboundEmailSecret() { return process.env.INBOUND_EMAIL_SECRET || 'dev-inbound-email-secret'; },
   get port() { return Number(process.env.PORT || 3000); },
 };

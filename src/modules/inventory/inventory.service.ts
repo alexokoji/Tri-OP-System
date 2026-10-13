@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
+import { MilestonesService } from '../cx/milestones.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 
 export const PLOT_TRANSITIONS: Record<string, string[]> = {
@@ -15,7 +16,7 @@ export const PLOT_TRANSITIONS: Record<string, string[]> = {
 
 @Injectable()
 export class InventoryService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private milestones: MilestonesService) {}
 
   async company() {
     return this.db.one<{ settings: any }>(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
@@ -34,6 +35,7 @@ export class InventoryService {
       `INSERT INTO plot_status_history (company_id, plot_id, from_status, to_status, reason, actor_id) VALUES ($1,$2,$3,$4,$5,$6)`,
       [this.db.companyId, plotId, plot.status, to, reason ?? null, this.db.userId || null]);
     await this.audit.record({ action: 'plot.status_changed', entity: 'plot', entityId: plotId, before: { status: plot.status }, after: { status: to }, meta: { reason } });
+    await this.milestones.onPlotStatus(plotId, to);
     return { ...plot, status: to };
   }
 

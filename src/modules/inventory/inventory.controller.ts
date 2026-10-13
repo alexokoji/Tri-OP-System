@@ -111,12 +111,13 @@ export class InventoryController {
   async plot(@Param('id') id: string) {
     const p = await this.db.one(`SELECT p.*, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1`, [id]);
     if (!p) throw new NotFoundException('Plot not found');
-    const [history, sale, reservation] = await Promise.all([
+    const [history, sale, reservation, tickets] = await Promise.all([
       this.db.rows(`SELECT h.*, u.full_name AS actor_name FROM plot_status_history h LEFT JOIN users u ON u.id = h.actor_id WHERE plot_id = $1 ORDER BY h.id`, [id]),
       this.db.one(`SELECT s.id, s.sale_no, s.status, s.price_kobo, s.paid_kobo, c.name AS client_name FROM sales s JOIN clients c ON c.id = s.client_id WHERE s.plot_id = $1 AND s.status IN ('active','completed')`, [id]),
       this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [id]),
+      this.db.rows(`SELECT id, ticket_no, subject, status, priority FROM tickets WHERE plot_id = $1 ORDER BY created_at DESC LIMIT 20`, [id]),
     ]);
-    return { ...p, allowed_transitions: PLOT_TRANSITIONS[p.status], history, sale: sale ?? null, reservation: reservation ?? null };
+    return { ...p, allowed_transitions: PLOT_TRANSITIONS[p.status], history, sale: sale ?? null, reservation: reservation ?? null, tickets };
   }
 
   @Patch('plots/:id') @Can('inventory', 'edit')

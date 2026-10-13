@@ -12,6 +12,9 @@ import { DashboardsController } from './modules/dashboards/dashboards.controller
 import { FinanceController } from './modules/finance/finance.controller';
 import { FinanceService } from './modules/finance/finance.service';
 import { LedgerService } from './modules/finance/ledger.service';
+import { CxController } from './modules/cx/cx.controller';
+import { CxService } from './modules/cx/cx.service';
+import { MilestonesService } from './modules/cx/milestones.service';
 import { AttendanceService } from './modules/hr/attendance.service';
 import { HrController } from './modules/hr/hr.controller';
 import { HrService } from './modules/hr/hr.service';
@@ -43,11 +46,11 @@ import { PublicController } from './platform/public.controller';
 @Module({
   controllers: [
     PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, RealtorsController, HrController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
   ],
   providers: [
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

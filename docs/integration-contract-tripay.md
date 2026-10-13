@@ -31,6 +31,7 @@ Requests older than 5 minutes are rejected. Body:
 | `commission.approved` | as above, plus `approved_by?` | Posts the commission payable once. |
 | `associate.created` | `realtor_ref` (the Tri-OP realtor id we sent), `tripay_realtor_ref`, `referral_code` | Realtor becomes an Associate; the referral code becomes valid on Form A. Safe to repeat. |
 | `realtor.stage_changed` | `tripay_realtor_ref`, `stage` (`inducted`, `maverick`, `inactive`, `exited`) | Mirrors level changes made in Tri-Pay. |
+| `ticket.created` | `ticket_ref`, `subject`, `description?`, `category?`, `sale_ref?`, `client_phone?`, `client_email?`, `client_name?` | Opens a CX ticket linked to the client, sale and plot. Safe to repeat. |
 | `realtor.lead_submitted` | `name`, `phone?`, `email?`, `realtor_ref`, `campaign?`, `property_interest?` | Creates a CRM lead attributed to the realtor, with a protection window (default 30 days) against conflicting claims. |
 
 ## Tri-OP → Tri-Pay (transactional outbox, retried with backoff)
@@ -40,6 +41,8 @@ Delivered to `POST {TRIPAY_BASE_URL}/v1/events` with headers `idempotency-key`, 
 | `topic` | `payload` |
 |---|---|
 | `sale.created` | `sale_ref`, `client{name, phone, email}`, `plot{id, number, estate_ref, estate, size_sqm}`, `plan_ref`, `price_kobo`, `deposit_kobo`, `realtor_ref` |
+| `ticket.replied` | `ticket_ref`, `message`, `agent` | A staff reply to a ticket the client raised in Tri-Pay. |
+| `ticket.status_changed` | `ticket_ref`, `status` (`resolved`, `closed`), `resolution?` | The outcome, so the client sees it in the app. |
 | `offline_payment.recorded` | `sale_ref`, `payment_ref`, `amount_kobo`, `channel`, `paid_on` (cash / bank lodgement approved by a second officer) |
 
 | `realtor.inducted` | `realtor_ref`, `name`, `phone`, `email`, `source`, `upline_ref`, `upline_referral_code`, `referral_earner{type, realtor_ref}` | Sent when TARP Admin approves Form C. Tri-Pay creates the Associate account and referral code, then replies with `associate.created`. |

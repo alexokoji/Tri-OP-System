@@ -15,6 +15,7 @@ export const MODULES: Record<string, string[]> = {
   hr: ['view', 'create', 'edit', 'view_sensitive', 'documents', 'manage_leave', 'announce', 'payroll'],
   leave: ['apply', 'view'],
   attendance: ['clock', 'view'],
+  cx: ['view', 'create', 'edit', 'assign', 'manage', 'export'],
   realtors: ['view', 'create', 'edit', 'induct', 'campaigns', 'correct_source', 'message', 'export'],
   integrations: ['view', 'manage'],
   admin: ['manage_users', 'manage_roles', 'manage_approvals', 'manage_settings', 'manage_companies', 'run_jobs'],
@@ -67,6 +68,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'hr_officer', name: 'HR Officer', description: 'Employee records, documents, leave, attendance, announcements and payroll inputs.',
     requiresMfa: true, scope: 'company',
     grants: { tasks: ['view', 'create', 'edit', 'assign'], dashboards: ['view'], requisitions: ['view', 'create'] } },
+  { key: 'customer_experience_lead', name: 'Head of Customer Experience', description: 'Supervises tickets and SLA; receives escalations; manages categories and SLA policies.',
+    scope: 'company',
+    grants: { cx: ['view', 'create', 'edit', 'assign', 'manage', 'export'], crm: ['view', 'edit'], inventory: ['view'], finance: ['view'], tasks: ['view', 'create', 'edit', 'assign'], dashboards: ['view'], approvals: ['view'], requisitions: ['view', 'create'] } },
   { key: 'tarp_admin', name: 'TARP Admin', description: 'Registers realtors, runs onboarding and events, approves Form C (induction).',
     scope: 'company',
     grants: { realtors: ['view', 'create', 'edit', 'induct', 'message'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'], crm: ['view'] } },
@@ -95,6 +99,16 @@ export const DEFAULT_ROLES: RoleDef[] = [
       ...(r.key === 'hr_officer' ? { approvals: ['view'] } : {}),
     };
     if (!wide && r.scope === 'company') r.scopeOverrides = { ...r.scopeOverrides, leave: 'own', attendance: 'own', hr: 'own' };
+    // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
+    const CX: Record<string, string[]> = {
+      customer_experience: ['view', 'create', 'edit', 'assign', 'export'], customer_experience_lead: ['view', 'create', 'edit', 'assign', 'manage', 'export'],
+      group_executive: ['view', 'export'], company_executive: ['view', 'export'], operations_director: ['view'], head_of_department: ['view', 'create'],
+      sales_manager: ['view', 'create', 'edit'], sales_executive: ['view', 'create'], property_manager: ['view', 'create', 'edit'], finance_officer: ['view', 'create', 'edit'],
+    };
+    if (CX[r.key]) {
+      r.grants = { ...r.grants, cx: CX[r.key] };
+      if (!['customer_experience', 'customer_experience_lead', 'group_executive', 'company_executive', 'operations_director'].includes(r.key) && r.scope === 'company') r.scopeOverrides = { ...r.scopeOverrides, cx: 'own' };
+    }
   }
 })();
 
@@ -150,6 +164,23 @@ export const DEFAULT_LEAVE_TYPES: [string, string, number | null, boolean][] = [
   ['compassionate', 'Compassionate leave', 5, true],
   ['study', 'Study leave', 5, true],
   ['unpaid', 'Unpaid leave', null, false],
+];
+
+export const DEFAULT_TICKET_CATEGORIES: [string, string, string, string][] = [
+  ['payment', 'Payments and receipts', 'high', 'finance_officer'],
+  ['allocation', 'Allocation and documents', 'normal', 'customer_experience'],
+  ['site', 'Site visit and inspection', 'normal', 'property_manager'],
+  ['complaint', 'Complaint', 'high', 'customer_experience'],
+  ['account', 'Account and KYC', 'normal', 'customer_experience'],
+  ['enquiry', 'General enquiry', 'low', 'customer_experience'],
+];
+
+/** [priority, first response minutes, resolution minutes, business hours only] */
+export const DEFAULT_SLA: [string, number, number, boolean][] = [
+  ['urgent', 15, 240, false],
+  ['high', 60, 540, true],
+  ['normal', 240, 1620, true],
+  ['low', 480, 3240, true],
 ];
 
 export const DEFAULT_CHECKLISTS = {
