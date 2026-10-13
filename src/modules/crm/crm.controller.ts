@@ -33,7 +33,9 @@ export class CrmController {
   private async scopedLead(u: AuthUser, id: string, action: string) {
     const scope = this.policy.require(u, 'crm', action);
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 2);
-    const lead = await this.db.one(`SELECT l.* FROM leads l WHERE l.id = $1 AND (${sc.sql} OR l.created_by = $${2 + sc.params.length})`, [id, ...sc.params, u.id]);
+    // People who can assign leads also see the unassigned queue (e.g. leads held for review).
+    const unassigned = this.policy.can(u, 'crm', 'assign') ? ' OR l.assigned_to IS NULL' : '';
+    const lead = await this.db.one(`SELECT l.* FROM leads l WHERE l.id = $1 AND (${sc.sql} OR l.created_by = $${2 + sc.params.length}${unassigned})`, [id, ...sc.params, u.id]);
     if (!lead) throw new NotFoundException('Lead not found');
     return lead;
   }
@@ -51,7 +53,8 @@ export class CrmController {
   async leads(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
     const scope = this.policy.scope(u, 'crm', 'view')!;
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 1);
-    const p = [...sc.params]; const w = [`(${sc.sql} OR l.created_by = $${sc.params.length + 1})`]; p.push(u.id);
+    const unassigned = this.policy.can(u, 'crm', 'assign') ? ' OR l.assigned_to IS NULL' : '';
+    const p = [...sc.params]; const w = [`(${sc.sql} OR l.created_by = $${sc.params.length + 1}${unassigned})`]; p.push(u.id);
     const add = (sql: string, v: any) => { p.push(v); w.push(sql.replace('?', `$${p.length}`)); };
     if (q.stage) add('l.stage_key = ?', q.stage);
     if (q.source) add('l.source = ?', q.source);

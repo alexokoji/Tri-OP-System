@@ -18,7 +18,13 @@ export async function createApp(opts: { logger?: boolean; seed?: boolean; startJ
     .setTitle('Tri-OP Management System API')
     .setDescription('Backend for Triconna Real Estate. Money is in kobo (integer). Dates are ISO 8601.')
     .setVersion('0.1.0').addBearerAuth().build());
-  SwaggerModule.setup('docs', app, doc, { jsonDocumentUrl: 'openapi.json', swaggerOptions: { persistAuthorization: true } });
+  // On serverless hosts the Swagger UI assets are loaded from a CDN (static files from node_modules are not bundled there).
+  const cdn = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14';
+  SwaggerModule.setup('docs', app, doc, {
+    jsonDocumentUrl: 'openapi.json',
+    swaggerOptions: { persistAuthorization: true },
+    ...(process.env.VERCEL ? { customCssUrl: `${cdn}/swagger-ui.css`, customJs: [`${cdn}/swagger-ui-bundle.js`, `${cdn}/swagger-ui-standalone-preset.js`] } : {}),
+  });
 
   if (opts.seed && cfg.demoMode) {
     await app.init();

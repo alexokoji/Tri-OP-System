@@ -1,0 +1,63 @@
+# Tri-OP Management System: backend
+
+Backend for **Tri-OP**, the operating system for Triconna Real Estate (sales, property inventory, finance and accounting, HR, operations and more). This repository is **API only**; the interface is being designed separately.
+
+Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Product Requirements Document. The full build plan is in [`docs/backend-plan.md`](docs/backend-plan.md); the Tri-Pay integration draft is in [`docs/integration-contract-tripay.md`](docs/integration-contract-tripay.md).
+
+## Run it
+
+```bash
+npm install
+npm run dev          # builds, then starts on :3000 in demo mode with synthetic seed data
+npm test             # 44 end-to-end tests against an in-memory Postgres
+```
+
+Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string. **If unset, an embedded in-memory database is used** (tests and preview). |
+| `DEMO_MODE=true` | Seeds synthetic demo data, shows demo logins and enables the Tri-Pay simulator. Never set in production. |
+| `MFA_ENFORCE=false` | Turns off mandatory 2FA (demo only). Executive, Finance, HR and Admin roles must use 2FA otherwise. |
+| `JWT_SECRET` | Signing key for access tokens. **Required in production.** |
+| `TRIPAY_WEBHOOK_SECRET`, `TRIPAY_BASE_URL`, `TRIPAY_API_KEY` | Tri-Pay integration. Without `TRIPAY_BASE_URL`, outbound messages go to an in-memory stub. |
+
+## How it is built
+
+A NestJS modular monolith on PostgreSQL. The rules that matter most are enforced in the database as well as the code:
+
+- **Multi-company isolation:** every business table has `company_id` and a row-level-security policy; each request runs in one transaction as a non-owner database role with the company set. No company set means no rows.
+- **Roles and permissions are data:** per module and action, with data scopes (own, team, department, company). Default-deny, enforced in the API.
+- **Money is integer kobo.** The ledger is double-entry and append-only (the database rejects updates and deletes and any journal that does not balance); corrections are reversing journals; closed periods refuse postings.
+- **Approvals engine:** chains per document type and amount, maker-checker (you cannot approve what you raised), delegation, comments required to reject.
+- **Audit log:** append-only and hash-chained; `GET /audit/verify` proves nothing was altered.
+- **Tri-Pay:** signed, idempotent inbound webhooks; a transactional outbox with retries for outbound messages.
+
+```
+src/
+  platform/    auth (2FA, sessions), rbac, audit, approvals, notifications, numbering, outbox, jobs, admin
+  modules/     inventory, crm, finance (ledger, payments, collections), tasks, dashboards
+  integrations/tripay/
+  db/migrations/   forward-only SQL (schema, RLS, triggers)
+  seed/        synthetic demo data
+test/          end-to-end tests
+```
+
+## Status against the Brief
+
+Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
+
+| Module | Status | Notes |
+|---|---|---|
+| Platform: tenancy, RBAC, approvals, audit, numbering, notifications (PLT-01, 07, 08) | ✅ | Notifications are in-app only so far; email and SMS providers are not chosen yet. |
+| Platform: admin console API, search, data admin, documents/PDF (PLT-02–06) | 🟡 | Users, roles, departments, companies, settings, approval chains done. No global search, recycle bin, PDF templates yet. |
+| Property inventory (INV) | 🟡 | INV-01–04 done; grid data for INV-06. Missing: document templates (07), title tracking (08), inspection booking (09), plan-template sync (05). |
+| Sales & CRM (CRM) | 🟡 | Capture (form, CSV, manual, realtor), duplicates, pipeline, assignment and reassignment, client 360, lead→sale conversion. Missing: sales targets (08), KYC documents, WhatsApp. |
+| Finance & accounting (FIN, ACC) | 🟡 | Payments from Tri-Pay, offline payments with second officer, ledger, aged receivables, collections tasks, commissions, requisitions, manual journals, period close, trial balance, P&L, balance sheet. Missing: invoices (FIN-05), budgets, AP/AR, bank reconciliation, tax, exports. |
+| Tasks (OPS) | 🟡 | Tasks linked to any record, My Work, collections escalation. Missing: projects, Kanban/Gantt data, recurring tasks, time tracking, Zoho import. |
+| Dashboards (DSH) | 🟡 | Executive, sales and personal dashboards with drill-down. Missing: department dashboard, exports, scheduled reports. |
+| Realtor network (RLT), HR, Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
+
+## Preview
+
+The preview deployment runs this code with the embedded demo database, so **its data is synthetic and resets when the server restarts**. To keep data permanently, set `DATABASE_URL` to a managed PostgreSQL database; migrations run automatically on start.

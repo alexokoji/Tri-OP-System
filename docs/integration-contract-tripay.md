@@ -1,0 +1,50 @@
+# Tri-OP ↔ Tri-Pay integration contract (draft for Gate 1)
+
+Status: **draft implemented in Tri-OP, awaiting sign-off by both developers** (Brief §8.1: the contract is signed off in the first two weeks, with Triconna deciding any disagreement).
+Everything below is what Tri-OP already implements and tests, so Tri-Pay can build against it and we can change it deliberately.
+
+## Principles
+- Anything clients or realtors touch, and anything to do with money moving, lives in Tri-Pay. Internal operations live in Tri-OP.
+- Money is an **integer number of kobo**. Dates are `YYYY-MM-DD`; timestamps are ISO 8601 UTC.
+- **Nothing counts as paid until Finance confirms** in Tri-Pay. Only `payment.confirmed` posts to the Tri-OP ledger.
+- Both directions are **signed, idempotent and retried**.
+
+## Tri-Pay → Tri-OP: `POST /integrations/tripay/webhooks`
+
+Headers: `x-tripay-timestamp` (unix seconds), `x-tripay-signature` = hex `HMAC-SHA256(secret, "<timestamp>.<raw body>")`.
+Requests older than 5 minutes are rejected. Body:
+
+```json
+{ "event_id": "unique per event", "type": "payment.confirmed", "company_code": "TRC", "data": { } }
+```
+
+`event_id` is the idempotency key: a repeat returns `{"status":"duplicate"}` with HTTP 200. A non-2xx response means "retry"; a failed event is reprocessed when re-sent with the same `event_id`.
+
+| `type` | `data` | Effect in Tri-OP |
+|---|---|---|
+| `plan.published` | `sale_ref`, `installments[{due_date, amount_kobo}]`, `tripay_ref?` | Stores the schedule. Must total the sale price. Cannot replace a plan that already has payments. |
+| `payment.pending` | `payment_id`, `sale_ref`, `amount_kobo`, `proof_url?`, `paid_on?` | Shows "pending" to Finance; notifies finance officers. Not counted as paid. |
+| `payment.confirmed` | `payment_id`, `sale_ref`, `amount_kobo`, `receipt_ref?`, `confirmed_at?` | Marks paid, allocates first-in-first-out to installments, updates the sale, moves the plot to *fully paid* when the balance reaches zero, **posts the journal**. Safe to send twice. Rejected with 422 if it exceeds the balance. |
+| `payment.rejected` | `payment_id`, `reason?` | Marks rejected (a confirmed payment cannot be rejected: 409). |
+| `deposit.confirmed` | `reservation_id` | Stops the reservation from expiring. |
+| `commission.calculated` | `commission_id`, `sale_ref?`, `realtor_ref`, `amount_kobo` | Records the schedule line. |
+| `commission.approved` | as above, plus `approved_by?` | Posts the commission payable once. |
+| `realtor.lead_submitted` | `name`, `phone?`, `email?`, `realtor_ref`, `campaign?`, `property_interest?` | Creates a CRM lead attributed to the realtor, with a protection window (default 30 days) against conflicting claims. |
+
+## Tri-OP → Tri-Pay (transactional outbox, retried with backoff)
+
+Delivered to `POST {TRIPAY_BASE_URL}/v1/events` with headers `idempotency-key`, `x-triop-timestamp`, `x-triop-signature` (same HMAC scheme) and body `{ "topic": "...", "payload": { } }`.
+
+| `topic` | `payload` |
+|---|---|
+| `sale.created` | `sale_ref`, `client{name, phone, email}`, `plot{id, number, estate_ref, estate, size_sqm}`, `plan_ref`, `price_kobo`, `deposit_kobo`, `realtor_ref` |
+| `offline_payment.recorded` | `sale_ref`, `payment_ref`, `amount_kobo`, `channel`, `paid_on` (cash / bank lodgement approved by a second officer) |
+
+Planned next: `realtor.inducted`, `plan.restructured`, `plot.transferred`, `plot.revoked`.
+
+## Open questions for Gate 1
+1. **Second-officer rule for large payments (FIN-02):** does Tri-Pay enforce the threshold on its confirmation screen, or does Tri-OP?
+2. **Single sign-on and embedded screens:** OIDC provider vs short-lived signed token; which screens (payment confirmation, commission approval, realtor network).
+3. **Plan templates and prices:** how estates and plan templates are synced into Tri-OP (a `plan.template.synced` event is proposed).
+4. **Daily reconciliation report:** format and who pulls it.
+5. **Refunds, restructures and plot transfers:** event shapes.

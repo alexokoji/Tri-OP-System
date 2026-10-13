@@ -134,4 +134,18 @@ describe('Inventory and CRM', () => {
     expect(p.body.stages.map((s: any) => s.key)).toEqual(['new', 'contacted', 'inspection', 'negotiation', 'reserved', 'won', 'lost']);
     expect((await c.get('sales1@triconna.demo', '/crm/call-list')).status).toBe(200);
   });
+
+  it('attributes realtor-submitted leads and protects them from conflicting claims (RLT-09)', async () => {
+    const first = await c.webhook('realtor.lead_submitted', { name: 'Referred Buyer', phone: '08055550001', realtor_ref: 'TARP-A' });
+    expect(first.status).toBe(200);
+    const found = await c.get('sales.manager@triconna.demo', '/leads?q=Referred%20Buyer');
+    expect(found.body.data[0]).toMatchObject({ source: 'realtor', realtor_ref: 'TARP-A' });
+    expect(found.body.data[0].protection_until).not.toBeNull();
+    // A different realtor submits the same person inside the protection window
+    await c.webhook('realtor.lead_submitted', { name: 'Referred Buyer', phone: '0805 555 0001', realtor_ref: 'TARP-B' });
+    const all = await c.get('sales.manager@triconna.demo', '/leads?q=Referred%20Buyer');
+    const second = all.body.data.find((l: any) => l.realtor_ref === 'TARP-B');
+    expect(second.duplicate_of).toBe(found.body.data[0].id);
+    expect(second.assigned_to).toBeNull();                          // held for review, not auto-assigned
+  });
 });
