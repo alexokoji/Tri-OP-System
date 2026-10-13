@@ -1,85 +1,101 @@
-import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
-import { DbService } from '../../db/db.service';
-import { AuditService } from '../../platform/audit/audit.service';
+import { today } from '../../common/util';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
-import { ApprovalsService } from '../../platform/approvals/approvals.service';
-import { NotificationsService } from '../../platform/notifications/notifications.service';
-import { PolicyService } from '../../platform/rbac/policy.service';
+import { TasksService } from '../ops/tasks.service';
 
+const priority = z.enum(['low', 'normal', 'high', 'urgent']);
+const status = z.enum(['open', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled']);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 class TaskDto extends createZodDto(z.object({
-  title: z.string().min(2), description: z.string().optional(), assignee_id: z.string().uuid().optional(),
-  due_at: z.string().datetime().optional(), priority: z.enum(['low', 'normal', 'high', 'urgent']).default('normal'),
-  linked_type: z.string().optional(), linked_id: z.string().optional(),
+  title: z.string().min(2).max(300), description: z.string().max(10000).optional(), assignee_id: z.string().uuid().optional(), due_at: z.string().datetime().optional(), start_date: date.optional(),
+  priority: priority.default('normal'), project_id: z.string().uuid().optional(), milestone_id: z.string().uuid().optional(), parent_task_id: z.string().uuid().optional(),
+  estimated_minutes: z.number().int().min(0).max(100000).optional(), linked_type: z.string().max(40).optional(), linked_id: z.string().max(100).optional(),
+  checklist: z.array(z.string().min(1).max(300)).max(50).optional(), follower_ids: z.array(z.string().uuid()).max(50).optional(),
 })) {}
 class TaskPatchDto extends createZodDto(z.object({
-  title: z.string().min(2), description: z.string(), assignee_id: z.string().uuid(), due_at: z.string().datetime(),
-  priority: z.enum(['low', 'normal', 'high', 'urgent']), status: z.enum(['open', 'in_progress', 'done', 'cancelled']),
+  title: z.string().min(2).max(300), description: z.string().max(10000), assignee_id: z.string().uuid(), due_at: z.string().datetime(), start_date: date, priority, status,
+  milestone_id: z.string().uuid(), estimated_minutes: z.number().int().min(0).max(100000),
 }).partial()) {}
+class MoveDto extends createZodDto(z.object({ status, before_task_id: z.string().uuid().optional() })) {}
+class CommentDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), mentions: z.array(z.string().uuid()).max(20).optional() })) {}
+class ItemDto extends createZodDto(z.object({ text: z.string().min(1).max(300) })) {}
+class TickDto extends createZodDto(z.object({ done: z.boolean() })) {}
+class AttachmentDto extends createZodDto(z.object({ file_ref: z.string().min(3), file_name: z.string().min(1), mime_type: z.string().optional(), size_bytes: z.number().int().min(0).optional() })) {}
+class FollowerDto extends createZodDto(z.object({ user_id: z.string().uuid().optional() })) {}
+class DependencyDto extends createZodDto(z.object({ depends_on_id: z.string().uuid() })) {}
+class ViewDto extends createZodDto(z.object({ name: z.string().min(2).max(60), filters: z.record(z.any()), shared: z.boolean().default(false) })) {}
 
 @ApiTags('Tasks') @ApiBearerAuth() @Controller('tasks')
 export class TasksController {
-  constructor(private db: DbService, private policy: PolicyService, private audit: AuditService, private notifications: NotificationsService, private approvals: ApprovalsService) {}
+  constructor(private svc: TasksService) {}
 
   @Post() @Can('tasks', 'create')
-  async create(@Body() dto: TaskDto, @CurrentUser() u: AuthUser) {
-    let assignee = dto.assignee_id ?? u.id;
-    if (assignee !== u.id) this.policy.require(u, 'tasks', 'assign');
-    const row = await this.db.one(
-      `INSERT INTO tasks (company_id, title, description, assignee_id, created_by, due_at, priority, linked_type, linked_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [this.db.companyId, dto.title, dto.description ?? null, assignee, u.id, dto.due_at ?? null, dto.priority, dto.linked_type ?? null, dto.linked_id ?? null]);
-    if (assignee !== u.id) await this.notifications.notify([assignee], { type: 'task.assigned', title: `New task: ${dto.title}`, link: { task_id: row.id } });
-    return row;
-  }
+  create(@Body() dto: TaskDto, @CurrentUser() u: AuthUser) { return this.svc.create(dto, u); }
 
+  /** List view. Filters: status, open, assignee_id, mine, following, project_id, milestone_id, priority, linked_type, linked_id, overdue, due_from, due_to, q, view_id (a saved view). */
   @Get() @Can('tasks', 'view')
-  async list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
-    const scope = this.policy.scope(u, 'tasks', 'view')!;
-    const sc = this.policy.scopeSql(u, scope, 't.assignee_id', 1);
-    const p = [...sc.params]; const w = [sc.sql];
-    const add = (sql: string, v: any) => { p.push(v); w.push(sql.replace('?', `$${p.length}`)); };
-    if (q.status) add('t.status = ?', q.status);
-    if (q.assignee_id) add('t.assignee_id = ?', q.assignee_id);
-    if (q.linked_type) add('t.linked_type = ?', q.linked_type);
-    if (q.linked_id) add('t.linked_id = ?', q.linked_id);
-    if (q.overdue === 'true') w.push(`t.due_at < now() AND t.status IN ('open','in_progress')`);
-    return { data: await this.db.rows(
-      `SELECT t.*, a.full_name AS assignee_name FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id
-        WHERE ${w.join(' AND ')} ORDER BY t.due_at NULLS LAST LIMIT 200`, p) };
-  }
+  async list(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) { return { data: await this.svc.list(u, { page_size: '200', ...q }) }; }
 
-  /** OPS-04: today's and overdue tasks, followed work and approvals waiting for me. */
+  @Get('board') @Can('tasks', 'view')
+  board(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) { return this.svc.board(u, { include_subtasks: 'true', ...q }); }
+
+  @Get('calendar') @Can('tasks', 'view')
+  calendar(@CurrentUser() u: AuthUser, @Query('from') from = today(), @Query('to') to = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) { return this.svc.calendar(u, from, to); }
+
+  /** OPS-04: today's and overdue tasks, tasks I follow, approvals waiting for me, personal to-dos and the running timer. */
   @Get('my-work') @Can('tasks', 'view')
-  async myWork(@CurrentUser() u: AuthUser) {
-    const [open, overdue, today, approvals] = await Promise.all([
-      this.db.rows(`SELECT * FROM tasks WHERE assignee_id = $1 AND status IN ('open','in_progress') ORDER BY due_at NULLS LAST LIMIT 100`, [u.id]),
-      this.db.rows(`SELECT * FROM tasks WHERE assignee_id = $1 AND status IN ('open','in_progress') AND due_at < now() ORDER BY due_at LIMIT 100`, [u.id]),
-      this.db.rows(`SELECT * FROM tasks WHERE assignee_id = $1 AND status IN ('open','in_progress') AND due_at::date = current_date ORDER BY due_at`, [u.id]),
-      this.policy.can(u, 'approvals', 'view') ? this.approvals.inbox(u) : [],
-    ]);
-    return { open, overdue, due_today: today, approvals_waiting: approvals };
-  }
+  myWork(@CurrentUser() u: AuthUser) { return this.svc.myWork(u); }
+
+  @Get('views') @Can('tasks', 'view')
+  async views(@CurrentUser() u: AuthUser) { return { data: await this.svc.listViews(u) }; }
+
+  @Post('views') @Can('tasks', 'view')
+  saveView(@Body() dto: ViewDto, @CurrentUser() u: AuthUser) { return this.svc.saveView(dto.name, dto.filters, dto.shared, u); }
+
+  @Delete('views/:id') @Can('tasks', 'view')
+  deleteView(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.deleteView(id, u); }
+
+  @Get(':id') @Can('tasks', 'view')
+  detail(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.detail(id, u); }
 
   @Patch(':id') @Can('tasks', 'edit')
-  async patch(@Param('id') id: string, @Body() dto: TaskPatchDto, @CurrentUser() u: AuthUser) {
-    const before = await this.db.one(`SELECT * FROM tasks WHERE id = $1`, [id]);
-    if (!before) throw new NotFoundException('Task not found');
-    const scope = this.policy.scope(u, 'tasks', 'edit')!;
-    if (scope === 'own' && before.assignee_id !== u.id && before.created_by !== u.id) throw new ForbiddenException('You can only edit your own tasks');
-    if (dto.assignee_id && dto.assignee_id !== before.assignee_id) this.policy.require(u, 'tasks', 'assign');
-    const sets: string[] = []; const p: any[] = [id];
-    for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
-    if (dto.status === 'done') sets.push(`completed_at = now()`);
-    if (!sets.length) return before;
-    const after = await this.db.one(`UPDATE tasks SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
-    await this.audit.record({ action: 'task.updated', entity: 'task', entityId: id, before: { status: before.status, assignee_id: before.assignee_id }, after: { status: after.status, assignee_id: after.assignee_id } });
-    if (dto.status === 'done' && before.created_by && before.created_by !== u.id) {
-      await this.notifications.notify([before.created_by], { type: 'task.completed', title: `Task completed: ${before.title}`, link: { task_id: id } });
-    }
-    return after;
-  }
+  update(@Param('id') id: string, @Body() dto: TaskPatchDto, @CurrentUser() u: AuthUser) { return this.svc.update(id, dto, u); }
+
+  @Delete(':id') @Can('tasks', 'delete')
+  remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.remove(id, u); }
+
+  /** Kanban drag and drop: new column and position. */
+  @Post(':id/move') @Can('tasks', 'edit')
+  move(@Param('id') id: string, @Body() dto: MoveDto, @CurrentUser() u: AuthUser) { return this.svc.move(id, dto.status, dto.before_task_id, u); }
+
+  @Post(':id/comments') @Can('tasks', 'view')
+  comment(@Param('id') id: string, @Body() dto: CommentDto, @CurrentUser() u: AuthUser) { return this.svc.comment(id, dto.body, dto.mentions, u); }
+
+  @Post(':id/checklist') @Can('tasks', 'edit')
+  addItem(@Param('id') id: string, @Body() dto: ItemDto, @CurrentUser() u: AuthUser) { return this.svc.addChecklistItem(id, dto.text, u); }
+
+  @Post(':id/checklist/:itemId') @Can('tasks', 'edit')
+  tick(@Param('id') id: string, @Param('itemId') itemId: string, @Body() dto: TickDto, @CurrentUser() u: AuthUser) { return this.svc.tickChecklistItem(id, itemId, dto.done, u); }
+
+  @Delete(':id/checklist/:itemId') @Can('tasks', 'edit')
+  deleteItem(@Param('id') id: string, @Param('itemId') itemId: string, @CurrentUser() u: AuthUser) { return this.svc.deleteChecklistItem(id, itemId, u); }
+
+  @Post(':id/attachments') @Can('tasks', 'edit')
+  attach(@Param('id') id: string, @Body() dto: AttachmentDto, @CurrentUser() u: AuthUser) { return this.svc.addAttachment(id, dto, u); }
+
+  @Post(':id/followers') @Can('tasks', 'view')
+  follow(@Param('id') id: string, @Body() dto: FollowerDto, @CurrentUser() u: AuthUser) { return this.svc.setFollower(id, dto.user_id ?? u.id, true, u); }
+
+  @Delete(':id/followers/:userId') @Can('tasks', 'view')
+  unfollow(@Param('id') id: string, @Param('userId') userId: string, @CurrentUser() u: AuthUser) { return this.svc.setFollower(id, userId, false, u); }
+
+  @Post(':id/dependencies') @Can('tasks', 'edit')
+  depend(@Param('id') id: string, @Body() dto: DependencyDto, @CurrentUser() u: AuthUser) { return this.svc.addDependency(id, dto.depends_on_id, u); }
+
+  @Delete(':id/dependencies/:dependsOnId') @Can('tasks', 'edit')
+  undepend(@Param('id') id: string, @Param('dependsOnId') dependsOnId: string, @CurrentUser() u: AuthUser) { return this.svc.removeDependency(id, dependsOnId, u); }
 }

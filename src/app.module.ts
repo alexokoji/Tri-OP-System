@@ -25,6 +25,12 @@ import { InventoryService } from './modules/inventory/inventory.service';
 import { RealtorsController } from './modules/realtors/realtors.controller';
 import { RealtorsService } from './modules/realtors/realtors.service';
 import { TasksController } from './modules/tasks/tasks.controller';
+import { OpsController } from './modules/ops/ops.controller';
+import { ProjectsController } from './modules/ops/projects.controller';
+import { ProjectsService } from './modules/ops/projects.service';
+import { RecurringService } from './modules/ops/recurring.service';
+import { TasksService } from './modules/ops/tasks.service';
+import { TimeService } from './modules/ops/time.service';
 import { AdminController } from './platform/admin/admin.controller';
 import { ProvisioningService } from './platform/admin/provisioning.service';
 import { ApprovalsController } from './platform/approvals/approvals.controller';
@@ -46,11 +52,11 @@ import { PublicController } from './platform/public.controller';
 @Module({
   controllers: [
     PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
   ],
   providers: [
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, TasksService, ProjectsService, RecurringService, TimeService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

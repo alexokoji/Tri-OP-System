@@ -9,6 +9,8 @@ export const MODULES: Record<string, string[]> = {
   accounting: ['view', 'create', 'post', 'close', 'reopen', 'export'],
   requisitions: ['view', 'create', 'pay'],
   tasks: ['view', 'create', 'edit', 'assign', 'delete'],
+  projects: ['view', 'create', 'edit', 'manage', 'report'],
+  time: ['log', 'view'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -71,6 +73,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'customer_experience_lead', name: 'Head of Customer Experience', description: 'Supervises tickets and SLA; receives escalations; manages categories and SLA policies.',
     scope: 'company',
     grants: { cx: ['view', 'create', 'edit', 'assign', 'manage', 'export'], crm: ['view', 'edit'], inventory: ['view'], finance: ['view'], tasks: ['view', 'create', 'edit', 'assign'], dashboards: ['view'], approvals: ['view'], requisitions: ['view', 'create'] } },
+  { key: 'project_manager', name: 'Project Manager', description: 'Plans and delivers internal projects; manages templates; sees delivery reports.',
+    scope: 'company',
+    grants: { projects: ['view', 'create', 'edit', 'manage', 'report'], tasks: ['view', 'create', 'edit', 'assign', 'delete'], inventory: ['view'], crm: ['view'], dashboards: ['view'], requisitions: ['view', 'create'], approvals: ['view'] } },
   { key: 'tarp_admin', name: 'TARP Admin', description: 'Registers realtors, runs onboarding and events, approves Form C (induction).',
     scope: 'company',
     grants: { realtors: ['view', 'create', 'edit', 'induct', 'message'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'], crm: ['view'] } },
@@ -99,6 +104,18 @@ export const DEFAULT_ROLES: RoleDef[] = [
       ...(r.key === 'hr_officer' ? { approvals: ['view'] } : {}),
     };
     if (!wide && r.scope === 'company') r.scopeOverrides = { ...r.scopeOverrides, leave: 'own', attendance: 'own', hr: 'own' };
+    // Projects and time: everyone sees the projects they belong to and logs their own time; leads and managers see more.
+    const OPS: Record<string, { projects: string[]; time: string[]; time_scope?: Scope }> = {
+      group_executive: { projects: ['view', 'report'], time: ['log', 'view'] }, company_executive: { projects: ['view', 'report'], time: ['log', 'view'] },
+      operations_director: { projects: ['view', 'report'], time: ['log', 'view'] }, head_of_department: { projects: ['view', 'create', 'edit', 'report'], time: ['log', 'view'] },
+      sales_manager: { projects: ['view', 'create', 'edit', 'report'], time: ['log', 'view'] }, project_manager: { projects: ['view', 'create', 'edit', 'manage', 'report'], time: ['log', 'view'], time_scope: 'team' },
+      hr_officer: { projects: ['view'], time: ['log', 'view'] }, customer_experience_lead: { projects: ['view', 'create', 'edit', 'report'], time: ['log', 'view'] },
+    };
+    const ops = OPS[r.key] ?? { projects: ['view'], time: ['log', 'view'] };
+    r.grants = { ...r.grants, projects: ops.projects, time: ops.time };
+    const wideOps = ['group_executive', 'company_executive', 'operations_director', 'project_manager', 'hr_officer'].includes(r.key);
+    if (r.scope === 'company' && !wideOps) r.scopeOverrides = { ...r.scopeOverrides, projects: 'own', time: 'own' };
+    if (ops.time_scope) r.scopeOverrides = { ...r.scopeOverrides, time: ops.time_scope };
     // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
     const CX: Record<string, string[]> = {
       customer_experience: ['view', 'create', 'edit', 'assign', 'export'], customer_experience_lead: ['view', 'create', 'edit', 'assign', 'manage', 'export'],
@@ -152,6 +169,7 @@ export const DEFAULT_CHAINS = [
   { doc_type: 'offline_payment', min: 0, max: null, steps: [{ name: 'Second officer', role: 'finance_officer' }] },
   { doc_type: 'realtor_source_correction', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }] },
   { doc_type: 'leave_request', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
+  { doc_type: 'timesheet', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'attendance_correction', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'manual_journal', min: 0, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
 ];

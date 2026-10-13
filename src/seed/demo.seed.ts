@@ -6,6 +6,11 @@ import { CrmService } from '../modules/crm/crm.service';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { FinanceService } from '../modules/finance/finance.service';
 import { RealtorsService, ONBOARDING_ITEMS } from '../modules/realtors/realtors.service';
+import { AuthService } from '../platform/auth/auth.service';
+import { ProjectsService } from '../modules/ops/projects.service';
+import { RecurringService } from '../modules/ops/recurring.service';
+import { TasksService } from '../modules/ops/tasks.service';
+import { TimeService } from '../modules/ops/time.service';
 import { CxService } from '../modules/cx/cx.service';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
@@ -23,6 +28,7 @@ export const DEMO_USERS: { email: string; name: string; role: string; dept?: str
   { email: 'sales.manager@triconna.demo', name: 'Samuel Sales Manager', role: 'sales_manager', dept: 'Sales', manager: 'hod.sales@triconna.demo' },
   { email: 'sales1@triconna.demo', name: 'Sade Sales Executive', role: 'sales_executive', dept: 'Sales', manager: 'sales.manager@triconna.demo' },
   { email: 'sales2@triconna.demo', name: 'Segun Sales Executive', role: 'sales_executive', dept: 'Sales', manager: 'sales.manager@triconna.demo' },
+  { email: 'pm@triconna.demo', name: 'Peter Project Manager', role: 'project_manager', dept: 'Operations' },
   { email: 'property@triconna.demo', name: 'Peju Property Manager', role: 'property_manager', dept: 'Operations' },
   { email: 'cx@triconna.demo', name: 'Chioma Customer Experience', role: 'customer_experience', dept: 'Customer Experience' },
   { email: 'cxlead@triconna.demo', name: 'Ifeoma Head of Customer Experience', role: 'customer_experience_lead', dept: 'Customer Experience' },
@@ -219,6 +225,44 @@ export async function seedDemo(app: INestApplication) {
     await db.query(`INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, status) VALUES ($1,$2,$3,$4,$5,3,'approved')`, [co.id, empIds['sales2@triconna.demo'], lt!.id, iso(nextMonday, 7), iso(nextMonday, 9)]);
   });
   await db.runInTenant(co.id, userIdOf('hr@triconna.demo'), async () => { await hrs.startChecklist(empIds['staff@triconna.demo'], 'onboarding', userIdOf('hr@triconna.demo')); });
+
+  // Projects and tasks: a template, a site-works project from it with progress and an issue, a daily recurring check, time logged, a personal to-do
+  const authSvc = app.get(AuthService), projectsSvc = app.get(ProjectsService), tasksSvc = app.get(TasksService), recurringSvc = app.get(RecurringService), timeSvc = app.get(TimeService);
+  const au: Record<string, any> = {};
+  for (const e of ['pm@triconna.demo', 'sales1@triconna.demo', 'sales.manager@triconna.demo', 'property@triconna.demo']) au[e] = await authSvc.loadUser(idCache[e], co.id);
+  await as('pm@triconna.demo', async () => {
+    const pm = au['pm@triconna.demo'];
+    const tpl = await projectsSvc.createTemplate({ name: 'Estate site works', description: 'Clearing, roads and drainage for a new estate phase', structure: {
+      milestones: [{ name: 'Mobilisation', offset_days: 7 }, { name: 'Clearing and grading', offset_days: 18 }, { name: 'Roads and drainage', offset_days: 40 }, { name: 'Handover', offset_days: 49 }],
+      tasks: [
+        { title: 'Site survey and boundary pegging', milestone: 'Mobilisation', offset_days: 0, duration_days: 5, priority: 'high', estimated_minutes: 960, checklist: ['Confirm survey plan', 'Peg corners', 'Photograph pegs'] },
+        { title: 'Appoint contractor', milestone: 'Mobilisation', offset_days: 5, duration_days: 3, depends_on: [0], estimated_minutes: 480 },
+        { title: 'Clear and grade the land', milestone: 'Clearing and grading', offset_days: 8, duration_days: 10, depends_on: [1], estimated_minutes: 2400 },
+        { title: 'Lay access roads', milestone: 'Roads and drainage', offset_days: 18, duration_days: 14, depends_on: [2], estimated_minutes: 3600 },
+        { title: 'Install drainage', milestone: 'Roads and drainage', offset_days: 18, duration_days: 12, depends_on: [2], estimated_minutes: 2400 },
+        { title: 'Final inspection and handover', milestone: 'Handover', offset_days: 44, duration_days: 5, priority: 'high', depends_on: [3, 4], estimated_minutes: 480 },
+      ] } }, pm);
+    const start = new Date(Date.now() - 12 * 864e5).toISOString().slice(0, 10);
+    const proj = await projectsSvc.create({ name: 'Velcrest site works', description: 'Phase 2 clearing, access roads and drainage', template_id: tpl.id, start_date: start,
+      due_date: new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10), member_ids: [idCache['property@triconna.demo'], idCache['sales.manager@triconna.demo']], budget_kobo: 45_000_000_00, enforce_dependencies: true }, pm);
+    const ts = await db.rows(`SELECT id, title FROM tasks WHERE project_id = $1 ORDER BY sort_order`, [proj.id]);
+    await db.query(`UPDATE tasks SET assignee_id = $2 WHERE id = $1`, [ts[0].id, idCache['property@triconna.demo']]);
+    await tasksSvc.update(ts[0].id, { status: 'done' }, pm);
+    await tasksSvc.update(ts[1].id, { status: 'done' }, pm);
+    await tasksSvc.update(ts[2].id, { status: 'in_progress' }, pm);
+    await tasksSvc.comment(ts[2].id, 'Contractor has mobilised. @property please confirm access to the north gate.', undefined, pm);
+    await projectsSvc.comment(proj.id, 'Kick-off done. Weekly site review on Fridays at 10:00.', undefined, pm);
+    await projectsSvc.createIssue(proj.id, { title: 'Access road crosses a drainage channel not on the survey plan', severity: 'high', description: 'Found during grading' }, pm);
+    await db.query(`UPDATE tasks SET due_at = now() - interval '2 days' WHERE id = $1`, [ts[2].id]);                      // behind schedule
+    await timeSvc.log(au['property@triconna.demo'], { task_id: ts[0].id, minutes: 480, note: 'Boundary pegging, day 1' });
+    await recurringSvc.create({ title: 'Daily site check: Velcrest', assignee_id: idCache['property@triconna.demo'], project_id: proj.id, recurrence: { freq: 'daily', weekdays: [1, 2, 3, 4, 5], time: '07:30' }, due_after_hours: 10, checklist: ['Security on duty', 'Fence intact', 'Contractor attendance logged'] }, pm);
+    await recurringSvc.create({ title: 'Month-end close checklist', recurrence: { freq: 'monthly', day_of_month: 'last', time: '09:00' }, due_after_hours: 72, checklist: ['Confirm all payments', 'Reconcile bank', 'Lock the period'] }, pm);
+  });
+  await as('sales1@triconna.demo', async () => {
+    const s1 = au['sales1@triconna.demo'];
+    await tasksSvc.create({ title: 'Prepare Saturday inspection list', due_at: new Date(Date.now() + 2 * 864e5).toISOString(), priority: 'high' }, s1);
+    await tasksSvc.create({ title: 'Call back clients from the weekend leads', due_at: new Date(Date.now() + 864e5).toISOString() }, s1);
+  });
 
   // Realtor network: campaigns, registrations from each source, partial onboarding, a few Associates, an event
   const rs = app.get(RealtorsService);
