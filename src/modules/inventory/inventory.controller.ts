@@ -1,0 +1,149 @@
+import { Body, Controller, Get, NotFoundException, Param, Post, Patch, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { DbService } from '../../db/db.service';
+import { pageOf } from '../../common/util';
+import { AuditService } from '../../platform/audit/audit.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { InventoryService, PLOT_TRANSITIONS } from './inventory.service';
+
+const PLOT_STATUS = z.enum(['available', 'reserved', 'allocated', 'fully_paid', 'documented', 'withheld', 'revoked']);
+class EstateDto extends createZodDto(z.object({
+  code: z.string().min(2).max(20), name: z.string().min(2), location: z.string().optional(), tripay_estate_ref: z.string().optional(),
+})) {}
+class BlockDto extends createZodDto(z.object({ name: z.string().min(1) })) {}
+const plotShape = z.object({
+  plot_number: z.string().min(1), block_id: z.string().uuid().optional(), survey_number: z.string().optional(),
+  size_sqm: z.number().positive(), title_type: z.string().optional(), property_type: z.string().default('land'),
+  price_kobo: z.number().int().min(0),
+});
+class PlotDto extends createZodDto(plotShape) {}
+class BulkPlotsDto extends createZodDto(z.object({ plots: z.array(plotShape).min(1).max(500) })) {}
+class PlotPatchDto extends createZodDto(plotShape.partial().omit({ plot_number: true })) {}
+class StatusDto extends createZodDto(z.object({ status: PLOT_STATUS, reason: z.string().min(3, 'A reason is required') })) {}
+class ReserveDto extends createZodDto(z.object({
+  lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), days: z.number().int().min(1).max(90).optional(),
+})) {}
+
+@ApiTags('Inventory') @ApiBearerAuth() @Controller()
+export class InventoryController {
+  constructor(private db: DbService, private svc: InventoryService, private audit: AuditService) {}
+
+  @Get('estates') @Can('inventory', 'view')
+  async estates() { return { data: await this.svc.estatesWithCounts() }; }
+
+  @Post('estates') @Can('inventory', 'create')
+  async createEstate(@Body() dto: EstateDto) {
+    const row = await this.db.one(
+      `INSERT INTO estates (company_id, code, name, location, tripay_estate_ref) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [this.db.companyId, dto.code.toUpperCase(), dto.name, dto.location ?? null, dto.tripay_estate_ref ?? null]);
+    await this.audit.record({ action: 'estate.created', entity: 'estate', entityId: row.id, after: row });
+    return row;
+  }
+
+  @Get('estates/:id') @Can('inventory', 'view')
+  async estate(@Param('id') id: string) {
+    const e = await this.db.one(`SELECT * FROM estates WHERE id = $1`, [id]);
+    if (!e) throw new NotFoundException('Estate not found');
+    const blocks = await this.db.rows(`SELECT * FROM phases_blocks WHERE estate_id = $1 ORDER BY name`, [id]);
+    return { ...e, blocks };
+  }
+
+  @Post('estates/:id/blocks') @Can('inventory', 'create')
+  async addBlock(@Param('id') id: string, @Body() dto: BlockDto) {
+    return this.db.one(`INSERT INTO phases_blocks (company_id, estate_id, name) VALUES ($1,$2,$3) RETURNING *`, [this.db.companyId, id, dto.name]);
+  }
+
+  /** INV-06: colour-coded grid data: every plot with its status, plus counts per status. */
+  @Get('estates/:id/grid') @Can('inventory', 'view')
+  async grid(@Param('id') id: string) {
+    const plots = await this.db.rows(
+      `SELECT p.id, p.plot_number, p.block_id, b.name AS block, p.size_sqm, p.price_kobo, p.status
+         FROM plots p LEFT JOIN phases_blocks b ON b.id = p.block_id WHERE p.estate_id = $1
+        ORDER BY b.name NULLS FIRST, length(p.plot_number), p.plot_number`, [id]);
+    const counts: Record<string, number> = {};
+    for (const p of plots) counts[p.status] = (counts[p.status] ?? 0) + 1;
+    return { estate_id: id, counts, plots };
+  }
+
+  @Post('estates/:id/plots') @Can('inventory', 'create')
+  async addPlots(@Param('id') id: string, @Body() dto: PlotDto) { return this.insertPlots(id, [dto]).then((r) => r[0]); }
+
+  @Post('estates/:id/plots/bulk') @Can('inventory', 'create')
+  async addPlotsBulk(@Param('id') id: string, @Body() dto: BulkPlotsDto) { return { created: (await this.insertPlots(id, dto.plots)).length }; }
+
+  private async insertPlots(estateId: string, plots: z.infer<typeof plotShape>[]) {
+    const out: any[] = [];
+    for (const p of plots) {
+      const row = await this.db.one(
+        `INSERT INTO plots (company_id, estate_id, block_id, plot_number, survey_number, size_sqm, title_type, property_type, price_kobo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [this.db.companyId, estateId, p.block_id ?? null, p.plot_number, p.survey_number ?? null, p.size_sqm, p.title_type ?? null, p.property_type, p.price_kobo]);
+      out.push(row);
+    }
+    await this.audit.record({ action: 'plots.created', entity: 'estate', entityId: estateId, meta: { count: out.length } });
+    return out;
+  }
+
+  @Get('plots') @Can('inventory', 'view')
+  async plots(@Query() q: Record<string, string>) {
+    const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
+    const w: string[] = ['TRUE']; const p: any[] = [];
+    const add = (sql: string, v: any) => { p.push(v); w.push(sql.replace('?', `$${p.length}`)); };
+    if (q.estate_id) add('p.estate_id = ?', q.estate_id);
+    if (q.status) add('p.status = ?', q.status);
+    if (q.min_price_kobo) add('p.price_kobo >= ?', Number(q.min_price_kobo));
+    if (q.max_price_kobo) add('p.price_kobo <= ?', Number(q.max_price_kobo));
+    if (q.q) {
+      p.push(`%${q.q}%`);
+      w.push(`(p.plot_number ILIKE $${p.length} OR p.survey_number ILIKE $${p.length} OR e.name ILIKE $${p.length})`);
+    }
+    const sql = w.join(' AND ');
+    const rows = await this.db.rows(
+      `SELECT p.*, e.name AS estate_name, e.code AS estate_code FROM plots p JOIN estates e ON e.id = p.estate_id
+        WHERE ${sql} ORDER BY e.name, length(p.plot_number), p.plot_number LIMIT ${limit} OFFSET ${offset}`, p);
+    return { data: rows };
+  }
+
+  @Get('plots/:id') @Can('inventory', 'view')
+  async plot(@Param('id') id: string) {
+    const p = await this.db.one(`SELECT p.*, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1`, [id]);
+    if (!p) throw new NotFoundException('Plot not found');
+    const [history, sale, reservation] = await Promise.all([
+      this.db.rows(`SELECT h.*, u.full_name AS actor_name FROM plot_status_history h LEFT JOIN users u ON u.id = h.actor_id WHERE plot_id = $1 ORDER BY h.id`, [id]),
+      this.db.one(`SELECT s.id, s.sale_no, s.status, s.price_kobo, s.paid_kobo, c.name AS client_name FROM sales s JOIN clients c ON c.id = s.client_id WHERE s.plot_id = $1 AND s.status IN ('active','completed')`, [id]),
+      this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [id]),
+    ]);
+    return { ...p, allowed_transitions: PLOT_TRANSITIONS[p.status], history, sale: sale ?? null, reservation: reservation ?? null };
+  }
+
+  @Patch('plots/:id') @Can('inventory', 'edit')
+  async patchPlot(@Param('id') id: string, @Body() dto: PlotPatchDto) {
+    const before = await this.db.one(`SELECT * FROM plots WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Plot not found');
+    const sets: string[] = []; const p: any[] = [id];
+    for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
+    if (!sets.length) return before;
+    const after = await this.db.one(`UPDATE plots SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    await this.audit.record({ action: 'plot.updated', entity: 'plot', entityId: id, before, after });
+    return after;
+  }
+
+  @Post('plots/:id/status') @Can('inventory', 'edit')
+  setStatus(@Param('id') id: string, @Body() dto: StatusDto) { return this.svc.transition(id, dto.status, dto.reason); }
+
+  @Post('plots/:id/reserve') @Can('inventory', 'reserve')
+  reserve(@Param('id') id: string, @Body() dto: ReserveDto, @CurrentUser() u: AuthUser) { return this.svc.reserve(id, dto, u.id); }
+
+  @Post('reservations/:id/release') @Can('inventory', 'reserve')
+  release(@Param('id') id: string) { return this.svc.releaseReservation(id); }
+
+  @Get('reservations') @Can('inventory', 'view')
+  async reservations(@Query('status') status = 'active') {
+    return { data: await this.db.rows(
+      `SELECT r.*, p.plot_number, e.name AS estate_name FROM reservations r JOIN plots p ON p.id = r.plot_id JOIN estates e ON e.id = p.estate_id
+        WHERE r.status = $1 ORDER BY r.expires_at`, [status]) };
+  }
+}

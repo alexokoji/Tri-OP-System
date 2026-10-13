@@ -1,0 +1,118 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { DbService } from '../../db/db.service';
+import { today } from '../../common/util';
+import { AuditService } from '../audit/audit.service';
+import { AuthUser } from '../auth/auth.types';
+import { NotificationsService } from '../notifications/notifications.service';
+
+export interface ApprovalRequest {
+  id: string; doc_type: string; doc_id: string; title: string; amount_kobo: number; requested_by: string;
+  steps: { name: string; role: string }[]; current_step: number; status: string; payload: any;
+}
+export interface ApprovalHandler {
+  onApproved(req: ApprovalRequest): Promise<void>;
+  onRejected?(req: ApprovalRequest, comment?: string): Promise<void>;
+  onReturned?(req: ApprovalRequest, comment?: string): Promise<void>;
+}
+
+/**
+ * Multi-step approvals configured per document type and amount band (data, not code).
+ * Rules: the requester can never approve their own request (maker-checker); an approver on leave can
+ * delegate; every decision is audited and notified. Domain modules register a handler per doc type.
+ */
+@Injectable()
+export class ApprovalsService {
+  private handlers = new Map<string, ApprovalHandler>();
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService) {}
+
+  register(docType: string, h: ApprovalHandler) { this.handlers.set(docType, h); }
+
+  async submit(input: { docType: string; docId: string; title: string; amountKobo: number; payload?: unknown }, requester: { id: string }) {
+    const chain = await this.db.one<{ steps: any[] }>(
+      `SELECT steps FROM approval_chains WHERE doc_type = $1 AND active AND min_amount_kobo <= $2
+          AND (max_amount_kobo IS NULL OR $2 < max_amount_kobo) ORDER BY min_amount_kobo DESC LIMIT 1`, [input.docType, input.amountKobo]);
+    if (!chain) throw new UnprocessableEntityException(`No approval chain is configured for ${input.docType}`);
+    const req = await this.db.one<ApprovalRequest>(
+      `INSERT INTO approval_requests (company_id, doc_type, doc_id, title, amount_kobo, requested_by, steps, payload)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [this.db.companyId, input.docType, input.docId, input.title, input.amountKobo, requester.id, JSON.stringify(chain.steps), JSON.stringify(input.payload ?? {})]);
+    await this.audit.record({ action: 'approval.submitted', entity: input.docType, entityId: input.docId, after: { request_id: req!.id, amount_kobo: input.amountKobo } });
+    await this.notifyStep(req!);
+    return req!;
+  }
+
+  private async notifyStep(req: ApprovalRequest) {
+    const step = req.steps[req.current_step];
+    if (!step) return;
+    await this.notifications.notifyRole(step.role, {
+      type: 'approval.requested', title: `Approval needed: ${req.title}`, body: `${step.name}`, critical: true,
+      link: { approval_id: req.id, doc_type: req.doc_type, doc_id: req.doc_id },
+    });
+  }
+
+  /** Is `user` allowed to act on the current step (holds the role, or holds an active delegation from someone who does)? */
+  async actingFor(user: AuthUser, role: string): Promise<{ allowed: boolean; forUser?: string }> {
+    if (user.roles.includes(role)) return { allowed: true };
+    const d = await this.db.one<{ delegator_id: string }>(
+      `SELECT d.delegator_id FROM delegations d
+         JOIN user_roles ur ON ur.user_id = d.delegator_id JOIN roles r ON r.id = ur.role_id
+        WHERE d.delegate_id = $1 AND r.key = $2 AND $3::date BETWEEN d.from_date AND d.to_date LIMIT 1`, [user.id, role, today()]);
+    return d ? { allowed: true, forUser: d.delegator_id } : { allowed: false };
+  }
+
+  async decide(id: string, decision: 'approve' | 'reject' | 'return', comment: string | undefined, user: AuthUser) {
+    const req = await this.db.one<ApprovalRequest>(`SELECT * FROM approval_requests WHERE id = $1 FOR UPDATE`, [id]);
+    if (!req) throw new NotFoundException('Approval request not found');
+    if (req.status !== 'pending') throw new ConflictException(`Request is already ${req.status}`);
+    if (req.requested_by === user.id) throw new ForbiddenException('You cannot decide a request you raised (maker-checker)');
+    const step = req.steps[req.current_step];
+    const act = await this.actingFor(user, step.role);
+    if (!act.allowed) throw new ForbiddenException(`This step needs the ${step.role} role`);
+    if (act.forUser && act.forUser === req.requested_by) throw new ForbiddenException('The delegator raised this request');
+    if (decision !== 'approve' && !comment) throw new BadRequestException('A comment is required when rejecting or returning');
+
+    await this.db.query(
+      `INSERT INTO approval_actions (company_id, request_id, step, actor_id, acted_for, decision, comment) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [this.db.companyId, id, req.current_step, user.id, act.forUser ?? null, decision, comment ?? null]);
+
+    const h = this.handlers.get(req.doc_type);
+    let status = 'pending';
+    if (decision === 'approve') {
+      if (req.current_step + 1 < req.steps.length) {
+        req.current_step += 1;
+        await this.db.query(`UPDATE approval_requests SET current_step = $2 WHERE id = $1`, [id, req.current_step]);
+        await this.notifyStep(req);
+      } else {
+        status = 'approved';
+      }
+    } else status = decision === 'reject' ? 'rejected' : 'returned';
+
+    if (status !== 'pending') {
+      await this.db.query(`UPDATE approval_requests SET status = $2, decided_at = now() WHERE id = $1`, [id, status]);
+      req.status = status;
+      if (status === 'approved') await h?.onApproved(req);
+      else if (status === 'rejected') await h?.onRejected?.(req, comment);
+      else await h?.onReturned?.(req, comment);
+      await this.notifications.notify([req.requested_by], {
+        type: `approval.${status}`, title: `${req.title}: ${status}`, body: comment, critical: true,
+        link: { approval_id: id, doc_type: req.doc_type, doc_id: req.doc_id },
+      });
+    }
+    await this.audit.record({ action: `approval.${decision}`, entity: req.doc_type, entityId: req.doc_id,
+      meta: { request_id: id, step: step.name, comment, acted_for: act.forUser ?? null, result: status } });
+    return { id, status, current_step: req.current_step };
+  }
+
+  /** Requests currently waiting for this user (holding the role or a delegation), excluding their own. */
+  async inbox(user: AuthUser) {
+    const pending = await this.db.rows<ApprovalRequest & { requester_name: string }>(
+      `SELECT a.*, u.full_name AS requester_name FROM approval_requests a JOIN users u ON u.id = a.requested_by
+        WHERE a.status = 'pending' AND a.requested_by <> $1 ORDER BY a.created_at`, [user.id]);
+    const out: ApprovalRequest[] = [];
+    for (const r of pending) {
+      const step = r.steps[r.current_step];
+      if ((await this.actingFor(user, step.role)).allowed) out.push(r);
+    }
+    return out;
+  }
+}

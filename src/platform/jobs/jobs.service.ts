@@ -1,0 +1,50 @@
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { DbService } from '../../db/db.service';
+import { CrmService } from '../../modules/crm/crm.service';
+import { FinanceService } from '../../modules/finance/finance.service';
+import { InventoryService } from '../../modules/inventory/inventory.service';
+import { OutboxService } from '../outbox/outbox.service';
+
+/** Scheduled work: reservation expiry, stale-lead reassignment, collections follow-up, outbox relay. Safe to run repeatedly. */
+@Injectable()
+export class JobsService implements OnModuleDestroy {
+  private log = new Logger('Jobs');
+  private timer?: NodeJS.Timeout;
+  private last = 0;
+  private running = false;
+
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private outbox: OutboxService) {}
+
+  start(everyMs = 60_000) {
+    this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
+    this.timer.unref?.();
+  }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  /** For serverless hosts where timers don't survive between requests: runs at most once per interval. */
+  async tickIfDue(minIntervalMs = 30_000) {
+    if (Date.now() - this.last < minIntervalMs) return;
+    await this.tick().catch((e) => this.log.error(e?.stack || String(e)));
+  }
+
+  async tick() {
+    if (this.running) return { skipped: true };
+    this.running = true;
+    this.last = Date.now();
+    try {
+      const companies = (await this.db.system<{ id: string; settings: any }>(`SELECT id, settings FROM companies`)).rows;
+      const result: Record<string, unknown> = {};
+      for (const c of companies) {
+        result[c.id] = await this.db.runInTenant(c.id, undefined, async () => ({
+          reservations_expired: await this.inventory.expireReservations(),
+          leads_reassigned: await this.crm.reassignStale(Number(c.settings?.stale_lead_hours ?? 24)),
+          collections: await this.finance.runCollections(),
+        }));
+      }
+      result.outbox = await this.outbox.relayOnce();
+      return result;
+    } finally {
+      this.running = false;
+    }
+  }
+}

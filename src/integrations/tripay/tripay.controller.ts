@@ -1,0 +1,97 @@
+import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { cfg } from '../../config';
+import { DbService } from '../../db/db.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
+import { MockTriPayClient } from '../../platform/outbox/outbox.service';
+import { TriPayIngestService } from './tripay.service';
+
+export function signTriPay(ts: string, rawBody: string) {
+  return createHmac('sha256', cfg.tripayWebhookSecret).update(`${ts}.${rawBody}`).digest('hex');
+}
+
+class SimPlanDto extends createZodDto(z.object({ sale_ref: z.string(), months: z.number().int().min(1).max(36).default(6), first_due_in_days: z.number().int().default(30) })) {}
+class SimPaymentDto extends createZodDto(z.object({ sale_ref: z.string(), amount_kobo: z.number().int().positive() })) {}
+class SimConfirmDto extends createZodDto(z.object({ payment_id: z.string() })) {}
+class SimCommissionDto extends createZodDto(z.object({ sale_ref: z.string(), realtor_ref: z.string().default('TARP-DEMO-001'), amount_kobo: z.number().int().positive() })) {}
+
+@ApiTags('Integrations: Tri-Pay') @Controller('integrations')
+export class TriPayController {
+  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient) {}
+
+  /** Signed, idempotent webhook. Signature = HMAC-SHA256(secret, `${timestamp}.${rawBody}`), 5-minute replay window. */
+  @Public() @Post('tripay/webhooks') @HttpCode(200)
+  async webhook(@Req() req: any, @Headers('x-tripay-timestamp') ts: string, @Headers('x-tripay-signature') sig: string) {
+    const raw: string = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
+    if (!ts || !sig) throw new UnauthorizedException('Missing signature headers');
+    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new UnauthorizedException('Timestamp outside the allowed window');
+    const expected = Buffer.from(signTriPay(ts, raw), 'hex'), given = Buffer.from(sig, 'hex');
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw new UnauthorizedException('Bad signature');
+    return this.ingest.ingest(req.body);
+  }
+
+  @ApiBearerAuth() @Get('outbox') @Can('integrations', 'view')
+  async outbox() {
+    return { data: await this.db.rows(`SELECT id, topic, status, attempts, last_error, created_at, sent_at, payload FROM outbox ORDER BY id DESC LIMIT 100`) };
+  }
+
+  @ApiBearerAuth() @Get('inbound') @Can('integrations', 'view')
+  async inbound() {
+    return { data: await this.db.rows(`SELECT id, event_id, type, status, error, received_at, processed_at FROM inbound_events ORDER BY id DESC LIMIT 100`) };
+  }
+
+  // ───────── Preview-only Tri-Pay simulator (DEMO_MODE=true) ─────────
+  /** Builds an event inside the caller's tenant, then ingests it through the same path as the real webhook. */
+  private async simulate(user: AuthUser, type: string, build: () => Promise<any>) {
+    if (!cfg.demoMode) throw new NotFoundException();
+    const { code, data } = await this.db.runInTenant(user.companyId, user.id, async () => {
+      const co = await this.db.one(`SELECT code FROM companies WHERE id = $1`, [this.db.companyId]);
+      return { code: co!.code, data: await build() };
+    });
+    return this.ingest.ingest({ event_id: randomUUID(), type, company_code: code, data });
+  }
+
+  @ApiBearerAuth() @Get('tripay-mock/received') @Can('integrations', 'view')
+  mockReceived() { return { note: 'Messages the preview Tri-Pay stub received from Tri-OP (demo mode)', data: [...this.mock.received].reverse() }; }
+
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/plan') @Can('integrations', 'manage')
+  simPlan(@Body() dto: SimPlanDto, @CurrentUser() u: AuthUser) {
+    return this.simulate(u, 'plan.published', async () => {
+      const sale = await this.db.one(`SELECT price_kobo FROM sales WHERE sale_no = $1`, [dto.sale_ref]);
+      if (!sale) throw new NotFoundException('Unknown sale');
+      const per = Math.floor(sale.price_kobo / dto.months), installments: { due_date: string; amount_kobo: number }[] = [];
+      for (let i = 0; i < dto.months; i++) {
+        const d = new Date(Date.now() + (dto.first_due_in_days + i * 30) * 864e5).toISOString().slice(0, 10);
+        installments.push({ due_date: d, amount_kobo: i === dto.months - 1 ? sale.price_kobo - per * (dto.months - 1) : per });
+      }
+      return { sale_ref: dto.sale_ref, installments, tripay_ref: `TP-${dto.sale_ref}` };
+    });
+  }
+
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/payment') @Can('integrations', 'manage')
+  simPayment(@Body() dto: SimPaymentDto, @CurrentUser() u: AuthUser) {
+    return this.simulate(u, 'payment.pending', async () => ({
+      payment_id: `TP-PAY-${randomUUID().slice(0, 8)}`, sale_ref: dto.sale_ref, amount_kobo: dto.amount_kobo, proof_url: 'https://example.invalid/proof.jpg',
+    }));
+  }
+
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/confirm') @Can('integrations', 'manage')
+  simConfirm(@Body() dto: SimConfirmDto, @CurrentUser() u: AuthUser) {
+    return this.simulate(u, 'payment.confirmed', async () => {
+      const pay = await this.db.one(`SELECT cp.*, s.sale_no FROM client_payments cp JOIN sales s ON s.id = cp.sale_id WHERE cp.external_ref = $1`, [dto.payment_id]);
+      if (!pay) throw new NotFoundException('Unknown payment');
+      return { payment_id: dto.payment_id, sale_ref: pay.sale_no, amount_kobo: pay.amount_kobo, receipt_ref: `RCT-${randomUUID().slice(0, 8).toUpperCase()}` };
+    });
+  }
+
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/commission') @Can('integrations', 'manage')
+  simCommission(@Body() dto: SimCommissionDto, @CurrentUser() u: AuthUser) {
+    return this.simulate(u, 'commission.approved', async () => ({
+      commission_id: `COM-${randomUUID().slice(0, 8)}`, sale_ref: dto.sale_ref, realtor_ref: dto.realtor_ref, amount_kobo: dto.amount_kobo, approved_by: 'operations_director',
+    }));
+  }
+}

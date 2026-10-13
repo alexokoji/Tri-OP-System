@@ -1,0 +1,56 @@
+import { Module, OnModuleInit } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { ZodValidationPipe } from 'nestjs-zod';
+import { AllExceptionsFilter } from './common/errors.filter';
+import { DbService } from './db/db.service';
+import { migrate } from './db/migrate';
+import { TriPayController } from './integrations/tripay/tripay.controller';
+import { TriPayIngestService } from './integrations/tripay/tripay.service';
+import { CrmController } from './modules/crm/crm.controller';
+import { CrmService } from './modules/crm/crm.service';
+import { DashboardsController } from './modules/dashboards/dashboards.controller';
+import { FinanceController } from './modules/finance/finance.controller';
+import { FinanceService } from './modules/finance/finance.service';
+import { LedgerService } from './modules/finance/ledger.service';
+import { InventoryController } from './modules/inventory/inventory.controller';
+import { InventoryService } from './modules/inventory/inventory.service';
+import { TasksController } from './modules/tasks/tasks.controller';
+import { AdminController } from './platform/admin/admin.controller';
+import { ProvisioningService } from './platform/admin/provisioning.service';
+import { ApprovalsController } from './platform/approvals/approvals.controller';
+import { ApprovalsService } from './platform/approvals/approvals.service';
+import { AuditController } from './platform/audit/audit.controller';
+import { AuditService } from './platform/audit/audit.service';
+import { AuthController } from './platform/auth/auth.controller';
+import { AuthGuard } from './platform/auth/auth.guard';
+import { AuthService } from './platform/auth/auth.service';
+import { TenantInterceptor } from './platform/auth/tenant.interceptor';
+import { JobsService } from './platform/jobs/jobs.service';
+import { NotificationsController, NotificationsService } from './platform/notifications/notifications.service';
+import { NumberingService } from './platform/numbering.service';
+import { HttpTriPayClient, MockTriPayClient, OutboxService } from './platform/outbox/outbox.service';
+import { PolicyService } from './platform/rbac/policy.service';
+import { PreviewController } from './platform/preview.controller';
+import { PublicController } from './platform/public.controller';
+
+@Module({
+  controllers: [
+    PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
+    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, TriPayController,
+  ],
+  providers: [
+    DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, TriPayIngestService,
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
+    { provide: APP_PIPE, useClass: ZodValidationPipe },
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+  ],
+})
+export class AppModule implements OnModuleInit {
+  constructor(private db: DbService) {}
+  async onModuleInit() {
+    await this.db.init();
+    await migrate(this.db);
+  }
+}

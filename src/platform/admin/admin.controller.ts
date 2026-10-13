@@ -1,0 +1,174 @@
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { randomBytes } from 'node:crypto';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { DbService } from '../../db/db.service';
+import { AuditService } from '../audit/audit.service';
+import { AuthService } from '../auth/auth.service';
+import { AuthUser } from '../auth/auth.types';
+import { hashPassword, passwordProblem } from '../auth/password';
+import { Can, CurrentUser, NoTx } from '../auth/decorators';
+import { MODULES } from '../rbac/catalog';
+import { JobsService } from '../jobs/jobs.service';
+import { ProvisioningService } from './provisioning.service';
+
+class UserDto extends createZodDto(z.object({
+  email: z.string().email(), full_name: z.string().min(2), phone: z.string().optional(), password: z.string().optional(),
+  role_keys: z.array(z.string()).min(1), department_id: z.string().uuid().optional(), line_manager_id: z.string().uuid().optional(),
+  expires_at: z.string().datetime().optional(),
+})) {}
+class UserPatchDto extends createZodDto(z.object({
+  full_name: z.string().min(2), phone: z.string(), status: z.enum(['active', 'disabled']), role_keys: z.array(z.string()).min(1),
+  department_id: z.string().uuid().nullable(), line_manager_id: z.string().uuid().nullable(), expires_at: z.string().datetime().nullable(),
+}).partial()) {}
+const permission = z.object({ module: z.string(), action: z.string(), scope: z.enum(['own', 'team', 'department', 'company']).default('company') });
+class RoleDto extends createZodDto(z.object({
+  key: z.string().regex(/^[a-z][a-z0-9_]{2,40}$/), name: z.string().min(2), description: z.string().optional(),
+  requires_mfa: z.boolean().default(false), permissions: z.array(permission).default([]),
+})) {}
+class PermissionsDto extends createZodDto(z.object({ permissions: z.array(permission) })) {}
+class DeptDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
+class SettingsDto extends createZodDto(z.object({
+  reservation_days: z.number().int().min(1).max(90), assignment_mode: z.enum(['round_robin', 'manual']), stale_lead_hours: z.number().int().min(1),
+  realtor_protection_days: z.number().int().min(0),
+}).partial()) {}
+class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
+
+@ApiTags('Admin') @ApiBearerAuth() @Controller('admin')
+export class AdminController {
+  constructor(private db: DbService, private audit: AuditService, private auth: AuthService, private prov: ProvisioningService, private jobs: JobsService) {}
+
+  private validatePerms(perms: { module: string; action: string }[]) {
+    for (const p of perms) if (!MODULES[p.module]?.includes(p.action)) throw new BadRequestException(`Unknown permission ${p.module}.${p.action}`);
+  }
+
+  @Get('permissions/catalog') @Can('admin', 'manage_roles')
+  catalog() { return MODULES; }
+
+  // Users
+  @Get('users') @Can('admin', 'manage_users')
+  async users() {
+    return { data: await this.db.rows(
+      `SELECT u.id, u.email, u.full_name, u.phone, u.status, u.department_id, u.line_manager_id, u.totp_enabled, u.expires_at, u.created_at,
+              coalesce(array_agg(r.key) FILTER (WHERE r.key IS NOT NULL), '{}') AS roles
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id GROUP BY u.id ORDER BY u.full_name`) };
+  }
+
+  @Post('users') @Can('admin', 'manage_users')
+  async createUser(@Body() dto: UserDto) {
+    const password = dto.password ?? randomBytes(9).toString('base64url') + 'aA1!';
+    const problem = passwordProblem(password);
+    if (problem) throw new BadRequestException(problem);
+    const roles = await this.db.rows(`SELECT id, key FROM roles WHERE key = ANY($1::text[])`, [dto.role_keys]);
+    if (roles.length !== new Set(dto.role_keys).size) throw new BadRequestException('One or more roles do not exist');
+    const u = await this.db.one(
+      `INSERT INTO users (company_id, email, full_name, phone, password_hash, department_id, line_manager_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING id, email, full_name, status`,
+      [this.db.companyId, dto.email, dto.full_name, dto.phone ?? null, await hashPassword(password), dto.department_id ?? null, dto.line_manager_id ?? null, dto.expires_at ?? null]);
+    for (const r of roles) await this.db.query(`INSERT INTO user_roles (user_id, role_id, company_id) VALUES ($1,$2,$3)`, [u.id, r.id, this.db.companyId]);
+    await this.audit.record({ action: 'user.created', entity: 'user', entityId: u.id, after: { email: u.email, roles: dto.role_keys } });
+    return { ...u, roles: dto.role_keys, ...(dto.password ? {} : { temporary_password: password }) };
+  }
+
+  @Patch('users/:id') @Can('admin', 'manage_users')
+  async patchUser(@Param('id') id: string, @Body() dto: UserPatchDto) {
+    const before = await this.db.one(`SELECT id, email, full_name, status, department_id, line_manager_id FROM users WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('User not found');
+    const { role_keys, ...cols } = dto;
+    const sets: string[] = []; const p: any[] = [id];
+    for (const [k, v] of Object.entries(cols)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
+    if (sets.length) await this.db.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $1`, p);
+    if (role_keys) {
+      const roles = await this.db.rows(`SELECT id FROM roles WHERE key = ANY($1::text[])`, [role_keys]);
+      if (roles.length !== new Set(role_keys).size) throw new BadRequestException('One or more roles do not exist');
+      await this.db.query(`DELETE FROM user_roles WHERE user_id = $1`, [id]);
+      for (const r of roles) await this.db.query(`INSERT INTO user_roles (user_id, role_id, company_id) VALUES ($1,$2,$3)`, [id, r.id, this.db.companyId]);
+    }
+    await this.audit.record({ action: 'user.updated', entity: 'user', entityId: id, before, after: dto });
+    return { id, updated: true };
+  }
+
+  // Roles and permissions (data, not code)
+  @Get('roles') @Can('admin', 'manage_roles')
+  async roles() {
+    const roles = await this.db.rows(`SELECT r.*, (SELECT count(*)::int FROM user_roles ur WHERE ur.role_id = r.id) AS users FROM roles r ORDER BY r.name`);
+    const perms = await this.db.rows(`SELECT role_id, module, action, scope FROM role_permissions ORDER BY module, action`);
+    return { data: roles.map((r: any) => ({ ...r, permissions: perms.filter((p: any) => p.role_id === r.id).map(({ role_id, ...x }: any) => x) })) };
+  }
+
+  @Post('roles') @Can('admin', 'manage_roles')
+  async createRole(@Body() dto: RoleDto) {
+    this.validatePerms(dto.permissions);
+    const r = await this.db.one(`INSERT INTO roles (company_id, key, name, description, requires_mfa) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [this.db.companyId, dto.key, dto.name, dto.description ?? null, dto.requires_mfa]);
+    for (const p of dto.permissions) await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [r.id, this.db.companyId, p.module, p.action, p.scope]);
+    await this.audit.record({ action: 'role.created', entity: 'role', entityId: r.id, after: { key: dto.key, permissions: dto.permissions } });
+    return r;
+  }
+
+  @Put('roles/:id/permissions') @Can('admin', 'manage_roles')
+  async setPermissions(@Param('id') id: string, @Body() dto: PermissionsDto, @CurrentUser() u: AuthUser) {
+    this.validatePerms(dto.permissions);
+    const role = await this.db.one(`SELECT * FROM roles WHERE id = $1`, [id]);
+    if (!role) throw new NotFoundException('Role not found');
+    if (role.key === 'super_admin' && dto.permissions.some((p) => p.module === 'finance' && p.action === 'confirm')) throw new ConflictException('Super Admin cannot hold business approval permissions');
+    const before = await this.db.rows(`SELECT module, action, scope FROM role_permissions WHERE role_id = $1 ORDER BY module, action`, [id]);
+    await this.db.query(`DELETE FROM role_permissions WHERE role_id = $1`, [id]);
+    for (const p of dto.permissions) await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [id, this.db.companyId, p.module, p.action, p.scope]);
+    await this.audit.record({ action: 'role.permissions_changed', entity: 'role', entityId: id, before, after: dto.permissions, meta: { by: u.email } });
+    return { id, permissions: dto.permissions.length };
+  }
+
+  @Delete('roles/:id') @Can('admin', 'manage_roles')
+  async deleteRole(@Param('id') id: string) {
+    const role = await this.db.one(`SELECT r.*, (SELECT count(*)::int FROM user_roles WHERE role_id = r.id) AS users FROM roles r WHERE r.id = $1`, [id]);
+    if (!role) throw new NotFoundException('Role not found');
+    if (role.is_system) throw new ConflictException('System roles cannot be deleted');
+    if (role.users > 0) throw new ConflictException(`Reassign the ${role.users} user(s) holding this role first`);
+    await this.db.query(`DELETE FROM roles WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'role.deleted', entity: 'role', entityId: id, before: { key: role.key } });
+    return { id, deleted: true };
+  }
+
+  // Departments, settings, companies
+  @Get('departments') @Can('admin', 'manage_users')
+  async departments() { return { data: await this.db.rows(`SELECT * FROM departments ORDER BY name`) }; }
+
+  @Post('departments') @Can('admin', 'manage_users')
+  async addDepartment(@Body() dto: DeptDto) {
+    const d = await this.db.one(`INSERT INTO departments (company_id, name, parent_id, head_user_id) VALUES ($1,$2,$3,$4) RETURNING *`, [this.db.companyId, dto.name, dto.parent_id ?? null, dto.head_user_id ?? null]);
+    await this.audit.record({ action: 'department.created', entity: 'department', entityId: d.id, after: d });
+    return d;
+  }
+
+  @Get('company') @Can('admin', 'manage_settings')
+  async company() { return this.db.one(`SELECT id, code, name, base_currency, fy_start_month, settings FROM companies WHERE id = $1`, [this.db.companyId]); }
+
+  @Patch('company/settings') @Can('admin', 'manage_settings')
+  async settings(@Body() dto: SettingsDto) {
+    const before = (await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))!.settings;
+    const after = (await this.db.one(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1 RETURNING settings`, [this.db.companyId, JSON.stringify(dto)]))!.settings;
+    await this.audit.record({ action: 'company.settings_changed', entity: 'company', entityId: this.db.companyId, before, after });
+    return after;
+  }
+
+  @Get('companies') @Can('admin', 'manage_companies') @NoTx()
+  async companies(@CurrentUser() u: AuthUser) {
+    return { data: (await this.db.system(`SELECT id, code, name, base_currency, created_at FROM companies ORDER BY name`)).rows };
+  }
+
+  /** Adds another Triconna Group company: roles, chart of accounts, pipeline and chains are provisioned automatically. */
+  @Post('companies') @Can('admin', 'manage_companies') @NoTx()
+  async createCompany(@Body() dto: CompanyDto, @CurrentUser() u: AuthUser) {
+    const c = (await this.db.system(`INSERT INTO companies (code, name) VALUES ($1,$2) RETURNING id, code, name`, [dto.code, dto.name])).rows[0];
+    await this.db.runInTenant(c.id, u.id, async () => {
+      await this.prov.provisionCurrentCompany();
+      await this.audit.record({ action: 'company.created', entity: 'company', entityId: c.id, after: c });
+    });
+    return c;
+  }
+
+  @Post('jobs/run') @Can('admin', 'run_jobs') @NoTx()
+  runJobs() { return this.jobs.tick(); }
+}

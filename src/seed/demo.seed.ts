@@ -1,0 +1,157 @@
+import { INestApplication } from '@nestjs/common';
+import { DbService } from '../db/db.service';
+import { hashPassword } from '../platform/auth/password';
+import { ProvisioningService } from '../platform/admin/provisioning.service';
+import { CrmService } from '../modules/crm/crm.service';
+import { InventoryService } from '../modules/inventory/inventory.service';
+import { FinanceService } from '../modules/finance/finance.service';
+import { ApprovalsService } from '../platform/approvals/approvals.service';
+
+export const DEMO_PASSWORD = 'TriOP-Demo-2026!';
+export const DEMO_USERS: { email: string; name: string; role: string; dept?: string; manager?: string }[] = [
+  { email: 'admin@triconna.demo', name: 'Ada Admin (IT)', role: 'super_admin' },
+  { email: 'md@triconna.demo', name: 'Mide Managing Director', role: 'group_executive' },
+  { email: 'coo@triconna.demo', name: 'Chidi Chief Operating Officer', role: 'company_executive' },
+  { email: 'opsdirector@triconna.demo', name: 'Olu Operations Director', role: 'operations_director' },
+  { email: 'finance1@triconna.demo', name: 'Funke Finance', role: 'finance_officer', dept: 'Finance' },
+  { email: 'finance2@triconna.demo', name: 'Femi Finance (second officer)', role: 'finance_officer', dept: 'Finance' },
+  { email: 'hod.sales@triconna.demo', name: 'Hauwa Head of Sales', role: 'head_of_department', dept: 'Sales' },
+  { email: 'sales.manager@triconna.demo', name: 'Samuel Sales Manager', role: 'sales_manager', dept: 'Sales', manager: 'hod.sales@triconna.demo' },
+  { email: 'sales1@triconna.demo', name: 'Sade Sales Executive', role: 'sales_executive', dept: 'Sales', manager: 'sales.manager@triconna.demo' },
+  { email: 'sales2@triconna.demo', name: 'Segun Sales Executive', role: 'sales_executive', dept: 'Sales', manager: 'sales.manager@triconna.demo' },
+  { email: 'property@triconna.demo', name: 'Peju Property Manager', role: 'property_manager', dept: 'Operations' },
+  { email: 'cx@triconna.demo', name: 'Chioma Customer Experience', role: 'customer_experience', dept: 'Customer Experience' },
+  { email: 'hr@triconna.demo', name: 'Hadiza HR Officer', role: 'hr_officer', dept: 'HR' },
+  { email: 'auditor@triconna.demo', name: 'Audu Auditor (90-day access)', role: 'auditor' },
+  { email: 'staff@triconna.demo', name: 'Sola Staff Member', role: 'staff', dept: 'Operations' },
+];
+
+const ESTATES: [string, string, string, number][] = [
+  ['ACH', 'Achievers Estate', 'Lagos–Ibadan corridor', 4_500_000],
+  ['LIS2', 'Lisbon II', 'Epe, Lagos', 6_000_000],
+  ['LIS3', 'Lisbon III', 'Epe, Lagos', 6_500_000],
+  ['SKY', 'Sky View', 'Ibeju-Lekki, Lagos', 8_000_000],
+  ['SWG', 'Swiss Garden', 'Sagamu, Ogun', 3_800_000],
+  ['PH1', 'Pearl Haven Phase 1', 'Ogun', 3_000_000],
+  ['PH2', 'Pearl Haven Phase 2', 'Ogun', 3_500_000],
+  ['VEL', 'Velcrest', 'Lekki, Lagos', 12_000_000],
+  ['URB', 'Urban Green', 'Ikorodu, Lagos', 5_000_000],
+];
+
+const FIRST = ['Adaeze', 'Bola', 'Chinedu', 'Dayo', 'Ebere', 'Folake', 'Gbenga', 'Halima', 'Ifeanyi', 'Jumoke', 'Kunle', 'Lola', 'Musa', 'Ngozi', 'Obinna', 'Peace', 'Quadri', 'Rita', 'Tunde', 'Uche'];
+const LAST = ['Adeyemi', 'Balogun', 'Chukwu', 'Danjuma', 'Eze', 'Fashola', 'Garba', 'Hassan', 'Ibrahim', 'Johnson', 'Kalu', 'Lawal', 'Mohammed', 'Nwosu', 'Okafor', 'Peters', 'Salako', 'Taiwo', 'Udoh', 'Yusuf'];
+const SOURCES = ['website', 'instagram', 'facebook', 'referral', 'walk_in', 'whatsapp'];
+
+/** Synthetic demo data only: no real clients, realtors or amounts. */
+export async function seedDemo(app: INestApplication) {
+  const db = app.get(DbService);
+  const existing = (await db.system(`SELECT count(*)::int AS n FROM companies`)).rows[0].n;
+  if (existing > 0) return { seeded: false };
+
+  const co = (await db.system(`INSERT INTO companies (code, name) VALUES ('TRC','Triconna Real Estate') RETURNING id`)).rows[0];
+  const pw = await hashPassword(DEMO_PASSWORD);
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+
+  await db.runInTenant(co.id, undefined, async () => {
+    await app.get(ProvisioningService).provisionCurrentCompany();
+    const depts: Record<string, string> = {};
+    for (const n of ['Sales', 'Finance', 'HR', 'Operations', 'Realtors Development', 'Customer Experience', 'Marketing']) {
+      depts[n] = (await db.one(`INSERT INTO departments (company_id, name) VALUES ($1,$2) RETURNING id`, [co.id, n]))!.id;
+    }
+    const ids: Record<string, string> = {};
+    for (const u of DEMO_USERS) {
+      const row = await db.one(
+        `INSERT INTO users (company_id, email, full_name, password_hash, department_id, line_manager_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+        [co.id, u.email, u.name, pw, u.dept ? depts[u.dept] : null, u.manager ? ids[u.manager] : null, u.role === 'auditor' ? new Date(Date.now() + 90 * 864e5).toISOString() : null]);
+      ids[u.email] = row!.id;
+      await db.query(`INSERT INTO user_roles (user_id, role_id, company_id) SELECT $1, id, $2 FROM roles WHERE key = $3`, [row!.id, co.id, u.role]);
+    }
+    await db.query(`UPDATE departments SET head_user_id = $2 WHERE id = $1`, [depts['Sales'], ids['hod.sales@triconna.demo']]);
+
+    // Estates and plots
+    const plotIds: string[] = [];
+    for (const [code, name, loc, base] of ESTATES) {
+      const e = await db.one(`INSERT INTO estates (company_id, code, name, location, tripay_estate_ref) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [co.id, code, name, loc, `TP-EST-${code}`]);
+      for (const b of ['Block A', 'Block B']) {
+        const blk = await db.one(`INSERT INTO phases_blocks (company_id, estate_id, name) VALUES ($1,$2,$3) RETURNING id`, [co.id, e!.id, b]);
+        for (let n = 1; n <= 10; n++) {
+          const size = pick([450, 500, 600, 648]);
+          const p = await db.one(
+            `INSERT INTO plots (company_id, estate_id, block_id, plot_number, survey_number, size_sqm, title_type, price_kobo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+            [co.id, e!.id, blk!.id, `${b.endsWith('A') ? 'A' : 'B'}${n}`, `SV/${code}/${100 + plotIds.length}`, size, pick(['C of O', "Governor's Consent", 'Deed of Assignment']), Math.round((base * size) / 500) * 100]);
+          plotIds.push(p!.id);
+        }
+      }
+    }
+  });
+
+  const crm = app.get(CrmService), inv = app.get(InventoryService), fin = app.get(FinanceService), approvals = app.get(ApprovalsService);
+  const as = <T,>(email: string, fn: () => Promise<T>) => db.runInTenant(co.id, userIdOf(email), fn);
+  const userIdOf = (email: string) => idCache[email];
+  const idCache: Record<string, string> = {};
+  for (const r of (await db.system(`SELECT id, email FROM users WHERE company_id = $1`, [co.id])).rows) idCache[r.email] = r.id;
+
+  // Leads across the pipeline (round-robin assignment between the two executives)
+  const leadIds: string[] = [];
+  await as('sales.manager@triconna.demo', async () => {
+    for (let i = 0; i < 30; i++) {
+      const name = `${pick(FIRST)} ${pick(LAST)}`;
+      const lead = await crm.capture({
+        name, phone: `080${String(10000000 + Math.floor(rnd() * 89999999))}`, email: `lead${i}@example.invalid`,
+        source: pick(SOURCES), budget_kobo: pick([3, 5, 8, 12]) * 1_000_000 * 100, property_interest: pick(ESTATES)[1],
+      }, userIdOf('sales.manager@triconna.demo'));
+      leadIds.push(lead.id);
+    }
+  });
+
+  // Sales: a few leads converted, with plans and payments
+  const available = (await db.runInTenant(co.id, undefined, () => db.rows(`SELECT id FROM plots WHERE status = 'available' ORDER BY plot_number LIMIT 40`))).map((r: any) => r.id);
+  const sold: { saleId: string; saleNo: string; owner: string }[] = [];
+  for (let i = 0; i < 6; i++) {
+    const exec = (await db.runInTenant(co.id, undefined, () => db.one(`SELECT u.email FROM leads l JOIN users u ON u.id = l.assigned_to WHERE l.id = $1`, [leadIds[i]])))!.email;
+    await as(exec, async () => {
+      const r = await crm.convert(leadIds[i], { plot_id: available[i * 3], plan_ref: 'TP-PLAN-6M', plan_name: '6-month plan', deposit_kobo: 0 }, userIdOf(exec));
+      sold.push({ saleId: r.sale.id, saleNo: r.sale.sale_no, owner: exec });
+    });
+  }
+  // Reserve two plots; advance other leads through stages
+  await as('sales1@triconna.demo', async () => {
+    await inv.reserve(available[30], { lead_id: leadIds[10] }, userIdOf('sales1@triconna.demo'));
+    await inv.reserve(available[31], { lead_id: leadIds[11] }, userIdOf('sales1@triconna.demo'));
+    await crm.changeStage(leadIds[12], 'contacted', undefined, userIdOf('sales1@triconna.demo'));
+    await crm.changeStage(leadIds[13], 'inspection', undefined, userIdOf('sales1@triconna.demo'));
+    await crm.changeStage(leadIds[14], 'lost', 'Budget too low', userIdOf('sales1@triconna.demo'));
+  });
+
+  // Tri-Pay: plans published; payments confirmed; one plan overdue
+  await db.runInTenant(co.id, userIdOf('finance1@triconna.demo'), async () => {
+    for (const [i, s] of sold.entries()) {
+      const sale = await db.one(`SELECT price_kobo FROM sales WHERE id = $1`, [s.saleId]);
+      const months = 6, per = Math.floor(sale!.price_kobo / months);
+      const installments = Array.from({ length: months }, (_, k) => ({
+        due_date: new Date(Date.now() + ((i < 2 ? -75 : 20) + k * 30) * 864e5).toISOString().slice(0, 10),
+        amount_kobo: k === months - 1 ? sale!.price_kobo - per * (months - 1) : per,
+      }));
+      await fin.publishPlan({ sale_ref: s.saleNo, installments, tripay_ref: `TP-${s.saleNo}` });
+      const paidInstallments = i === 0 ? 1 : i === 1 ? 0 : i < 5 ? 2 : 6;
+      for (let k = 0; k < paidInstallments; k++) {
+        const pay = await fin.recordPending({ payment_id: `TP-PAY-SEED-${i}-${k}`, sale_ref: s.saleNo, amount_kobo: installments[k].amount_kobo, paid_on: new Date().toISOString().slice(0, 10) });
+        await fin.confirmPayment(pay.id, { receipt_ref: `RCT-SEED-${i}-${k}` });
+      }
+    }
+    // A payment waiting for Finance confirmation
+    await fin.recordPending({ payment_id: 'TP-PAY-SEED-PENDING', sale_ref: sold[2].saleNo, amount_kobo: 250_000_00, proof_url: 'https://example.invalid/proof.jpg' });
+    await fin.upsertCommission({ commission_id: 'COM-SEED-1', sale_ref: sold[5].saleNo, realtor_ref: 'TARP-DEMO-001', amount_kobo: 400_000_00 });
+  });
+  // Requisitions awaiting approval, and an offline payment awaiting a second officer
+  await as('hod.sales@triconna.demo', () => fin.createRequisition({ title: 'Site inspection vehicle hire (Q4)', justification: 'Weekend inspections', amount_kobo: 180_000_00, items: [{ description: 'Bus hire, 4 weekends' }] }, { id: userIdOf('hod.sales@triconna.demo'), departmentId: null }));
+  await as('sales.manager@triconna.demo', () => fin.createRequisition({ title: 'Billboard refresh: Sky View', amount_kobo: 2_400_000_00, items: [] }, { id: userIdOf('sales.manager@triconna.demo'), departmentId: null }));
+  await as('finance1@triconna.demo', () => fin.recordOffline({ sale_id: sold[3].saleId, amount_kobo: 500_000_00, channel: 'bank_lodgement', note: 'Teller 88213' }, { id: userIdOf('finance1@triconna.demo') }));
+  await db.runInTenant(co.id, undefined, async () => {
+    await fin.runCollections();
+  });
+  void approvals;
+  return { seeded: true, company_id: co.id };
+}

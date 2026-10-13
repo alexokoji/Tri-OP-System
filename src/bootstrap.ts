@@ -1,0 +1,34 @@
+import { INestApplication, Logger } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { patchNestJsSwagger } from 'nestjs-zod';
+import { AppModule } from './app.module';
+import { cfg } from './config';
+import { JobsService } from './platform/jobs/jobs.service';
+import { seedDemo } from './seed/demo.seed';
+
+export async function createApp(opts: { logger?: boolean; seed?: boolean; startJobs?: boolean; lazyJobs?: boolean } = {}): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true, logger: opts.logger === false ? false : ['error', 'warn', 'log'] });
+  app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true, credentials: true });
+  app.set('trust proxy', 1);
+
+  patchNestJsSwagger();
+  const doc = SwaggerModule.createDocument(app, new DocumentBuilder()
+    .setTitle('Tri-OP Management System API')
+    .setDescription('Backend for Triconna Real Estate. Money is in kobo (integer). Dates are ISO 8601.')
+    .setVersion('0.1.0').addBearerAuth().build());
+  SwaggerModule.setup('docs', app, doc, { jsonDocumentUrl: 'openapi.json', swaggerOptions: { persistAuthorization: true } });
+
+  if (opts.seed && cfg.demoMode) {
+    await app.init();
+    const r = await seedDemo(app);
+    if (r.seeded) new Logger('Seed').log('Demo data created');
+  }
+  if (opts.lazyJobs) {
+    const jobs = app.get(JobsService);
+    app.use((_req: any, _res: any, next: any) => { jobs.tickIfDue().finally(next); });
+  }
+  if (opts.startJobs) app.get(JobsService).start();
+  return app;
+}

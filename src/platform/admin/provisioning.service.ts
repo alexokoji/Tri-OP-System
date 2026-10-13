@@ -1,0 +1,51 @@
+import { Injectable } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { DbService } from '../../db/db.service';
+import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
+
+/**
+ * Sets up everything a new company needs (roles, pipeline, chart of accounts, posting rules, approval chains,
+ * settings), so other Triconna Group companies can be added without a rebuild (PLT-08). Run inside the company's tenant context.
+ */
+@Injectable()
+export class ProvisioningService {
+  constructor(private db: DbService) {}
+
+  async provisionCurrentCompany() {
+    const cid = this.db.companyId;
+    for (const r of DEFAULT_ROLES) {
+      const role = await this.db.one(
+        `INSERT INTO roles (company_id, key, name, description, requires_mfa, group_wide, is_system) VALUES ($1,$2,$3,$4,$5,$6,true)
+         ON CONFLICT (company_id, key) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+        [cid, r.key, r.name, r.description, r.requiresMfa ?? false, r.groupWide ?? false]);
+      for (const [module, actions] of Object.entries(r.grants)) {
+        const list = actions === '*' ? MODULES[module] : actions;
+        for (const action of list) {
+          await this.db.query(
+            `INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [role.id, cid, module, action, r.scopeOverrides?.[module] ?? r.scope]);
+        }
+      }
+    }
+    for (const [i, s] of DEFAULT_PIPELINE.entries()) {
+      await this.db.query(`INSERT INTO pipeline_stages (company_id, key, name, position, is_won, is_lost) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [cid, s.key, s.name, i + 1, s.is_won, s.is_lost]);
+    }
+    for (const [code, name, type] of DEFAULT_ACCOUNTS) {
+      await this.db.query(`INSERT INTO accounts (company_id, code, name, type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [cid, code, name, type]);
+    }
+    for (const [event, dr, cr, desc] of DEFAULT_POSTING_RULES) {
+      await this.db.query(`INSERT INTO posting_rules (company_id, event_type, debit_account_code, credit_account_code, description) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, event, dr, cr, desc]);
+    }
+    const hasChains = await this.db.one(`SELECT 1 FROM approval_chains LIMIT 1`);
+    if (!hasChains) {
+      for (const c of DEFAULT_CHAINS) {
+        await this.db.query(`INSERT INTO approval_chains (company_id, doc_type, min_amount_kobo, max_amount_kobo, steps) VALUES ($1,$2,$3,$4,$5)`,
+          [cid, c.doc_type, c.min, c.max, JSON.stringify(c.steps)]);
+      }
+    }
+    await this.db.query(
+      `UPDATE companies SET settings = $2::jsonb || settings WHERE id = $1`,
+      [cid, JSON.stringify({ reservation_days: 7, assignment_mode: 'round_robin', stale_lead_hours: 24, realtor_protection_days: 30, web_form_key: randomBytes(16).toString('hex') })]);
+  }
+}

@@ -1,0 +1,130 @@
+import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { DbService } from '../../db/db.service';
+import { today } from '../../common/util';
+import { AuditService } from '../../platform/audit/audit.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { PolicyService } from '../../platform/rbac/policy.service';
+import { FinanceService } from './finance.service';
+import { LedgerService } from './ledger.service';
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const kobo = z.number().int().positive();
+class OfflinePaymentDto extends createZodDto(z.object({
+  sale_id: z.string().uuid(), amount_kobo: kobo, channel: z.enum(['cash', 'bank_lodgement']), paid_on: date.optional(), note: z.string().optional(),
+})) {}
+class RequisitionDto extends createZodDto(z.object({
+  title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(),
+  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
+})) {}
+class AccountDto extends createZodDto(z.object({ code: z.string().min(3).max(10), name: z.string().min(2), type: z.enum(['asset', 'liability', 'equity', 'income', 'expense']) })) {}
+class ManualJournalDto extends createZodDto(z.object({
+  entry_date: date, memo: z.string().min(3),
+  lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional() })).min(2),
+})) {}
+class ReasonDto extends createZodDto(z.object({ reason: z.string().min(5, 'A reason is required') })) {}
+
+@ApiTags('Finance') @ApiBearerAuth() @Controller()
+export class FinanceController {
+  constructor(private db: DbService, private fin: FinanceService, private ledger: LedgerService, private audit: AuditService, private policy: PolicyService) {}
+
+  // Client payments (state mirrored from Tri-Pay; confirmation happens on the embedded Tri-Pay screen)
+  @Get('finance/payments') @Can('finance', 'view')
+  async payments(@Query('status') status?: string, @Query('sale_id') saleId?: string) {
+    const p: any[] = []; const w = ['TRUE'];
+    if (status) { p.push(status); w.push(`cp.status = $${p.length}`); }
+    if (saleId) { p.push(saleId); w.push(`cp.sale_id = $${p.length}`); }
+    return { data: await this.db.rows(
+      `SELECT cp.*, s.sale_no, c.name AS client_name FROM client_payments cp JOIN sales s ON s.id = cp.sale_id JOIN clients c ON c.id = s.client_id
+        WHERE ${w.join(' AND ')} ORDER BY cp.created_at DESC LIMIT 200`, p) };
+  }
+
+  @Post('finance/offline-payments') @Can('finance', 'create')
+  offline(@Body() dto: OfflinePaymentDto, @CurrentUser() u: AuthUser) { return this.fin.recordOffline(dto, u); }
+
+  @Get('finance/receivables/aging') @Can('finance', 'view')
+  aging(@Query('as_of') asOf?: string) { return this.fin.aging(asOf); }
+
+  @Post('finance/collections/run') @Can('admin', 'run_jobs')
+  runCollections() { return this.fin.runCollections(); }
+
+  @Get('finance/reports/collections') @Can('finance', 'view')
+  async collections(@Query('from') from = today().slice(0, 8) + '01', @Query('to') to = today()) {
+    const daily = await this.db.rows(
+      `SELECT confirmed_at::date AS day, count(*)::int AS payments, sum(amount_kobo)::bigint AS total_kobo FROM client_payments
+        WHERE status = 'confirmed' AND confirmed_at::date BETWEEN $1 AND $2 GROUP BY 1 ORDER BY 1`, [from, to]);
+    return { from, to, total_kobo: daily.reduce((s: number, d: any) => s + d.total_kobo, 0), daily };
+  }
+
+  @Get('finance/commissions') @Can('finance', 'view')
+  async commissions(@Query('status') status?: string) {
+    return { data: await this.db.rows(`SELECT * FROM commission_payouts ${status ? 'WHERE status = $1' : ''} ORDER BY created_at DESC LIMIT 200`, status ? [status] : []) };
+  }
+
+  // Requisitions
+  @Post('requisitions') @Can('requisitions', 'create')
+  createRequisition(@Body() dto: RequisitionDto, @CurrentUser() u: AuthUser) { return this.fin.createRequisition(dto, u); }
+
+  @Get('requisitions') @Can('requisitions', 'view')
+  async requisitions(@CurrentUser() u: AuthUser, @Query('status') status?: string) {
+    const scope = this.policy.scope(u, 'requisitions', 'view')!;
+    const sc = this.policy.scopeSql(u, scope, 'r.requested_by', 1);
+    const p = [...sc.params]; const w = [sc.sql];
+    if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
+    return { data: await this.db.rows(
+      `SELECT r.*, u.full_name AS requester_name FROM expense_requisitions r JOIN users u ON u.id = r.requested_by WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`, p) };
+  }
+
+  @Post('requisitions/:id/pay') @Can('requisitions', 'pay')
+  pay(@Param('id') id: string) { return this.fin.payRequisition(id); }
+
+  // Accounting
+  @Get('accounting/accounts') @Can('accounting', 'view')
+  async accounts() { return { data: await this.db.rows(`SELECT * FROM accounts ORDER BY code`) }; }
+
+  @Post('accounting/accounts') @Can('accounting', 'create')
+  async addAccount(@Body() dto: AccountDto) {
+    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type) VALUES ($1,$2,$3,$4) RETURNING *`, [this.db.companyId, dto.code, dto.name, dto.type]);
+    await this.audit.record({ action: 'account.created', entity: 'account', entityId: row.id, after: row });
+    return row;
+  }
+
+  @Get('accounting/journals') @Can('accounting', 'view')
+  async journals(@Query('from') from?: string, @Query('to') to?: string, @Query('source_type') st?: string) {
+    const p: any[] = []; const w = ['TRUE'];
+    if (from) { p.push(from); w.push(`j.entry_date >= $${p.length}`); }
+    if (to) { p.push(to); w.push(`j.entry_date <= $${p.length}`); }
+    if (st) { p.push(st); w.push(`j.source_type = $${p.length}`); }
+    const js = await this.db.rows(`SELECT j.* FROM journals j WHERE ${w.join(' AND ')} ORDER BY j.entry_date DESC, j.journal_no DESC LIMIT 100`, p);
+    const lines = js.length ? await this.db.rows(
+      `SELECT l.journal_id, a.code, a.name, l.debit_kobo, l.credit_kobo FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.journal_id = ANY($1::uuid[]) ORDER BY l.id`, [js.map((j: any) => j.id)]) : [];
+    return { data: js.map((j: any) => ({ ...j, lines: lines.filter((l: any) => l.journal_id === j.id) })) };
+  }
+
+  @Post('accounting/journals/:id/reverse') @Can('accounting', 'post')
+  reverse(@Param('id') id: string, @Body() dto: ReasonDto) { return this.ledger.reverse(id, dto.reason); }
+
+  @Post('accounting/manual-journals') @Can('accounting', 'create')
+  manual(@Body() dto: ManualJournalDto, @CurrentUser() u: AuthUser) { return this.fin.createManualJournal(dto, u); }
+
+  @Get('accounting/trial-balance') @Can('accounting', 'view')
+  tb(@Query('as_of') asOf?: string) { return this.ledger.trialBalance(asOf); }
+
+  @Get('accounting/profit-and-loss') @Can('accounting', 'view')
+  pnl(@Query('from') from = `${today().slice(0, 4)}-01-01`, @Query('to') to = today()) { return this.ledger.profitAndLoss(from, to); }
+
+  @Get('accounting/balance-sheet') @Can('accounting', 'view')
+  bs(@Query('as_of') asOf?: string) { return this.ledger.balanceSheet(asOf); }
+
+  @Get('accounting/periods') @Can('accounting', 'view')
+  async periods() { return { data: await this.db.rows(`SELECT * FROM accounting_periods ORDER BY start_date DESC`) }; }
+
+  @Post('accounting/periods/:id/close') @Can('accounting', 'close')
+  close(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.ledger.closePeriod(id, u.id); }
+
+  @Post('accounting/periods/:id/reopen') @Can('accounting', 'reopen')
+  reopen(@Param('id') id: string, @Body() dto: ReasonDto) { return this.ledger.reopenPeriod(id, dto.reason); }
+}

@@ -1,0 +1,149 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { DbService } from '../../db/db.service';
+import { normalizeEmail, normalizePhone, parseCsv } from '../../common/util';
+import { AuditService } from '../../platform/audit/audit.service';
+import { NotificationsService } from '../../platform/notifications/notifications.service';
+import { NumberingService } from '../../platform/numbering.service';
+import { OutboxService } from '../../platform/outbox/outbox.service';
+import { InventoryService } from '../inventory/inventory.service';
+import { LedgerService } from '../finance/ledger.service';
+
+export interface LeadInput {
+  name: string; phone?: string; email?: string; source?: string; campaign?: string; budget_kobo?: number;
+  property_interest?: string; assigned_to?: string; realtor_ref?: string;
+}
+
+@Injectable()
+export class CrmService {
+  constructor(
+    private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService,
+    private outbox: OutboxService, private inventory: InventoryService, private ledger: LedgerService,
+  ) {}
+
+  /** Least-loaded active sales executive (CRM-06 default rule); deterministic tie-break on id. */
+  private async pickExecutive(excludeUserId?: string): Promise<string | null> {
+    const r = await this.db.one<{ id: string }>(
+      `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+        WHERE r.key = 'sales_executive' AND u.status = 'active' AND ($1::uuid IS NULL OR u.id <> $1)
+        ORDER BY (SELECT count(*) FROM leads l WHERE l.assigned_to = u.id AND l.stage_key NOT IN ('won','lost')), u.id LIMIT 1`, [excludeUserId ?? null]);
+    return r?.id ?? null;
+  }
+
+  async capture(input: LeadInput, actorId?: string | null) {
+    const phone = normalizePhone(input.phone), email = normalizeEmail(input.email);
+    if (!phone && !email) throw new BadRequestException('A phone number or an email address is required');
+    if (input.phone && !phone) throw new BadRequestException('Phone number is not valid');
+
+    const dup = await this.db.one(
+      `SELECT id, realtor_ref, protection_until, assigned_to FROM leads WHERE ($1::text IS NOT NULL AND phone_norm = $1) OR ($2::text IS NOT NULL AND email_norm = $2)
+        ORDER BY created_at LIMIT 1`, [phone, email]);
+    const existingClient = phone ? await this.db.one(`SELECT id FROM clients WHERE phone_norm = $1`, [phone]) : null;
+    const co = await this.inventory.company();
+    const mode = co?.settings?.assignment_mode ?? 'round_robin';
+    const protectedDup = !!(dup && input.realtor_ref && dup.realtor_ref !== input.realtor_ref && dup.protection_until && new Date(dup.protection_until) > new Date());
+    const assigned = input.assigned_to ?? (protectedDup ? null : mode === 'manual' ? null : await this.pickExecutive());
+    const protectionDays = Number(co?.settings?.realtor_protection_days ?? 30);
+
+    const lead = await this.db.one(
+      `INSERT INTO leads (company_id, name, phone, phone_norm, email, email_norm, source, campaign, budget_kobo, property_interest, assigned_to,
+                          realtor_ref, protection_until, duplicate_of, client_id, created_by, next_followup_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() + ($13 || ' days')::interval END, $14,$15,$16, now() + interval '24 hours')
+       RETURNING *`,
+      [this.db.companyId, input.name, input.phone ?? null, phone, input.email ?? null, email, input.source ?? 'manual', input.campaign ?? null,
+        input.budget_kobo ?? null, input.property_interest ?? null, assigned, input.realtor_ref ?? null, String(protectionDays),
+        dup?.id ?? null, existingClient?.id ?? null, actorId ?? null]);
+    await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,NULL,'new',$3)`, [this.db.companyId, lead.id, actorId ?? null]);
+    await this.audit.record({ action: 'lead.created', entity: 'lead', entityId: lead.id, after: { name: lead.name, source: lead.source, assigned_to: assigned, duplicate_of: dup?.id ?? null } });
+    if (assigned) await this.notifications.notify([assigned], { type: 'lead.assigned', title: `New lead assigned: ${lead.name}`, link: { lead_id: lead.id } });
+    return { ...lead, is_duplicate: !!dup, existing_client: !!existingClient, protection_conflict: protectedDup };
+  }
+
+  async importCsv(csv: string, actorId: string) {
+    const rows = parseCsv(csv);
+    const summary = { total: rows.length, created: 0, duplicates: 0, failed: [] as { row: number; error: string }[] };
+    let n = 1;
+    for (const r of rows) {
+      n++;
+      const res = await this.db.attempt(() => this.capture({
+        name: r.name, phone: r.phone, email: r.email, source: r.source || 'csv_import', campaign: r.campaign || undefined,
+        budget_kobo: r.budget_naira ? Math.round(Number(r.budget_naira) * 100) : undefined, property_interest: r.property_interest || undefined,
+      }, actorId));
+      if (!res.ok) summary.failed.push({ row: n, error: res.error?.response?.message ?? res.error?.message ?? 'Invalid row' });
+      else { summary.created++; if (res.value.is_duplicate) summary.duplicates++; }
+    }
+    return summary;
+  }
+
+  async changeStage(leadId: string, stageKey: string, reason: string | undefined, actorId: string) {
+    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    if (!lead) throw new NotFoundException('Lead not found');
+    const stage = await this.db.one(`SELECT * FROM pipeline_stages WHERE key = $1`, [stageKey]);
+    if (!stage) throw new BadRequestException(`Unknown pipeline stage ${stageKey}`);
+    if (['won'].includes(lead.stage_key) || (lead.stage_key === 'lost' && stageKey === 'lost')) throw new ConflictException(`Lead is already ${lead.stage_key}`);
+    if (stage.is_won) throw new UnprocessableEntityException('Use the convert endpoint to win a lead (it creates the sale)');
+    if (stage.is_lost && !reason) throw new BadRequestException('Losing a lead requires a reason');
+    await this.db.query(`UPDATE leads SET stage_key = $2, lost_reason = $3, last_activity_at = now() WHERE id = $1`, [leadId, stageKey, stage.is_lost ? reason : null]);
+    await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, reason, actor_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [this.db.companyId, leadId, lead.stage_key, stageKey, reason ?? null, actorId]);
+    await this.audit.record({ action: 'lead.stage_changed', entity: 'lead', entityId: leadId, before: { stage: lead.stage_key }, after: { stage: stageKey }, meta: { reason } });
+    return { id: leadId, stage_key: stageKey };
+  }
+
+  /** CRM-07: one transaction links client, plot, plan and realtor, posts the receivable and queues the sale for Tri-Pay. */
+  async convert(leadId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, actorId: string) {
+    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    if (!lead) throw new NotFoundException('Lead not found');
+    if (lead.stage_key === 'won') throw new ConflictException('This lead has already been converted');
+    if (lead.stage_key === 'lost') throw new ConflictException('A lost lead cannot be converted; reopen it first');
+    const plot = await this.db.one(`SELECT p.*, e.tripay_estate_ref, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1 FOR UPDATE OF p`, [input.plot_id]);
+    if (!plot) throw new NotFoundException('Plot not found');
+    const hold = await this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [plot.id]);
+    if (plot.status === 'reserved' && hold?.lead_id !== lead.id) throw new ConflictException('This plot is reserved for someone else');
+    if (plot.status !== 'available' && plot.status !== 'reserved') throw new ConflictException(`Plot ${plot.plot_number} is ${plot.status} and cannot be sold`);
+
+    let client = lead.phone_norm ? await this.db.one(`SELECT * FROM clients WHERE phone_norm = $1`, [lead.phone_norm]) : null;
+    client ??= await this.db.one(
+      `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
+
+    const price = input.price_kobo ?? plot.price_kobo;
+    const saleNo = await this.numbering.next('sale', 'SAL');
+    const realtor = input.realtor_ref ?? lead.realtor_ref ?? null;
+    const sale = await this.db.attempt(() => this.db.one(
+      `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_ref, plan_name, price_kobo, deposit_kobo, realtor_ref, officer_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [this.db.companyId, saleNo, client.id, plot.id, lead.id, input.plan_ref ?? null, input.plan_name ?? null, price, input.deposit_kobo ?? 0, realtor, lead.assigned_to ?? actorId]));
+    if (!sale.ok) throw new ConflictException('This plot already belongs to an active sale');
+
+    if (hold) await this.db.query(`UPDATE reservations SET status = 'converted', client_id = $2 WHERE id = $1`, [hold.id, client.id]);
+    await this.inventory.transition(plot.id, 'allocated', `Sold under ${saleNo}`);
+    await this.db.query(`UPDATE leads SET stage_key = 'won', client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
+    await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,$3,'won',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
+    await this.ledger.postEvent('sale.created', { amountKobo: price, sourceType: 'sale', sourceId: sale.value.id, memo: `Sale ${saleNo}: plot ${plot.plot_number}, ${plot.estate_name}` });
+    await this.outbox.enqueue('sale.created', {
+      sale_ref: saleNo, client: { name: client.name, phone: client.phone_norm, email: client.email },
+      plot: { id: plot.id, number: plot.plot_number, estate_ref: plot.tripay_estate_ref, estate: plot.estate_name, size_sqm: plot.size_sqm },
+      plan_ref: input.plan_ref ?? null, price_kobo: price, deposit_kobo: input.deposit_kobo ?? 0, realtor_ref: realtor,
+    }, `sale.created:${sale.value.id}`);
+    await this.audit.record({ action: 'sale.created', entity: 'sale', entityId: sale.value.id, after: { sale_no: saleNo, client_id: client.id, plot_id: plot.id, price_kobo: price, price_overridden: input.price_kobo !== undefined && input.price_kobo !== plot.price_kobo } });
+    await this.notifications.notifyRole('finance_officer', { type: 'sale.created', title: `New sale ${saleNo}: ${client.name}`, link: { sale_id: sale.value.id } });
+    return { sale: sale.value, client };
+  }
+
+  /** CRM-06: untouched leads are reassigned after N hours. */
+  async reassignStale(hours: number): Promise<number> {
+    const stale = await this.db.rows(
+      `SELECT id, assigned_to, name FROM leads WHERE stage_key NOT IN ('won','lost') AND assigned_to IS NOT NULL
+         AND last_activity_at < now() - ($1 || ' hours')::interval FOR UPDATE`, [String(hours)]);
+    let moved = 0;
+    for (const l of stale) {
+      const next = await this.pickExecutive(l.assigned_to);
+      if (!next) continue;
+      await this.db.query(`UPDATE leads SET assigned_to = $2, last_activity_at = now() WHERE id = $1`, [l.id, next]);
+      await this.audit.record({ action: 'lead.reassigned', entity: 'lead', entityId: l.id, before: { assigned_to: l.assigned_to }, after: { assigned_to: next }, meta: { reason: `Untouched for ${hours}h` } });
+      await this.notifications.notify([l.assigned_to, next], { type: 'lead.reassigned', title: `Lead reassigned (untouched ${hours}h): ${l.name}`, link: { lead_id: l.id } });
+      moved++;
+    }
+    return moved;
+  }
+}
