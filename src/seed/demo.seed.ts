@@ -13,6 +13,8 @@ import { TasksService } from '../modules/ops/tasks.service';
 import { TimeService } from '../modules/ops/time.service';
 import { CxService } from '../modules/cx/cx.service';
 import { PerformanceService } from '../modules/performance/performance.service';
+import { ReportingService } from '../modules/reporting/reporting.service';
+import { periodContaining } from '../modules/reporting/periods';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
@@ -82,7 +84,9 @@ export async function seedDemo(app: INestApplication) {
       ids[u.email] = row!.id;
       await db.query(`INSERT INTO user_roles (user_id, role_id, company_id) SELECT $1, id, $2 FROM roles WHERE key = $3`, [row!.id, co.id, u.role]);
     }
-    await db.query(`UPDATE departments SET head_user_id = $2 WHERE id = $1`, [depts['Sales'], ids['hod.sales@triconna.demo']]);
+    for (const [dept, head] of [['Sales', 'hod.sales'], ['Customer Experience', 'cxlead'], ['HR', 'hr'], ['Realtors Development', 'rd.manager'], ['Operations', 'pm'], ['Finance', 'finance1']]) {
+      await db.query(`UPDATE departments SET head_user_id = $2 WHERE id = $1`, [depts[dept], ids[`${head}@triconna.demo`]]);
+    }
 
     // Estates and plots
     const plotIds: string[] = [];
@@ -348,5 +352,23 @@ export async function seedDemo(app: INestApplication) {
       [co.id, await kpi('training_completion'), userIdOf('sales1@triconna.demo'), month, 60, 'Completed 3 of 5 modules', userIdOf('hr@triconna.demo')]);
   });
   await db.runInTenant(co.id, undefined, async () => { await perf.runAlerts(true); });
+
+  // Departmental reports: the last two weeks' obligations, with a mix of on-time, accepted, returned and still-outstanding
+  const rep = app.get(ReportingService);
+  const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  await db.runInTenant(co.id, undefined, async () => { await rep.ensureObligations(daysAgo(14)); await rep.ensureObligations(daysAgo(7)); await rep.ensureObligations(); });
+  const week = (n: number) => periodContaining('weekly', daysAgo(n)).key;
+  const report = async (email: string, period: string) => (await db.one(`SELECT s.id FROM report_submissions s JOIN users u ON u.id = s.submitter_id JOIN report_templates t ON t.id = s.template_id WHERE u.email = $1 AND t.key = 'weekly_department' AND s.period_key = $2`, [email, period]))!.id as string;
+  const who = (email: string) => ({ id: userIdOf(email), fullName: DEMO_USERS.find((u) => u.email === email)!.name }) as any;
+  const body = (what: string) => ({ achievements: `${what}: targets met on site visits and follow-ups.`, next_week: 'Continue the pipeline review and close open items.', challenges: 'None this week.', declaration: true });
+  await as('hod.sales@triconna.demo', async () => {
+    const id = await report('hod.sales@triconna.demo', week(14));
+    await rep.submit(who('hod.sales@triconna.demo'), id, { ...body('Sales'), followups: [{ item: 'Finalise Q4 campaign brief', status: 'in_progress', comment: 'Waiting on design' }] });
+    await db.query(`UPDATE report_submissions SET late = false WHERE id = $1`, [id]);
+  });
+  await as('coo@triconna.demo', async () => { await rep.review(who('coo@triconna.demo'), await report('hod.sales@triconna.demo', week(14)), 'accept', 'Thank you.'); });
+  await as('cxlead@triconna.demo', async () => { await rep.submit(who('cxlead@triconna.demo'), await report('cxlead@triconna.demo', week(7)), body('Customer Experience')); });
+  await as('hr@triconna.demo', async () => { await rep.save(who('hr@triconna.demo'), await report('hr@triconna.demo', week(7)), { achievements: 'Onboarding checklist completed for two joiners.' }); });
+  await db.runInTenant(co.id, undefined, async () => { await rep.runJobs(); });
   return { seeded: true, company_id: co.id };
 }

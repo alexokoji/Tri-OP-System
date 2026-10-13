@@ -12,6 +12,7 @@ export const MODULES: Record<string, string[]> = {
   projects: ['view', 'create', 'edit', 'manage', 'report'],
   time: ['log', 'view'],
   performance: ['view', 'set_targets', 'enter_actuals', 'manage'],
+  reports: ['view', 'submit', 'review', 'manage'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -40,7 +41,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' ? ['manage'] : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' ? ['manage'] : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -85,7 +86,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     grants: { realtors: ['view', 'create', 'edit', 'campaigns', 'correct_source', 'message', 'export'], tasks: ['view', 'create', 'edit', 'assign'], dashboards: ['view'], requisitions: ['view', 'create'], crm: ['view'] } },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Read records and audit log; export. Time-limited.',
     scope: 'company',
-    grants: { ...ALL_VIEW, audit: ['view', 'export'], crm: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'export'], realtors: ['view', 'export'] } },
+    grants: { ...ALL_VIEW, audit: ['view', 'export'], crm: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'export'], realtors: ['view', 'export'], reports: ['view'] } },
   { key: 'staff', name: 'Staff', description: 'Personal dashboard, tasks and requests.',
     scope: 'own',
     grants: { tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
@@ -125,6 +126,15 @@ export const DEFAULT_ROLES: RoleDef[] = [
     r.grants = { ...r.grants, performance: PERF[r.key] ?? ['view'] };
     if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director'].includes(r.key)) {
       r.scopeOverrides = { ...r.scopeOverrides, performance: r.key === 'customer_experience_lead' ? 'department' : 'own' };
+    }
+    // Departmental reports: everyone may be asked for one; managers review their people's; executives and Operations see and configure all.
+    const REP: Record<string, string[]> = {
+      group_executive: ['view', 'review'], company_executive: ['view', 'review', 'manage'], operations_director: ['view', 'review', 'manage'], hr_officer: ['view', 'submit'], auditor: ['view'],
+      head_of_department: ['view', 'submit', 'review'], sales_manager: ['view', 'submit', 'review'], customer_experience_lead: ['view', 'submit', 'review'],
+    };
+    r.grants = { ...r.grants, reports: REP[r.key] ?? ['view', 'submit'] };
+    if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director', 'auditor'].includes(r.key)) {
+      r.scopeOverrides = { ...r.scopeOverrides, reports: r.key === 'customer_experience_lead' ? 'department' : 'own' };
     }
     // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
     const CX: Record<string, string[]> = {

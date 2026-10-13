@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { DbService } from '../../db/db.service';
+import { DEFAULT_REPORT_TEMPLATES } from '../../modules/reporting/defaults';
 import { DEFAULT_KPI_ASSIGNMENTS, DEFAULT_KPIS } from '../../modules/performance/providers';
 import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_CHECKLISTS, DEFAULT_LEAVE_TYPES, DEFAULT_SLA, DEFAULT_TICKET_CATEGORIES, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
 
@@ -63,6 +64,11 @@ export class ProvisioningService {
     }
     for (const [key, role, weight, target] of DEFAULT_KPI_ASSIGNMENTS) {
       await this.db.query(`INSERT INTO kpi_assignments (kpi_id, role_key, company_id, weight, default_target) SELECT id, $2, $3, $4, $5 FROM kpi_definitions WHERE key = $1 ON CONFLICT DO NOTHING`, [key, role, cid, weight, target]);
+    }
+    for (const t of DEFAULT_REPORT_TEMPLATES) {
+      await this.db.query(
+        `INSERT INTO report_templates (company_id, key, name, description, cadence, sections, reviewer, due_days_after) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [cid, t.key, t.name, t.description, t.cadence, JSON.stringify(t.sections), t.reviewer, t.due_days_after]);
     }
     for (const [kind, items] of Object.entries(DEFAULT_CHECKLISTS)) {
       await this.db.query(`INSERT INTO hr_checklist_templates (company_id, kind, items) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [cid, kind, JSON.stringify(items)]);
