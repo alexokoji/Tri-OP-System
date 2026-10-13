@@ -49,6 +49,14 @@ export const PROVIDERS: Record<string, Provider> = {
     run: (db, u, f, t) => q(db, `SELECT created_by AS u, count(*) AS num FROM realtors WHERE created_by = ANY($1::uuid[]) AND created_at::date BETWEEN $2::date AND $3::date GROUP BY created_by`, u, f, t) },
   realtor_conversion: { label: 'Registered realtors who became Associates', unit: 'percent', mode: 'percent',
     run: (db, u, f, t) => q(db, `SELECT created_by AS u, count(*) FILTER (WHERE inducted_at IS NOT NULL OR stage IN ('inducted','maverick')) AS num, count(*) AS den FROM realtors WHERE created_by = ANY($1::uuid[]) AND created_at::date BETWEEN $2::date AND $3::date GROUP BY created_by`, u, f, t, true) },
+  lnd_attendance: { label: 'Training sessions attended (late counts half; excused left out)', unit: 'percent', mode: 'percent',
+    run: (db, u, f, t) => q(db, `SELECT p.user_id AS u, sum(CASE p.attendance WHEN 'present' THEN 1 WHEN 'late' THEN 0.5 ELSE 0 END) AS num, count(*) AS den FROM lnd_participants p JOIN lnd_sessions s ON s.id = p.session_id WHERE p.user_id = ANY($1::uuid[]) AND p.attendance IS NOT NULL AND p.attendance <> 'excused' AND s.starts_at::date BETWEEN $2::date AND $3::date GROUP BY p.user_id`, u, f, t, true) },
+  lnd_score: { label: 'Average mark on marked assessments and assignments', unit: 'percent', mode: 'avg',
+    run: (db, u, f, t) => q(db, `SELECT x.u, sum(x.pct) AS num, count(*) AS den FROM (
+        SELECT user_id AS u, score / nullif(max_score, 0) * 100 AS pct FROM lnd_attempts WHERE user_id = ANY($1::uuid[]) AND status = 'graded' AND submitted_at::date BETWEEN $2::date AND $3::date
+        UNION ALL
+        SELECT s.user_id AS u, s.score / nullif(a.max_score, 0) * 100 AS pct FROM lnd_submissions s JOIN lnd_assignments a ON a.id = s.assignment_id WHERE s.user_id = ANY($1::uuid[]) AND s.status = 'graded' AND s.graded_at::date BETWEEN $2::date AND $3::date
+      ) x WHERE x.pct IS NOT NULL GROUP BY x.u`, u, f, t, true) },
   time_logged: { label: 'Hours logged on tasks and projects', unit: 'hours', mode: 'sum',
     run: (db, u, f, t) => q(db, `SELECT user_id AS u, sum(minutes) / 60.0 AS num FROM time_entries WHERE user_id = ANY($1::uuid[]) AND minutes IS NOT NULL AND work_date BETWEEN $2::date AND $3::date GROUP BY user_id`, u, f, t) },
 };
@@ -75,7 +83,9 @@ export const DEFAULT_KPIS: DefaultKpi[] = [
   K('realtors_recruited', 'Realtors recruited', 'realtors_recruited', 'cumulative'),
   K('realtor_conversion', 'Realtor conversion to Associate', 'realtor_conversion', 'rate'),
   K('time_logged', 'Hours logged', 'time_logged', 'cumulative'),
-  K('training_completion', 'Training completion', null, 'rate', 'higher_better', 'percent', 'Entered by hand until Learning and Development is live'),
+  K('training_attendance', 'Training attendance', 'lnd_attendance', 'rate'),
+  K('training_score', 'Training results', 'lnd_score', 'rate'),
+  K('training_completion', 'Training completion', null, 'rate', 'higher_better', 'percent', 'Entered by hand: for example completion of an external or online course'),
 ];
 
 /** [kpi key, role key ('*' = everyone), weight, default target] */
@@ -87,5 +97,5 @@ export const DEFAULT_KPI_ASSIGNMENTS: [string, string, number, number | null][] 
   ['tickets_resolved', 'customer_experience', 2, 20], ['ticket_sla', 'customer_experience', 3, 90], ['csat', 'customer_experience', 2, 4.5], ['first_response', 'customer_experience', 1, 240],
   ['ticket_sla', 'customer_experience_lead', 3, 90], ['csat', 'customer_experience_lead', 2, 4.5],
   ['realtors_recruited', 'realtors_development', 3, 15], ['realtor_conversion', 'realtors_development', 2, 30], ['realtors_recruited', 'tarp_admin', 2, 10], ['realtor_conversion', 'tarp_admin', 1, 30],
-  ['training_completion', '*', 1, 80],
+  ['training_completion', '*', 1, 80], ['training_attendance', '*', 1, 80], ['training_score', '*', 1, 60],
 ];

@@ -5,6 +5,7 @@ import { FinanceService } from '../../modules/finance/finance.service';
 import { RealtorsService } from '../../modules/realtors/realtors.service';
 import { PerformanceService } from '../../modules/performance/performance.service';
 import { ReportingService } from '../../modules/reporting/reporting.service';
+import { LearningService } from '../../modules/learning/learning.service';
 import { RecurringService } from '../../modules/ops/recurring.service';
 import { TasksService } from '../../modules/ops/tasks.service';
 import { CxService } from '../../modules/cx/cx.service';
@@ -21,7 +22,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -50,6 +51,7 @@ export class JobsService implements OnModuleDestroy {
           realtors: await this.realtors.runJobs(),
           performance: await this.performance.runAlerts(),
           reports: await this.reporting.runJobs(),
+          learning: await this.learning.runJobs(),
           recurring: await this.recurringTasks.runJobs(),
           tasks: await this.tasks.runJobs(),
           cx: await this.cx.runJobs(),

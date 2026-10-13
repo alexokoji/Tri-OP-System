@@ -15,6 +15,8 @@ import { CxService } from '../modules/cx/cx.service';
 import { PerformanceService } from '../modules/performance/performance.service';
 import { ReportingService } from '../modules/reporting/reporting.service';
 import { periodContaining } from '../modules/reporting/periods';
+import { LearningService } from '../modules/learning/learning.service';
+import { AssessmentsService } from '../modules/learning/assessments.service';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
@@ -370,5 +372,65 @@ export async function seedDemo(app: INestApplication) {
   await as('cxlead@triconna.demo', async () => { await rep.submit(who('cxlead@triconna.demo'), await report('cxlead@triconna.demo', week(7)), body('Customer Experience')); });
   await as('hr@triconna.demo', async () => { await rep.save(who('hr@triconna.demo'), await report('hr@triconna.demo', week(7)), { achievements: 'Onboarding checklist completed for two joiners.' }); });
   await db.runInTenant(co.id, undefined, async () => { await rep.runJobs(); });
+
+  // Learning & development: a live quarterly programme with a held session, work set and marked, and a timed assessment taken
+  const lnd = app.get(LearningService), tests = app.get(AssessmentsService);
+  const lu: Record<string, any> = {};
+  for (const e of ['hr@triconna.demo', 'sales1@triconna.demo', 'sales2@triconna.demo']) lu[e] = await authSvc.loadUser(idCache[e], co.id);
+  const quarter = `${new Date().getUTCFullYear()}-Q${Math.floor(new Date().getUTCMonth() / 3) + 1}`;
+  const inDays = (n: number, h = 9) => { const d = new Date(Date.now() + n * 864e5); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
+  const ids: Record<string, string> = {};
+  await as('hr@triconna.demo', async () => {
+    const hr = lu['hr@triconna.demo'];
+    const prog = await lnd.createProgramme({ title: 'Client Excellence', theme: 'Serving clients from first call to handover', quarter, description: 'This quarter\'s company-wide learning programme.' }, hr);
+    await lnd.setProgrammeStatus(prog.id, 'active', hr);
+    ids.programme = prog.id;
+    const held = await lnd.createSession(prog.id, { title: 'Client communication workshop', starts_at: inDays(-7), ends_at: inDays(-7, 11), location: 'Head office, training room', facilitator_id: idCache['hr@triconna.demo'] }, hr);
+    await lnd.createSession(prog.id, { title: 'Handling difficult conversations', starts_at: inDays(5), ends_at: inDays(5, 11), location: 'Head office, training room', facilitator_name: 'External trainer (invited)' }, hr);
+    const everyone = await db.rows(`SELECT user_id FROM lnd_participants WHERE session_id = $1`, [held.id]);
+    await lnd.markAttendance(hr, held.id, everyone.map((r: any) => ({
+      user_id: r.user_id, status: r.user_id === idCache['sales2@triconna.demo'] ? 'late' : r.user_id === idCache['staff@triconna.demo'] ? 'absent' : 'present' })));
+    await lnd.addMaterial(prog.id, { title: 'Handbook: the Triconna client journey', kind: 'document', url: 'https://example.invalid/handbook/client-journey', required: true }, hr);
+    await lnd.addMaterial(prog.id, { title: 'Video: active listening', kind: 'video', url: 'https://example.invalid/video/active-listening' }, hr);
+    const a1 = await lnd.createAssignment(prog.id, { title: 'Write up a client complaint you resolved', instructions: 'One page: what happened, what you did, what you would do differently.', due_at: inDays(7) }, hr);
+    const a2 = await lnd.createAssignment(prog.id, { title: 'Role-play reflection', due_at: inDays(-2), weight: 2 }, hr);
+    ids.a1 = a1.id; ids.a2 = a2.id;
+    const bank = await tests.createBank({ title: 'Client service basics' }, hr);
+    const mc = (n: number, prompt: string, right: string) => ({ kind: 'mcq' as const, prompt, options: [{ key: 'a', text: 'Option A' }, { key: 'b', text: 'Option B' }, { key: 'c', text: 'Option C' }], correct: [right], points: 2, explanation: `Question ${n}` });
+    await tests.addQuestions(bank.id, [
+      mc(1, 'How soon should a client enquiry be acknowledged?', 'a'), mc(2, 'Who owns a client complaint until it is closed?', 'b'), mc(3, 'What do you do first when a client is angry?', 'c'), mc(4, 'Where is every client interaction recorded?', 'a'),
+      { kind: 'multi', prompt: 'Which of these belong in a good follow-up message?', options: [{ key: 'a', text: 'What was agreed' }, { key: 'b', text: 'An apology for everything' }, { key: 'c', text: 'The next step and date' }], correct: ['a', 'c'], points: 3 },
+      { kind: 'short', prompt: 'In two sentences, describe how you would calm an upset client.', points: 5 },
+    ]);
+    const asm = await tests.create(prog.id, { bank_id: bank.id, title: 'Client service check', question_count: 4, duration_minutes: 20, max_attempts: 2, closes_at: inDays(10), weight: 2 }, hr);
+    await tests.setStatus(asm.id, 'published', hr);
+    ids.assessment = asm.id;
+  });
+  await as('sales1@triconna.demo', async () => {
+    const u = lu['sales1@triconna.demo'];
+    await lnd.submit(u, ids.a2, { content: 'I practised de-escalation with a colleague; it worked best when I paused first.' });
+    const mats = await db.rows(`SELECT id FROM lnd_materials WHERE required`);
+    for (const m of mats) await lnd.setMaterialDone(u, m.id, true);
+    const att = await tests.start(u, ids.assessment) as any;
+    const key = (await db.one(`SELECT questions FROM lnd_attempts WHERE id = $1`, [att.id]))!.questions as any[];
+    await tests.submit(u, att.id, Object.fromEntries(key.map((q) => [q.id, q.kind === 'short' ? 'Listen without interrupting, acknowledge the problem, and agree one next step.' : q.correct.length > 1 ? q.correct : q.correct[0]])));
+  });
+  await as('sales2@triconna.demo', async () => {
+    const u = lu['sales2@triconna.demo'];
+    await lnd.submit(u, ids.a2, { url: 'https://example.invalid/sales2/reflection' });
+    const att = await tests.start(u, ids.assessment) as any;
+    const key = (await db.one(`SELECT questions FROM lnd_attempts WHERE id = $1`, [att.id]))!.questions as any[];
+    await tests.submit(u, att.id, Object.fromEntries(key.map((q, i) => [q.id, i % 2 ? (q.kind === 'short' ? 'Apologise.' : q.correct) : (q.kind === 'short' ? 'Be calm.' : q.options.find((o: any) => !q.correct.includes(o.key)).key)])));
+  });
+  await as('hr@triconna.demo', async () => {
+    const hr = lu['hr@triconna.demo'];
+    const subs = await db.rows(`SELECT id, user_id FROM lnd_submissions WHERE assignment_id = $1`, [ids.a2]);
+    for (const sub of subs) if (sub.user_id === idCache['sales1@triconna.demo']) await lnd.gradeSubmission(hr, sub.id, { score: 85, feedback: 'Thoughtful. Next time, say what you would change.' });
+    for (const q of await tests.gradingQueue()) {
+      if (q.person.startsWith('Sade')) await tests.grade(hr, q.id, Object.fromEntries(q.to_mark.map((m: any) => [m.question_id, m.points - 1])));
+    }
+  });
+  // Scorecards now include training, so check for alerts again once everything is in
+  await db.runInTenant(co.id, undefined, async () => { await perf.runAlerts(true); });
   return { seeded: true, company_id: co.id };
 }

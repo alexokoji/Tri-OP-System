@@ -13,6 +13,7 @@ export const MODULES: Record<string, string[]> = {
   time: ['log', 'view'],
   performance: ['view', 'set_targets', 'enter_actuals', 'manage'],
   reports: ['view', 'submit', 'review', 'manage'],
+  learning: ['view', 'grade', 'results', 'manage'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -41,7 +42,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' ? ['manage'] : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' || m === 'learning' ? ['manage'] : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -135,6 +136,15 @@ export const DEFAULT_ROLES: RoleDef[] = [
     r.grants = { ...r.grants, reports: REP[r.key] ?? ['view', 'submit'] };
     if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director', 'auditor'].includes(r.key)) {
       r.scopeOverrides = { ...r.scopeOverrides, reports: r.key === 'customer_experience_lead' ? 'department' : 'own' };
+    }
+    // Learning & development: HR runs it; everyone learns; managers and executives see their people's results.
+    const LND: Record<string, string[]> = {
+      hr_officer: ['view', 'grade', 'results', 'manage'], group_executive: ['view', 'results'], company_executive: ['view', 'results'], operations_director: ['view', 'results'],
+      head_of_department: ['view', 'results'], sales_manager: ['view', 'results'], customer_experience_lead: ['view', 'results'],
+    };
+    r.grants = { ...r.grants, learning: LND[r.key] ?? ['view'] };
+    if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director'].includes(r.key)) {
+      r.scopeOverrides = { ...r.scopeOverrides, learning: r.key === 'customer_experience_lead' ? 'department' : 'own' };
     }
     // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
     const CX: Record<string, string[]> = {
