@@ -9,7 +9,7 @@ Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Pro
 ```bash
 npm install
 npm run dev          # builds, then starts on :3000 in demo mode with synthetic seed data
-npm test             # 172 tests against an in-memory Postgres
+npm test             # 202 tests against an in-memory Postgres
 ```
 
 Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
@@ -61,7 +61,8 @@ Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
 | Realtor network (RLT) | ✅ | Form A with locked source attribution, pipeline and onboarding checklist, events with attendance and reminders, induction through Tri-Pay, stall follow-ups, bulk messages, recruitment and Consultant reports. Realtor network view (RLT-08) is a Tri-Pay screen. Message delivery waits for the SMS/email providers. |
 | HR and administration (HR) | 🟡 | Employee records linked to logins, salary/ID/bank data encrypted and limited to HR and executives, document vault with expiry alerts, leave with line-manager approval and team calendar, org chart, onboarding/offboarding checklists that create tasks, clock in/out with lateness, office verification and approved corrections, daily and monthly attendance reports, announcements with read receipts, payroll input export. Missing: biometric import (P2), exit access control slips (HR-08), training history on the profile (HR-09), file upload (documents store a storage reference until object storage is chosen). |
 | Customer experience (CX) | ✅ | Tickets from email, phone, walk-in and Tri-Pay, linked to the client 360 and plot; SLA clocks with business hours that pause while waiting for the client; breach and at-risk alerts with escalation to the supervisor, then the executive; auto-close; CSAT after closing; NPS and milestone messages to clients at allocation, full payment and documents ready; dashboard and reports. Message delivery waits for the SMS/email providers; the knowledge base and live chat from the PRD are not in the Brief and are not built. |
-| Performance scorecards, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
+| Performance management (PRF) | ✅ | KPI library tied to live system data (sales, collections, tasks, attendance, tickets, CSAT, realtors, time) or entered by hand, assigned by role with weights; monthly/quarterly targets per person or department; traffic-light scorecards judged against the pace expected so far in the period; department scorecards and a company overview; sales targets per officer and team (CRM-08, also on the sales dashboard); alerts to the line manager for underperformance and missed deadlines, once per person and period. Not built: appraisal cycles (PRF-03, P3). |
+| Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
 
 ## Preview deployment
 

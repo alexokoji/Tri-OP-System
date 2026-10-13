@@ -12,6 +12,7 @@ import { RecurringService } from '../modules/ops/recurring.service';
 import { TasksService } from '../modules/ops/tasks.service';
 import { TimeService } from '../modules/ops/time.service';
 import { CxService } from '../modules/cx/cx.service';
+import { PerformanceService } from '../modules/performance/performance.service';
 import { HrService } from '../modules/hr/hr.service';
 import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
@@ -328,5 +329,24 @@ export async function seedDemo(app: INestApplication) {
   });
   await db.system(`UPDATE csat_responses SET score = 5, comment = 'Quick and helpful', responded_at = now() WHERE ticket_id = $1`, [csatTicket]);
   await db.runInTenant(co.id, undefined, async () => { await cxs.runJobs(); });
+
+  // Performance: monthly targets for the sales team, one manual actual, then a forced alert pass
+  const perf = app.get(PerformanceService);
+  const month = new Date().toISOString().slice(0, 7);
+  await db.runInTenant(co.id, userIdOf('hr@triconna.demo'), async () => {
+    const kpi = async (key: string) => (await db.one(`SELECT id FROM kpi_definitions WHERE key = $1`, [key]))!.id;
+    const target = (k: string, col: 'user_id' | 'department_id', id: string, v: number) =>
+      db.query(`INSERT INTO kpi_targets (company_id, kpi_id, ${col}, period, target_value, set_by) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, [co.id, k, id, month, v, userIdOf('hr@triconna.demo')]);
+    const sv = await kpi('sales_value'), sc = await kpi('sales_count');
+    for (const [email, value, count] of [['sales1', 600_000_000, 4], ['sales2', 450_000_000, 3], ['sales.manager', 200_000_000, 1]] as const) {
+      await target(sv, 'user_id', userIdOf(`${email}@triconna.demo`), value);
+      await target(sc, 'user_id', userIdOf(`${email}@triconna.demo`), count);
+    }
+    const sales = await db.one(`SELECT department_id FROM users WHERE id = $1`, [userIdOf('sales1@triconna.demo')]);
+    if (sales?.department_id) await target(sv, 'department_id', sales.department_id, 1_500_000_000);
+    await db.query(`INSERT INTO kpi_manual_actuals (company_id, kpi_id, user_id, period, value, note, entered_by) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+      [co.id, await kpi('training_completion'), userIdOf('sales1@triconna.demo'), month, 60, 'Completed 3 of 5 modules', userIdOf('hr@triconna.demo')]);
+  });
+  await db.runInTenant(co.id, undefined, async () => { await perf.runAlerts(true); });
   return { seeded: true, company_id: co.id };
 }

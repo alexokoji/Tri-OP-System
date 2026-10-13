@@ -11,6 +11,7 @@ export const MODULES: Record<string, string[]> = {
   tasks: ['view', 'create', 'edit', 'assign', 'delete'],
   projects: ['view', 'create', 'edit', 'manage', 'report'],
   time: ['log', 'view'],
+  performance: ['view', 'set_targets', 'enter_actuals', 'manage'],
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
@@ -39,7 +40,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' ? ['manage'] : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -116,6 +117,15 @@ export const DEFAULT_ROLES: RoleDef[] = [
     const wideOps = ['group_executive', 'company_executive', 'operations_director', 'project_manager', 'hr_officer'].includes(r.key);
     if (r.scope === 'company' && !wideOps) r.scopeOverrides = { ...r.scopeOverrides, projects: 'own', time: 'own' };
     if (ops.time_scope) r.scopeOverrides = { ...r.scopeOverrides, time: ops.time_scope };
+    // Performance: everyone sees their own scorecard; managers see and set targets for their people; HR runs the library.
+    const PERF: Record<string, string[]> = {
+      hr_officer: ['view', 'set_targets', 'enter_actuals', 'manage'], company_executive: ['view', 'set_targets'], group_executive: ['view'], operations_director: ['view'],
+      head_of_department: ['view', 'set_targets', 'enter_actuals'], sales_manager: ['view', 'set_targets', 'enter_actuals'], customer_experience_lead: ['view', 'set_targets', 'enter_actuals'],
+    };
+    r.grants = { ...r.grants, performance: PERF[r.key] ?? ['view'] };
+    if (r.scope === 'company' && !['group_executive', 'company_executive', 'hr_officer', 'operations_director'].includes(r.key)) {
+      r.scopeOverrides = { ...r.scopeOverrides, performance: r.key === 'customer_experience_lead' ? 'department' : 'own' };
+    }
     // Customer experience: the CX team works every ticket; sales, property and finance staff raise and follow their own.
     const CX: Record<string, string[]> = {
       customer_experience: ['view', 'create', 'edit', 'assign', 'export'], customer_experience_lead: ['view', 'create', 'edit', 'assign', 'manage', 'export'],

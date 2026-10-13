@@ -5,6 +5,7 @@ import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
 import { ApprovalsService } from '../../platform/approvals/approvals.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
+import { PerformanceService } from '../performance/performance.service';
 import { FinanceService } from '../finance/finance.service';
 
 /**
@@ -13,7 +14,7 @@ import { FinanceService } from '../finance/finance.service';
  */
 @ApiTags('Dashboards') @ApiBearerAuth() @Controller('dashboards')
 export class DashboardsController {
-  constructor(private db: DbService, private policy: PolicyService, private finance: FinanceService, private approvals: ApprovalsService) {}
+  constructor(private db: DbService, private policy: PolicyService, private finance: FinanceService, private approvals: ApprovalsService, private performance: PerformanceService) {}
 
   @Get('executive') @Can('dashboards', 'executive')
   async executive(@CurrentUser() u: AuthUser) {
@@ -61,7 +62,7 @@ export class DashboardsController {
     ]);
     return {
       scope, new_leads_by_source: bySource, pipeline_by_stage: Object.fromEntries(byStage.map((r: any) => [r.stage_key, r.n])),
-      followups_due: due.n, sales_this_month: mine,
+      followups_due: due.n, sales_this_month: mine, my_target: await this.performance.myTarget(u.id),
     };
   }
 
