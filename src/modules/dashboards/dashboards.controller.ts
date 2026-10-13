@@ -18,7 +18,7 @@ export class DashboardsController {
   @Get('executive') @Can('dashboards', 'executive')
   async executive(@CurrentUser() u: AuthUser) {
     const one = async (sql: string, p: any[] = []) => (await this.db.one(sql, p)) as any;
-    const [salesMonth, collMonth, collToday, plots, leads, tasks, expiring, aging, inbox] = await Promise.all([
+    const [salesMonth, collMonth, collToday, plots, leads, tasks, expiring, aging, inbox, realtors] = await Promise.all([
       one(`SELECT count(*)::int AS n, coalesce(sum(price_kobo),0)::bigint AS value_kobo FROM sales WHERE created_at >= date_trunc('month', now()) AND status <> 'cancelled'`),
       one(`SELECT count(*)::int AS n, coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'confirmed' AND confirmed_at >= date_trunc('month', now())`),
       one(`SELECT coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'confirmed' AND confirmed_at::date = current_date`),
@@ -28,6 +28,7 @@ export class DashboardsController {
       one(`SELECT count(*)::int AS n FROM reservations WHERE status = 'active' AND expires_at < now() + interval '48 hours'`),
       this.finance.aging(),
       this.approvals.inbox(u),
+      this.db.rows(`SELECT stage, count(*)::int AS n FROM realtors GROUP BY stage`),
     ]);
     const pending = await one(`SELECT count(*)::int AS n, coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'pending'`);
     return {
@@ -41,6 +42,7 @@ export class DashboardsController {
       pipeline: { by_stage: Object.fromEntries(leads.map((l: any) => [l.stage_key, l.n])), drill: { path: '/pipeline' } },
       tasks: { ...tasks, drill: { path: '/tasks', query: { overdue: 'true' } } },
       reservations_expiring_48h: { n: expiring.n, drill: { path: '/reservations' } },
+      realtors: { by_stage: Object.fromEntries(realtors.map((r: any) => [r.stage, r.n])), drill: { path: '/realtors/board' } },
       pending_approvals: { n: inbox.length, drill: { path: '/approvals/inbox' } },
     };
   }

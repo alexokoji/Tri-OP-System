@@ -9,7 +9,7 @@ Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Pro
 ```bash
 npm install
 npm run dev          # builds, then starts on :3000 in demo mode with synthetic seed data
-npm test             # 44 end-to-end tests against an in-memory Postgres
+npm test             # 65 end-to-end tests against an in-memory Postgres
 ```
 
 Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
@@ -56,7 +56,8 @@ Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
 | Finance & accounting (FIN, ACC) | 🟡 | Payments from Tri-Pay, offline payments with second officer, ledger, aged receivables, collections tasks, commissions, requisitions, manual journals, period close, trial balance, P&L, balance sheet. Missing: invoices (FIN-05), budgets, AP/AR, bank reconciliation, tax, exports. |
 | Tasks (OPS) | 🟡 | Tasks linked to any record, My Work, collections escalation. Missing: projects, Kanban/Gantt data, recurring tasks, time tracking, Zoho import. |
 | Dashboards (DSH) | 🟡 | Executive, sales and personal dashboards with drill-down. Missing: department dashboard, exports, scheduled reports. |
-| Realtor network (RLT), HR, Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
+| Realtor network (RLT) | ✅ | Form A with locked source attribution, pipeline and onboarding checklist, events with attendance and reminders, induction through Tri-Pay, stall follow-ups, bulk messages, recruitment and Consultant reports. Realtor network view (RLT-08) is a Tri-Pay screen. Message delivery waits for the SMS/email providers. |
+| HR, Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
 
 ## Preview deployment
 

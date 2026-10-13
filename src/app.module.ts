@@ -14,6 +14,8 @@ import { FinanceService } from './modules/finance/finance.service';
 import { LedgerService } from './modules/finance/ledger.service';
 import { InventoryController } from './modules/inventory/inventory.controller';
 import { InventoryService } from './modules/inventory/inventory.service';
+import { RealtorsController } from './modules/realtors/realtors.controller';
+import { RealtorsService } from './modules/realtors/realtors.service';
 import { TasksController } from './modules/tasks/tasks.controller';
 import { AdminController } from './platform/admin/admin.controller';
 import { ProvisioningService } from './platform/admin/provisioning.service';
@@ -36,11 +38,11 @@ import { PublicController } from './platform/public.controller';
 @Module({
   controllers: [
     PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, DashboardsController, RealtorsController, TriPayController,
   ],
   providers: [
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

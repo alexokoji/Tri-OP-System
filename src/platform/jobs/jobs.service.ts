@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { CrmService } from '../../modules/crm/crm.service';
 import { FinanceService } from '../../modules/finance/finance.service';
+import { RealtorsService } from '../../modules/realtors/realtors.service';
 import { InventoryService } from '../../modules/inventory/inventory.service';
 import { OutboxService } from '../outbox/outbox.service';
 
@@ -13,7 +14,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private outbox: OutboxService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private outbox: OutboxService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -39,6 +40,7 @@ export class JobsService implements OnModuleDestroy {
           reservations_expired: await this.inventory.expireReservations(),
           leads_reassigned: await this.crm.reassignStale(Number(c.settings?.stale_lead_hours ?? 24)),
           collections: await this.finance.runCollections(),
+          realtors: await this.realtors.runJobs(),
         }));
       }
       result.outbox = await this.outbox.relayOnce();

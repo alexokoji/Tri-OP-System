@@ -169,6 +169,14 @@ export class AdminController {
     return c;
   }
 
+  /** After an upgrade adds roles, permissions or chains, this adds the missing defaults without touching anything customised. */
+  @Post('company/sync-defaults') @Can('admin', 'manage_roles')
+  async syncDefaults() {
+    await this.prov.provisionCurrentCompany();
+    await this.audit.record({ action: 'company.defaults_synced', entity: 'company', entityId: this.db.companyId });
+    return { ok: true };
+  }
+
   @Post('jobs/run') @Can('admin', 'run_jobs') @NoTx()
   runJobs() { return this.jobs.tick(); }
 }

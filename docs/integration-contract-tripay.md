@@ -29,6 +29,8 @@ Requests older than 5 minutes are rejected. Body:
 | `deposit.confirmed` | `reservation_id` | Stops the reservation from expiring. |
 | `commission.calculated` | `commission_id`, `sale_ref?`, `realtor_ref`, `amount_kobo` | Records the schedule line. |
 | `commission.approved` | as above, plus `approved_by?` | Posts the commission payable once. |
+| `associate.created` | `realtor_ref` (the Tri-OP realtor id we sent), `tripay_realtor_ref`, `referral_code` | Realtor becomes an Associate; the referral code becomes valid on Form A. Safe to repeat. |
+| `realtor.stage_changed` | `tripay_realtor_ref`, `stage` (`inducted`, `maverick`, `inactive`, `exited`) | Mirrors level changes made in Tri-Pay. |
 | `realtor.lead_submitted` | `name`, `phone?`, `email?`, `realtor_ref`, `campaign?`, `property_interest?` | Creates a CRM lead attributed to the realtor, with a protection window (default 30 days) against conflicting claims. |
 
 ## Tri-OP → Tri-Pay (transactional outbox, retried with backoff)
@@ -40,7 +42,9 @@ Delivered to `POST {TRIPAY_BASE_URL}/v1/events` with headers `idempotency-key`, 
 | `sale.created` | `sale_ref`, `client{name, phone, email}`, `plot{id, number, estate_ref, estate, size_sqm}`, `plan_ref`, `price_kobo`, `deposit_kobo`, `realtor_ref` |
 | `offline_payment.recorded` | `sale_ref`, `payment_ref`, `amount_kobo`, `channel`, `paid_on` (cash / bank lodgement approved by a second officer) |
 
-Planned next: `realtor.inducted`, `plan.restructured`, `plot.transferred`, `plot.revoked`.
+| `realtor.inducted` | `realtor_ref`, `name`, `phone`, `email`, `source`, `upline_ref`, `upline_referral_code`, `referral_earner{type, realtor_ref}` | Sent when TARP Admin approves Form C. Tri-Pay creates the Associate account and referral code, then replies with `associate.created`. |
+
+Planned next: `plan.restructured`, `plot.transferred`, `plot.revoked`.
 
 ## Open questions for Gate 1
 1. **Second-officer rule for large payments (FIN-02):** does Tri-Pay enforce the threshold on its confirmation screen, or does Tri-OP?

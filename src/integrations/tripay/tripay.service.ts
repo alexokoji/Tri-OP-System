@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { CrmService } from '../../modules/crm/crm.service';
+import { RealtorsService } from '../../modules/realtors/realtors.service';
 import { FinanceService } from '../../modules/finance/finance.service';
 
 export interface TriPayEvent { event_id: string; type: string; company_code: string; data: any }
@@ -13,7 +14,7 @@ export interface TriPayEvent { event_id: string; type: string; company_code: str
 @Injectable()
 export class TriPayIngestService {
   private log = new Logger('TriPay');
-  constructor(private db: DbService, private finance: FinanceService, private crm: CrmService) {}
+  constructor(private db: DbService, private finance: FinanceService, private crm: CrmService, private realtors: RealtorsService) {}
 
   async ingest(ev: TriPayEvent): Promise<{ status: 'processed' | 'duplicate'; type: string }> {
     if (!ev?.event_id || !ev.type || !ev.company_code) throw new BadRequestException('event_id, type and company_code are required');
@@ -55,6 +56,8 @@ export class TriPayIngestService {
       }
       case 'realtor.lead_submitted':
         return this.crm.capture({ name: d.name, phone: d.phone, email: d.email, source: 'realtor', campaign: d.campaign, realtor_ref: d.realtor_ref, property_interest: d.property_interest }, null);
+      case 'associate.created': return this.realtors.onAssociateCreated(d);
+      case 'realtor.stage_changed': return this.realtors.onTriPayStage(d);
       default: throw new BadRequestException(`Unsupported event type ${type}`);
     }
   }

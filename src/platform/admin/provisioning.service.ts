@@ -37,11 +37,13 @@ export class ProvisioningService {
     for (const [event, dr, cr, desc] of DEFAULT_POSTING_RULES) {
       await this.db.query(`INSERT INTO posting_rules (company_id, event_type, debit_account_code, credit_account_code, description) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, event, dr, cr, desc]);
     }
-    const hasChains = await this.db.one(`SELECT 1 FROM approval_chains LIMIT 1`);
-    if (!hasChains) {
-      for (const c of DEFAULT_CHAINS) {
+    // Add default chains for any document type that has none yet (never overwrites a company's own chains)
+    for (const c of DEFAULT_CHAINS) {
+      const has = await this.db.one(`SELECT 1 FROM approval_chains WHERE doc_type = $1`, [c.doc_type]);
+      if (has) continue;
+      for (const sameType of DEFAULT_CHAINS.filter((x) => x.doc_type === c.doc_type)) {
         await this.db.query(`INSERT INTO approval_chains (company_id, doc_type, min_amount_kobo, max_amount_kobo, steps) VALUES ($1,$2,$3,$4,$5)`,
-          [cid, c.doc_type, c.min, c.max, JSON.stringify(c.steps)]);
+          [cid, sameType.doc_type, sameType.min, sameType.max, JSON.stringify(sameType.steps)]);
       }
     }
     await this.db.query(

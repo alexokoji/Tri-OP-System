@@ -5,6 +5,7 @@ import { ProvisioningService } from '../platform/admin/provisioning.service';
 import { CrmService } from '../modules/crm/crm.service';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { FinanceService } from '../modules/finance/finance.service';
+import { RealtorsService, ONBOARDING_ITEMS } from '../modules/realtors/realtors.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
 
 export const DEMO_PASSWORD = 'TriOP-Demo-2026!';
@@ -22,6 +23,8 @@ export const DEMO_USERS: { email: string; name: string; role: string; dept?: str
   { email: 'property@triconna.demo', name: 'Peju Property Manager', role: 'property_manager', dept: 'Operations' },
   { email: 'cx@triconna.demo', name: 'Chioma Customer Experience', role: 'customer_experience', dept: 'Customer Experience' },
   { email: 'hr@triconna.demo', name: 'Hadiza HR Officer', role: 'hr_officer', dept: 'HR' },
+  { email: 'tarp.admin@triconna.demo', name: 'Tola TARP Admin', role: 'tarp_admin', dept: 'Realtors Development' },
+  { email: 'rd.manager@triconna.demo', name: 'Rasheed Realtors Development Manager', role: 'realtors_development', dept: 'Realtors Development' },
   { email: 'auditor@triconna.demo', name: 'Audu Auditor (90-day access)', role: 'auditor' },
   { email: 'staff@triconna.demo', name: 'Sola Staff Member', role: 'staff', dept: 'Operations' },
 ];
@@ -153,5 +156,43 @@ export async function seedDemo(app: INestApplication) {
     await fin.runCollections();
   });
   void approvals;
+
+  // Realtor network: campaigns, registrations from each source, partial onboarding, a few Associates, an event
+  const rs = app.get(RealtorsService);
+  const rd = 'rd.manager@triconna.demo', tarp = 'tarp.admin@triconna.demo';
+  let consultantSlug = '', brandSlug = '';
+  await as(rd, async () => {
+    consultantSlug = (await rs.createCampaign({ kind: 'consultant', name: 'Instagram recruitment (Zara Media)', consultant_name: 'Zara Media', consultant_contact: 'zara@example.invalid', platform: 'Instagram', budget_kobo: 300_000_00 }, userIdOf(rd))).slug;
+    brandSlug = (await rs.createCampaign({ kind: 'brand', name: 'Radio spot Q4', platform: 'Radio', budget_kobo: 500_000_00 }, userIdOf(rd))).slug;
+  });
+  const realtorIds: string[] = [];
+  await as(tarp, async () => {
+    const mk = async (i: number, extra: object) => {
+      const r = await rs.register({ name: `${pick(FIRST)} ${pick(LAST)}`, phone: `081${String(20000000 + i * 137)}`, email: `realtor${i}@example.invalid`, onboarding_batch: i < 12 ? '2026-10-A' : '2026-11-A', ...extra }, userIdOf(tarp));
+      realtorIds.push(r.id);
+      return r.id;
+    };
+    for (let i = 0; i < 6; i++) await mk(i, {});                                            // organic
+    for (let i = 6; i < 11; i++) await mk(i, { campaign_slug: consultantSlug });            // consultant campaign
+    for (let i = 11; i < 14; i++) await mk(i, { campaign_slug: brandSlug });                // Triconna ads
+    for (let i = 14; i < 17; i++) await mk(i, { walk_in: true });                           // walk-ins
+    // Onboarding progress: 0..9 items ticked
+    for (const [i, id] of realtorIds.entries()) {
+      const n = [0, 1, 2, 4, 6, 9][i % 6];
+      for (const item of ONBOARDING_ITEMS.slice(0, n)) await rs.setItem(id, item.key, true, {}, userIdOf(tarp));
+    }
+  });
+  // Complete the checklist for three realtors, induct them, and let Tri-Pay create their Associate accounts
+  await as(tarp, async () => {
+    const complete = realtorIds.filter((_, i) => i % 6 === 5).slice(0, 3);
+    for (const [k, id] of complete.entries()) {
+      await rs.induct(id, userIdOf(tarp));
+      await rs.onAssociateCreated({ realtor_ref: id, tripay_realtor_ref: `TP-RLT-${100 + k}`, referral_code: `TARP${100 + k}` });
+    }
+    // A referral from the first Associate
+    await rs.register({ name: 'Ngozi Referred', phone: '08122223333', referral_code: 'TARP100' }, userIdOf(tarp));
+    await rs.createEvent({ kind: 'onboarding_session', title: 'Onboarding session: Batch 2026-11-A', starts_at: new Date(Date.now() + 5 * 864e5).toISOString(), location: 'Head office, Lagos', batch: '2026-11-A' }, userIdOf(tarp));
+    await rs.createEvent({ kind: 'site_tour', title: 'Site tour: Sky View', starts_at: new Date(Date.now() + 12 * 864e5).toISOString(), location: 'Sky View, Ibeju-Lekki', batch: '2026-10-A' }, userIdOf(tarp));
+  });
   return { seeded: true, company_id: co.id };
 }
