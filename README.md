@@ -9,7 +9,7 @@ Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Pro
 ```bash
 npm install
 npm run dev          # builds, then starts on :3000 in demo mode with synthetic seed data
-npm test             # 65 end-to-end tests against an in-memory Postgres
+npm test             # 93 end-to-end tests against an in-memory Postgres
 ```
 
 Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
@@ -20,6 +20,7 @@ Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/do
 | `DEMO_MODE=true` | Seeds synthetic demo data, shows demo logins and enables the Tri-Pay simulator. Never set in production. |
 | `MFA_ENFORCE=false` | Turns off mandatory 2FA (demo only). Executive, Finance, HR and Admin roles must use 2FA otherwise. |
 | `JWT_SECRET` | Signing key for access tokens. **Required in production.** |
+| `DATA_ENCRYPTION_KEY` | Key for encrypting salary, ID and bank data. **Required in production; losing it makes that data unreadable.** |
 | `TRIPAY_WEBHOOK_SECRET`, `TRIPAY_BASE_URL`, `TRIPAY_API_KEY` | Tri-Pay integration. Without `TRIPAY_BASE_URL`, outbound messages go to an in-memory stub. |
 
 ## How it is built
@@ -57,7 +58,8 @@ Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
 | Tasks (OPS) | 🟡 | Tasks linked to any record, My Work, collections escalation. Missing: projects, Kanban/Gantt data, recurring tasks, time tracking, Zoho import. |
 | Dashboards (DSH) | 🟡 | Executive, sales and personal dashboards with drill-down. Missing: department dashboard, exports, scheduled reports. |
 | Realtor network (RLT) | ✅ | Form A with locked source attribution, pipeline and onboarding checklist, events with attendance and reminders, induction through Tri-Pay, stall follow-ups, bulk messages, recruitment and Consultant reports. Realtor network view (RLT-08) is a Tri-Pay screen. Message delivery waits for the SMS/email providers. |
-| HR, Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
+| HR and administration (HR) | 🟡 | Employee records linked to logins, salary/ID/bank data encrypted and limited to HR and executives, document vault with expiry alerts, leave with line-manager approval and team calendar, org chart, onboarding/offboarding checklists that create tasks, clock in/out with lateness, office verification and approved corrections, daily and monthly attendance reports, announcements with read receipts, payroll input export. Missing: biometric import (P2), exit access control slips (HR-08), training history on the profile (HR-09), file upload (documents store a storage reference until object storage is chosen). |
+| Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
 
 ## Preview deployment
 

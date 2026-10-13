@@ -1,0 +1,274 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { decryptJson, encryptJson } from '../../common/crypto';
+import { DbService } from '../../db/db.service';
+import { today } from '../../common/util';
+import { AuditService } from '../../platform/audit/audit.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { NotificationsService } from '../../platform/notifications/notifications.service';
+import { NumberingService } from '../../platform/numbering.service';
+import { PolicyService } from '../../platform/rbac/policy.service';
+
+export interface EmployeeInput {
+  full_name: string; personal_email?: string; phone?: string; date_of_birth?: string; gender?: string; address?: string; job_title?: string; grade?: string;
+  employment_type?: string; department_id?: string | null; line_manager_id?: string | null; work_location?: string; start_date: string; user_id?: string | null;
+  emergency_contact?: { name?: string; phone?: string; relationship?: string };
+}
+export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string }
+
+@Injectable()
+export class HrService {
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService) {}
+
+  async employeeOfUser(userId: string) {
+    return this.db.one(`SELECT * FROM employees WHERE user_id = $1`, [userId]);
+  }
+
+  async requireEmployee(userId: string) {
+    const e = await this.employeeOfUser(userId);
+    if (!e) throw new NotFoundException('There is no employee record linked to your login. Ask HR to link it.');
+    return e;
+  }
+
+  // ───────── Employee records (HR-01) ─────────
+
+  /** Keeps the login's department and line manager (used by data scopes and approvals) in step with the HR record. */
+  private async syncLogin(employeeId: string) {
+    const e = await this.db.one(
+      `SELECT e.id, e.user_id, e.department_id, m.user_id AS manager_user_id FROM employees e LEFT JOIN employees m ON m.id = e.line_manager_id WHERE e.id = $1`, [employeeId]);
+    if (!e) return;
+    if (e.user_id) await this.db.query(`UPDATE users SET department_id = $2, line_manager_id = $3 WHERE id = $1`, [e.user_id, e.department_id, e.manager_user_id]);
+    await this.db.query(`UPDATE users u SET line_manager_id = $2 FROM employees r WHERE r.line_manager_id = $1 AND r.user_id = u.id`, [employeeId, e.user_id]);
+  }
+
+  private async assertNoCycle(employeeId: string | null, managerId: string | null) {
+    if (!managerId) return;
+    if (employeeId && managerId === employeeId) throw new BadRequestException('An employee cannot be their own line manager');
+    const m = await this.db.one(`SELECT id FROM employees WHERE id = $1`, [managerId]);
+    if (!m) throw new BadRequestException('Line manager does not exist');
+    if (employeeId) {
+      const loop = await this.db.one(
+        `WITH RECURSIVE up AS (SELECT id, line_manager_id FROM employees WHERE id = $1
+           UNION SELECT e.id, e.line_manager_id FROM employees e JOIN up ON e.id = up.line_manager_id)
+         SELECT 1 FROM up WHERE id = $2`, [managerId, employeeId]);
+      if (loop) throw new BadRequestException('That would create a reporting loop');
+    }
+  }
+
+  private async linkUser(userId: string | null | undefined, employeeId: string | null) {
+    if (!userId) return;
+    const u = await this.db.one(`SELECT id FROM users WHERE id = $1`, [userId]);
+    if (!u) throw new BadRequestException('User does not exist in this company');
+    const taken = await this.db.one(`SELECT id FROM employees WHERE user_id = $1 AND ($2::uuid IS NULL OR id <> $2)`, [userId, employeeId]);
+    if (taken) throw new ConflictException('That login is already linked to another employee');
+  }
+
+  async createEmployee(input: EmployeeInput, actorId: string | null) {
+    await this.assertNoCycle(null, input.line_manager_id ?? null);
+    await this.linkUser(input.user_id, null);
+    const no = await this.numbering.next('employee', 'EMP', { date: input.start_date, pad: 4 });
+    const e = await this.db.one(
+      `INSERT INTO employees (company_id, employee_no, user_id, full_name, personal_email, phone, date_of_birth, gender, address, job_title, grade, employment_type,
+                              department_id, line_manager_id, work_location, start_date, emergency_contact, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+      [this.db.companyId, no, input.user_id ?? null, input.full_name, input.personal_email ?? null, input.phone ?? null, input.date_of_birth ?? null, input.gender ?? null,
+        input.address ?? null, input.job_title ?? null, input.grade ?? null, input.employment_type ?? 'full_time', input.department_id ?? null, input.line_manager_id ?? null,
+        input.work_location ?? null, input.start_date, JSON.stringify(input.emergency_contact ?? {}), actorId]);
+    await this.syncLogin(e.id);
+    await this.audit.record({ action: 'employee.created', entity: 'employee', entityId: e.id, after: { employee_no: no, full_name: e.full_name, department_id: e.department_id } });
+    return e;
+  }
+
+  async updateEmployee(id: string, patch: Partial<EmployeeInput>, actorId: string) {
+    const before = await this.db.one(`SELECT * FROM employees WHERE id = $1 FOR UPDATE`, [id]);
+    if (!before) throw new NotFoundException('Employee not found');
+    if (patch.line_manager_id !== undefined) await this.assertNoCycle(id, patch.line_manager_id);
+    if (patch.user_id) await this.linkUser(patch.user_id, id);
+    const sets: string[] = []; const p: any[] = [id];
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      p.push(k === 'emergency_contact' ? JSON.stringify(v) : v);
+      sets.push(`${k} = $${p.length}`);
+    }
+    if (!sets.length) return before;
+    const after = await this.db.one(`UPDATE employees SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    await this.syncLogin(id);
+    const changed = Object.keys(patch).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((after as any)[k]));
+    await this.audit.record({ action: 'employee.updated', entity: 'employee', entityId: id,
+      before: Object.fromEntries(changed.map((k) => [k, (before as any)[k]])), after: Object.fromEntries(changed.map((k) => [k, (after as any)[k]])), meta: { by: actorId } });
+    return after;
+  }
+
+  // ───────── Protected data: salary, ID, bank (encrypted; HR and executives only) ─────────
+
+  async getSensitive(employeeId: string, actor: AuthUser): Promise<Sensitive & { employee_id: string }> {
+    const row = await this.db.one(`SELECT ciphertext FROM employee_sensitive WHERE employee_id = $1`, [employeeId]);
+    await this.audit.record({ action: 'employee.sensitive_viewed', entity: 'employee', entityId: employeeId, meta: { by: actor.email } });
+    return { employee_id: employeeId, ...(row ? decryptJson<Sensitive>(row.ciphertext) : {}) };
+  }
+
+  async setSensitive(employeeId: string, data: Sensitive, actor: AuthUser) {
+    const e = await this.db.one(`SELECT id FROM employees WHERE id = $1`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const row = await this.db.one(`SELECT ciphertext FROM employee_sensitive WHERE employee_id = $1`, [employeeId]);
+    const merged = { ...(row ? decryptJson<Sensitive>(row.ciphertext) : {}), ...data };
+    await this.db.query(
+      `INSERT INTO employee_sensitive (employee_id, company_id, ciphertext, updated_by) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (employee_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+      [employeeId, this.db.companyId, encryptJson(merged), actor.id]);
+    // The audit entry records which fields changed, never the values.
+    await this.audit.record({ action: 'employee.sensitive_updated', entity: 'employee', entityId: employeeId, meta: { fields: Object.keys(data), by: actor.email } });
+    return { employee_id: employeeId, updated_fields: Object.keys(data) };
+  }
+
+  async addDisciplinary(employeeId: string, d: { kind: string; occurred_on: string; summary: string }, actorId: string) {
+    const r = await this.db.one(`INSERT INTO disciplinary_records (company_id, employee_id, kind, occurred_on, summary, issued_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [this.db.companyId, employeeId, d.kind, d.occurred_on, d.summary, actorId]);
+    await this.audit.record({ action: 'disciplinary.recorded', entity: 'employee', entityId: employeeId, meta: { kind: d.kind } });
+    return r;
+  }
+
+  // ───────── Document vault (HR-02) ─────────
+
+  async addDocument(employeeId: string, d: { doc_type: string; title: string; file_ref: string; file_name?: string; mime_type?: string; issued_on?: string; expires_on?: string }, actorId: string) {
+    const e = await this.db.one(`SELECT id FROM employees WHERE id = $1`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const row = await this.db.one(
+      `INSERT INTO employee_documents (company_id, employee_id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [this.db.companyId, employeeId, d.doc_type, d.title, d.file_ref, d.file_name ?? null, d.mime_type ?? null, d.issued_on ?? null, d.expires_on ?? null, actorId]);
+    await this.audit.record({ action: 'employee_document.added', entity: 'employee', entityId: employeeId, meta: { doc_type: d.doc_type, title: d.title } });
+    return row;
+  }
+
+  /** Employees see their own documents; HR sees everyone's. Every read is audited. */
+  async listDocuments(employeeId: string, user: AuthUser) {
+    const e = await this.db.one(`SELECT id, user_id FROM employees WHERE id = $1`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    if (e.user_id !== user.id && !this.policy.can(user, 'hr', 'documents')) throw new ForbiddenException('Restricted to the employee and HR');
+    const rows = await this.db.rows(`SELECT id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, created_at FROM employee_documents WHERE employee_id = $1 ORDER BY created_at DESC`, [employeeId]);
+    await this.audit.record({ action: 'employee_document.accessed', entity: 'employee', entityId: employeeId, meta: { count: rows.length, by: user.email } });
+    return rows;
+  }
+
+  async expiringDocuments(days: number) {
+    return this.db.rows(
+      `SELECT d.id, d.doc_type, d.title, d.expires_on, (d.expires_on - current_date) AS days_left, e.id AS employee_id, e.full_name
+         FROM employee_documents d JOIN employees e ON e.id = d.employee_id
+        WHERE d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND e.status <> 'exited' ORDER BY d.expires_on`, [days]);
+  }
+
+  // ───────── Org chart (HR-04) ─────────
+
+  async orgChart() {
+    const rows = await this.db.rows(
+      `SELECT e.id, e.full_name, e.job_title, e.line_manager_id, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+        WHERE e.status <> 'exited' ORDER BY e.full_name`);
+    const byId = new Map<string, any>(rows.map((r: any) => [r.id, { ...r, reports: [] as any[] }]));
+    const roots: any[] = [];
+    for (const n of byId.values()) {
+      const parent = n.line_manager_id ? byId.get(n.line_manager_id) : null;
+      (parent ? parent.reports : roots).push(n);
+    }
+    const strip = (n: any): any => ({ id: n.id, name: n.full_name, title: n.job_title, department: n.department, reports: n.reports.map(strip) });
+    return { headcount: rows.length, roots: roots.map(strip) };
+  }
+
+  // ───────── Onboarding and offboarding (HR-05) ─────────
+
+  private async pickAssignee(owner: string, employee: any): Promise<string | null> {
+    if (owner === 'line_manager') {
+      const m = employee.line_manager_id ? await this.db.one(`SELECT user_id FROM employees WHERE id = $1`, [employee.line_manager_id]) : null;
+      if (m?.user_id) return m.user_id;
+      const head = employee.department_id ? await this.db.one(`SELECT head_user_id FROM departments WHERE id = $1`, [employee.department_id]) : null;
+      if (head?.head_user_id) return head.head_user_id;
+      owner = 'hr';
+    }
+    const role = ({ hr: 'hr_officer', it: 'super_admin', finance: 'finance_officer' } as Record<string, string>)[owner] ?? 'hr_officer';
+    const r = await this.db.one<{ id: string }>(
+      `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.key = $1 AND u.status = 'active'
+        ORDER BY (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.status IN ('open','in_progress')), u.id LIMIT 1`, [role]);
+    return r?.id ?? null;
+  }
+
+  async startChecklist(employeeId: string, kind: 'onboarding' | 'offboarding', actorId: string) {
+    const e = await this.db.one(`SELECT * FROM employees WHERE id = $1`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const prefix = kind === 'onboarding' ? '[Onboarding]' : '[Offboarding]';
+    const started = await this.db.one(`SELECT 1 FROM tasks WHERE linked_type = 'employee' AND linked_id = $1 AND title LIKE $2`, [employeeId, `${prefix}%`]);
+    if (started) throw new ConflictException(`The ${kind} checklist has already been started for this employee`);
+    const tpl = await this.db.one(`SELECT items FROM hr_checklist_templates WHERE kind = $1`, [kind]);
+    if (!tpl) throw new BadRequestException(`No ${kind} template is configured`);
+    const base = kind === 'onboarding' && e.start_date > today() ? new Date(e.start_date + 'T00:00:00Z') : new Date();
+    for (const item of tpl.items as { title: string; owner: string; due_days: number }[]) {
+      const assignee = await this.pickAssignee(item.owner, e);
+      await this.db.query(
+        `INSERT INTO tasks (company_id, title, description, assignee_id, created_by, due_at, priority, linked_type, linked_id) VALUES ($1,$2,$3,$4,$5,$6,'normal','employee',$7)`,
+        [this.db.companyId, `${prefix} ${item.title}: ${e.full_name}`, `Owner: ${item.owner.replace('_', ' ')}`, assignee, actorId, new Date(base.getTime() + item.due_days * 864e5).toISOString(), employeeId]);
+      await this.notifications.notify([assignee], { type: 'hr.checklist_task', title: `${prefix} ${item.title}: ${e.full_name}`, link: { employee_id: employeeId } });
+    }
+    await this.audit.record({ action: `employee.${kind}_started`, entity: 'employee', entityId: employeeId });
+    return this.checklistProgress(employeeId);
+  }
+
+  async checklistProgress(employeeId: string) {
+    const tasks = await this.db.rows(
+      `SELECT t.id, t.title, t.status, t.due_at, u.full_name AS assignee FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
+        WHERE t.linked_type = 'employee' AND t.linked_id = $1 AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%') ORDER BY t.due_at, t.title`, [employeeId]);
+    const of = (p: string) => { const l = tasks.filter((t: any) => t.title.startsWith(p)); return { total: l.length, done: l.filter((t: any) => t.status === 'done').length, tasks: l }; };
+    return { onboarding: of('[Onboarding]'), offboarding: of('[Offboarding]') };
+  }
+
+  /** Records the exit date, starts offboarding, and the login is switched off on the last day (see runJobs). */
+  async startExit(employeeId: string, lastDay: string, reason: string, actorId: string) {
+    const e = await this.db.one(`SELECT * FROM employees WHERE id = $1 FOR UPDATE`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    if (e.status !== 'active') throw new ConflictException(`Employee is already ${e.status}`);
+    if (lastDay < e.start_date) throw new BadRequestException('Last day cannot be before the start date');
+    await this.db.query(`UPDATE employees SET status = 'exiting', end_date = $2 WHERE id = $1`, [employeeId, lastDay]);
+    await this.audit.record({ action: 'employee.exit_started', entity: 'employee', entityId: employeeId, meta: { last_day: lastDay, reason } });
+    return { employee_id: employeeId, last_day: lastDay, checklist: await this.startChecklist(employeeId, 'offboarding', actorId) };
+  }
+
+  // ───────── Payroll inputs (HR-07): exported to the payroll provider; Tri-OP does not run payroll ─────────
+
+  async addAdjustment(a: { employee_id: string; month: string; kind: 'allowance' | 'deduction'; label: string; amount_kobo: number }, actorId: string) {
+    const row = await this.db.one(`INSERT INTO payroll_adjustments (company_id, employee_id, month, kind, label, amount_kobo, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [this.db.companyId, a.employee_id, a.month, a.kind, a.label, a.amount_kobo, actorId]);
+    await this.audit.record({ action: 'payroll.adjustment_added', entity: 'employee', entityId: a.employee_id, meta: { month: a.month, kind: a.kind, label: a.label } });
+    return row;
+  }
+
+  async publishAnnouncement(a: { title: string; body: string; department_id?: string; requires_ack?: boolean; expires_at?: string }, actorId: string) {
+    const row = await this.db.one(
+      `INSERT INTO announcements (company_id, title, body, department_id, requires_ack, published_by, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [this.db.companyId, a.title, a.body, a.department_id ?? null, a.requires_ack ?? false, actorId, a.expires_at ?? null]);
+    const audience = await this.db.rows<{ id: string }>(`SELECT id FROM users WHERE status = 'active' AND ($1::uuid IS NULL OR department_id = $1)`, [a.department_id ?? null]);
+    await this.notifications.notify(audience.map((u) => u.id), { type: 'announcement', title: a.title, body: a.requires_ack ? 'Please read and acknowledge.' : undefined, link: { announcement_id: row.id } });
+    await this.audit.record({ action: 'announcement.published', entity: 'announcement', entityId: row.id, meta: { audience: audience.length, requires_ack: row.requires_ack } });
+    return { ...row, audience: audience.length };
+  }
+
+  // ───────── Scheduled work ─────────
+
+  /** Document expiry alerts (once each) and switching off the logins of people whose last day has passed. */
+  async runJobs(): Promise<{ expiry_alerts: number; exits_finalised: number }> {
+    const co = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const days = Number(co?.settings?.doc_expiry_alert_days ?? 30);
+    const due = await this.db.rows(
+      `SELECT d.id, d.title, d.expires_on, e.full_name, e.user_id FROM employee_documents d JOIN employees e ON e.id = d.employee_id
+        WHERE d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND d.expiry_alerted_at IS NULL AND e.status <> 'exited' FOR UPDATE OF d`, [days]);
+    for (const d of due) {
+      const n = { type: 'hr.document_expiring', title: `Document expiring: ${d.title} (${d.full_name})`, body: `Expires ${d.expires_on}`, critical: true };
+      await this.notifications.notifyRole('hr_officer', n);
+      await this.notifications.notify([d.user_id], n);
+      await this.db.query(`UPDATE employee_documents SET expiry_alerted_at = now() WHERE id = $1`, [d.id]);
+    }
+    const leavers = await this.db.rows(`SELECT id, user_id, full_name FROM employees WHERE status = 'exiting' AND end_date < current_date FOR UPDATE`);
+    for (const l of leavers) {
+      await this.db.query(`UPDATE employees SET status = 'exited' WHERE id = $1`, [l.id]);
+      if (l.user_id) await this.db.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [l.user_id]);
+      await this.audit.record({ action: 'employee.exited', entity: 'employee', entityId: l.id, meta: { login_disabled: !!l.user_id } });
+    }
+    return { expiry_alerts: due.length, exits_finalised: leavers.length };
+  }
+}

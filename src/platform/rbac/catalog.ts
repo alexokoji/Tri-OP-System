@@ -12,6 +12,9 @@ export const MODULES: Record<string, string[]> = {
   dashboards: ['view', 'executive'],
   approvals: ['view'],
   audit: ['view', 'export'],
+  hr: ['view', 'create', 'edit', 'view_sensitive', 'documents', 'manage_leave', 'announce', 'payroll'],
+  leave: ['apply', 'view'],
+  attendance: ['clock', 'view'],
   realtors: ['view', 'create', 'edit', 'induct', 'campaigns', 'correct_source', 'message', 'export'],
   integrations: ['view', 'manage'],
   admin: ['manage_users', 'manage_roles', 'manage_approvals', 'manage_settings', 'manage_companies', 'run_jobs'],
@@ -33,7 +36,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -61,7 +64,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'customer_experience', name: 'Customer Experience Officer', description: 'Client records and follow-up.',
     scope: 'company',
     grants: { crm: ['view', 'create', 'edit'], inventory: ['view'], finance: ['view'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
-  { key: 'hr_officer', name: 'HR Officer', description: 'HR records (HR module arrives in a later phase).',
+  { key: 'hr_officer', name: 'HR Officer', description: 'Employee records, documents, leave, attendance, announcements and payroll inputs.',
     requiresMfa: true, scope: 'company',
     grants: { tasks: ['view', 'create', 'edit', 'assign'], dashboards: ['view'], requisitions: ['view', 'create'] } },
   { key: 'tarp_admin', name: 'TARP Admin', description: 'Registers realtors, runs onboarding and events, approves Form C (induction).',
@@ -77,6 +80,23 @@ export const DEFAULT_ROLES: RoleDef[] = [
     scope: 'own',
     grants: { tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
 ];
+
+// Everyone who works for the company can apply for leave and clock in; what they can see is limited by scope.
+// HR sees all employee records; executives also see protected data; everyone else sees their own scope only.
+(() => {
+  const HR_FULL = ['view', 'create', 'edit', 'view_sensitive', 'documents', 'manage_leave', 'announce', 'payroll'];
+  for (const r of DEFAULT_ROLES) {
+    if (r.key === 'super_admin' || r.key === 'auditor') continue;
+    const wide = ['group_executive', 'company_executive', 'hr_officer'].includes(r.key);
+    r.grants = {
+      ...r.grants,
+      leave: ['apply', 'view'], attendance: ['clock', 'view'],
+      hr: r.key === 'hr_officer' ? HR_FULL : wide ? ['view', 'view_sensitive'] : ['view'],
+      ...(r.key === 'hr_officer' ? { approvals: ['view'] } : {}),
+    };
+    if (!wide && r.scope === 'company') r.scopeOverrides = { ...r.scopeOverrides, leave: 'own', attendance: 'own', hr: 'own' };
+  }
+})();
 
 export const DEFAULT_PIPELINE = [
   { key: 'new', name: 'New', is_won: false, is_lost: false },
@@ -117,5 +137,34 @@ export const DEFAULT_CHAINS = [
   { doc_type: 'expense_requisition', min: 1_000_000 * NGN, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'offline_payment', min: 0, max: null, steps: [{ name: 'Second officer', role: 'finance_officer' }] },
   { doc_type: 'realtor_source_correction', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }] },
+  { doc_type: 'leave_request', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
+  { doc_type: 'attendance_correction', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'manual_journal', min: 0, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
 ];
+
+export const DEFAULT_LEAVE_TYPES: [string, string, number | null, boolean][] = [
+  ['annual', 'Annual leave', 20, true],
+  ['sick', 'Sick leave', 12, true],
+  ['maternity', 'Maternity leave', 90, true],
+  ['paternity', 'Paternity leave', 10, true],
+  ['compassionate', 'Compassionate leave', 5, true],
+  ['study', 'Study leave', 5, true],
+  ['unpaid', 'Unpaid leave', null, false],
+];
+
+export const DEFAULT_CHECKLISTS = {
+  onboarding: [
+    { title: 'Prepare contract and collect signed copy', owner: 'hr', due_days: 1 },
+    { title: 'Collect ID, certificates and guarantor forms', owner: 'hr', due_days: 3 },
+    { title: 'Create Tri-OP login and email account', owner: 'it', due_days: 1 },
+    { title: 'Issue laptop and set up workstation', owner: 'it', due_days: 2 },
+    { title: 'Add to payroll and collect bank details', owner: 'finance', due_days: 5 },
+    { title: 'Welcome meeting and 30-day plan', owner: 'line_manager', due_days: 2 },
+  ],
+  offboarding: [
+    { title: 'Exit interview and clearance form', owner: 'hr', due_days: 3 },
+    { title: 'Disable accounts and collect devices', owner: 'it', due_days: 1 },
+    { title: 'Final pay, loans and deductions', owner: 'finance', due_days: 5 },
+    { title: 'Handover of work and open tasks', owner: 'line_manager', due_days: 3 },
+  ],
+};

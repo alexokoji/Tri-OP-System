@@ -7,7 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 
 export interface ApprovalRequest {
   id: string; doc_type: string; doc_id: string; title: string; amount_kobo: number; requested_by: string;
-  steps: { name: string; role: string }[]; current_step: number; status: string; payload: any;
+  steps: { name: string; role?: string; line_manager?: boolean }[]; current_step: number; status: string; payload: any;
 }
 export interface ApprovalHandler {
   onApproved(req: ApprovalRequest): Promise<void>;
@@ -44,19 +44,37 @@ export class ApprovalsService {
   private async notifyStep(req: ApprovalRequest) {
     const step = req.steps[req.current_step];
     if (!step) return;
-    await this.notifications.notifyRole(step.role, {
-      type: 'approval.requested', title: `Approval needed: ${req.title}`, body: `${step.name}`, critical: true,
-      link: { approval_id: req.id, doc_type: req.doc_type, doc_id: req.doc_id },
-    });
+    const n = { type: 'approval.requested', title: `Approval needed: ${req.title}`, body: `${step.name}`, critical: true,
+      link: { approval_id: req.id, doc_type: req.doc_type, doc_id: req.doc_id } };
+    const mgr = step.line_manager ? await this.managerOf(req.requested_by) : null;
+    if (mgr) await this.notifications.notify([mgr], n);
+    else if (step.role) await this.notifications.notifyRole(step.role, n);
   }
 
-  /** Is `user` allowed to act on the current step (holds the role, or holds an active delegation from someone who does)? */
-  async actingFor(user: AuthUser, role: string): Promise<{ allowed: boolean; forUser?: string }> {
-    if (user.roles.includes(role)) return { allowed: true };
+  private async managerOf(userId: string): Promise<string | null> {
+    return (await this.db.one<{ line_manager_id: string | null }>(`SELECT line_manager_id FROM users WHERE id = $1`, [userId]))?.line_manager_id ?? null;
+  }
+
+  /**
+   * Is `user` allowed to act on this step? A line-manager step is for the requester's own manager (or someone the
+   * manager delegated to); if the requester has no manager it falls back to the step's role. A role step is for
+   * holders of the role, or their active delegates.
+   */
+  async actingFor(user: AuthUser, step: { role?: string; line_manager?: boolean }, req: { requested_by: string }): Promise<{ allowed: boolean; forUser?: string }> {
+    if (step.line_manager) {
+      const mgr = await this.managerOf(req.requested_by);
+      if (mgr) {
+        if (mgr === user.id) return { allowed: true };
+        const d = await this.db.one(`SELECT 1 FROM delegations WHERE delegator_id = $1 AND delegate_id = $2 AND $3::date BETWEEN from_date AND to_date LIMIT 1`, [mgr, user.id, today()]);
+        return d ? { allowed: true, forUser: mgr } : { allowed: false };
+      }
+    }
+    if (!step.role) return { allowed: false };
+    if (user.roles.includes(step.role)) return { allowed: true };
     const d = await this.db.one<{ delegator_id: string }>(
       `SELECT d.delegator_id FROM delegations d
          JOIN user_roles ur ON ur.user_id = d.delegator_id JOIN roles r ON r.id = ur.role_id
-        WHERE d.delegate_id = $1 AND r.key = $2 AND $3::date BETWEEN d.from_date AND d.to_date LIMIT 1`, [user.id, role, today()]);
+        WHERE d.delegate_id = $1 AND r.key = $2 AND $3::date BETWEEN d.from_date AND d.to_date LIMIT 1`, [user.id, step.role, today()]);
     return d ? { allowed: true, forUser: d.delegator_id } : { allowed: false };
   }
 
@@ -66,8 +84,8 @@ export class ApprovalsService {
     if (req.status !== 'pending') throw new ConflictException(`Request is already ${req.status}`);
     if (req.requested_by === user.id) throw new ForbiddenException('You cannot decide a request you raised (maker-checker)');
     const step = req.steps[req.current_step];
-    const act = await this.actingFor(user, step.role);
-    if (!act.allowed) throw new ForbiddenException(`This step needs the ${step.role} role`);
+    const act = await this.actingFor(user, step, req);
+    if (!act.allowed) throw new ForbiddenException(step.line_manager ? 'This step is for the requester\'s line manager' : `This step needs the ${step.role} role`);
     if (act.forUser && act.forUser === req.requested_by) throw new ForbiddenException('The delegator raised this request');
     if (decision !== 'approve' && !comment) throw new BadRequestException('A comment is required when rejecting or returning');
 
@@ -111,7 +129,7 @@ export class ApprovalsService {
     const out: ApprovalRequest[] = [];
     for (const r of pending) {
       const step = r.steps[r.current_step];
-      if ((await this.actingFor(user, step.role)).allowed) out.push(r);
+      if ((await this.actingFor(user, step, r)).allowed) out.push(r);
     }
     return out;
   }

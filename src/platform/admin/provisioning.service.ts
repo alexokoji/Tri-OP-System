@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { DbService } from '../../db/db.service';
-import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
+import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_CHECKLISTS, DEFAULT_LEAVE_TYPES, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
 
 /**
  * Sets up everything a new company needs (roles, pipeline, chart of accounts, posting rules, approval chains,
@@ -46,8 +46,14 @@ export class ProvisioningService {
           [cid, sameType.doc_type, sameType.min, sameType.max, JSON.stringify(sameType.steps)]);
       }
     }
+    for (const [key, name, days, paid] of DEFAULT_LEAVE_TYPES) {
+      await this.db.query(`INSERT INTO leave_types (company_id, key, name, days_per_year, paid) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, key, name, days, paid]);
+    }
+    for (const [kind, items] of Object.entries(DEFAULT_CHECKLISTS)) {
+      await this.db.query(`INSERT INTO hr_checklist_templates (company_id, kind, items) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [cid, kind, JSON.stringify(items)]);
+    }
     await this.db.query(
       `UPDATE companies SET settings = $2::jsonb || settings WHERE id = $1`,
-      [cid, JSON.stringify({ reservation_days: 7, assignment_mode: 'round_robin', stale_lead_hours: 24, realtor_protection_days: 30, web_form_key: randomBytes(16).toString('hex') })]);
+      [cid, JSON.stringify({ reservation_days: 7, assignment_mode: 'round_robin', stale_lead_hours: 24, realtor_protection_days: 30, work_start: '08:30', late_grace_minutes: 0, utc_offset_minutes: 60, doc_expiry_alert_days: 30, office_networks: [], web_form_key: randomBytes(16).toString('hex') })]);
   }
 }

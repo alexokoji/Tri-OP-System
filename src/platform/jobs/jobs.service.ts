@@ -3,6 +3,8 @@ import { DbService } from '../../db/db.service';
 import { CrmService } from '../../modules/crm/crm.service';
 import { FinanceService } from '../../modules/finance/finance.service';
 import { RealtorsService } from '../../modules/realtors/realtors.service';
+import { AttendanceService } from '../../modules/hr/attendance.service';
+import { HrService } from '../../modules/hr/hr.service';
 import { InventoryService } from '../../modules/inventory/inventory.service';
 import { OutboxService } from '../outbox/outbox.service';
 
@@ -14,7 +16,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private outbox: OutboxService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -41,6 +43,8 @@ export class JobsService implements OnModuleDestroy {
           leads_reassigned: await this.crm.reassignStale(Number(c.settings?.stale_lead_hours ?? 24)),
           collections: await this.finance.runCollections(),
           realtors: await this.realtors.runJobs(),
+          hr: await this.hr.runJobs(),
+          attendance: await this.attendance.runJobs(),
         }));
       }
       result.outbox = await this.outbox.relayOnce();

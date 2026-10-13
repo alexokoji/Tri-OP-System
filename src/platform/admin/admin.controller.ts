@@ -31,7 +31,10 @@ class PermissionsDto extends createZodDto(z.object({ permissions: z.array(permis
 class DeptDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
 class SettingsDto extends createZodDto(z.object({
   reservation_days: z.number().int().min(1).max(90), assignment_mode: z.enum(['round_robin', 'manual']), stale_lead_hours: z.number().int().min(1),
-  realtor_protection_days: z.number().int().min(0),
+  realtor_protection_days: z.number().int().min(0), realtor_stall_days: z.number().int().min(1),
+  work_start: z.string().regex(/^\d{2}:\d{2}$/), late_grace_minutes: z.number().int().min(0).max(120), utc_offset_minutes: z.number().int().min(-720).max(840),
+  doc_expiry_alert_days: z.number().int().min(1).max(365), office_networks: z.array(z.string().regex(/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/)),
+  office_geofence: z.object({ lat: z.number(), lng: z.number(), radius_m: z.number().positive() }).nullable(),
 }).partial()) {}
 class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
 

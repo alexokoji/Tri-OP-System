@@ -22,9 +22,17 @@ async function createPgliteDriver(dataDir?: string): Promise<Driver> {
   const wrap = (c: any): Conn => ({
     query: async (sql, params) => {
       const r = await c.query(sql, params);
-      // PGlite ignores a custom parser for DATE; normalise to 'YYYY-MM-DD' so both drivers behave the same.
-      const dateCols = (r.fields ?? []).filter((f: any) => f.dataTypeID === 1082).map((f: any) => f.name);
-      if (dateCols.length) for (const row of r.rows as any[]) for (const k of dateCols) if (row[k] instanceof Date) row[k] = row[k].toISOString().slice(0, 10);
+      // PGlite ignores custom parsers for DATE and NUMERIC; normalise so both drivers return the same shapes
+      // ('YYYY-MM-DD' strings and JS numbers).
+      const fields: { name: string; dataTypeID: number }[] = r.fields ?? [];
+      const dateCols = fields.filter((f) => f.dataTypeID === 1082).map((f) => f.name);
+      const numCols = fields.filter((f) => f.dataTypeID === 1700).map((f) => f.name);
+      if (dateCols.length || numCols.length) {
+        for (const row of r.rows as any[]) {
+          for (const k of dateCols) if (row[k] instanceof Date) row[k] = row[k].toISOString().slice(0, 10);
+          for (const k of numCols) if (typeof row[k] === 'string') row[k] = Number(row[k]);
+        }
+      }
       return { rows: r.rows as any[], rowCount: Math.max(r.affectedRows ?? 0, r.rows.length) };
     },
     exec: async (sql) => { await c.exec(sql); },

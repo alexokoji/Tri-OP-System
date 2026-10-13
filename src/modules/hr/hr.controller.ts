@@ -1,0 +1,284 @@
+import { Body, Controller, ForbiddenException, Get, Header, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { DbService } from '../../db/db.service';
+import { pageOf, today } from '../../common/util';
+import { AuditService } from '../../platform/audit/audit.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { PolicyService } from '../../platform/rbac/policy.service';
+import { AttendanceService } from './attendance.service';
+import { HrService } from './hr.service';
+import { LeaveService } from './leave.service';
+import { PayrollService } from './payroll.service';
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const month = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM');
+const employeeShape = {
+  full_name: z.string().min(2), personal_email: z.string().email().optional(), phone: z.string().optional(), date_of_birth: date.optional(), gender: z.string().optional(),
+  address: z.string().optional(), job_title: z.string().optional(), grade: z.string().optional(), employment_type: z.enum(['full_time', 'part_time', 'contract', 'intern']).optional(),
+  department_id: z.string().uuid().nullable().optional(), line_manager_id: z.string().uuid().nullable().optional(), work_location: z.string().optional(),
+  user_id: z.string().uuid().nullable().optional(), emergency_contact: z.object({ name: z.string().optional(), phone: z.string().optional(), relationship: z.string().optional() }).optional(),
+};
+class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: date })) {}
+class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date }).partial()) {}
+class SensitiveDto extends createZodDto(z.object({
+  salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
+  account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(),
+}).refine((o) => Object.keys(o).length > 0, 'Nothing to update')) {}
+class DisciplinaryDto extends createZodDto(z.object({ kind: z.enum(['query', 'warning', 'final_warning', 'suspension', 'other']), occurred_on: date, summary: z.string().min(5) })) {}
+class DocumentDto extends createZodDto(z.object({
+  doc_type: z.enum(['contract', 'id', 'certificate', 'guarantor_form', 'offer_letter', 'other']), title: z.string().min(2), file_ref: z.string().min(3),
+  file_name: z.string().optional(), mime_type: z.string().optional(), issued_on: date.optional(), expires_on: date.optional(),
+})) {}
+class ExitDto extends createZodDto(z.object({ last_day: date, reason: z.string().min(3) })) {}
+class LeaveRequestDto extends createZodDto(z.object({ leave_type: z.string().min(1), start_date: date, end_date: date, half_day: z.boolean().optional(), reason: z.string().max(500).optional() })) {}
+class LeaveTypeDto extends createZodDto(z.object({ key: z.string().regex(/^[a-z][a-z_]{1,30}$/), name: z.string().min(2), days_per_year: z.number().min(0).max(365).nullable(), paid: z.boolean().default(true) })) {}
+class AdjustmentDto extends createZodDto(z.object({ employee_id: z.string().uuid(), leave_type: z.string(), year: z.number().int().min(2020).max(2100), days: z.number().min(-365).max(365), reason: z.string().min(3) })) {}
+class HolidayDto extends createZodDto(z.object({ holiday_date: date, name: z.string().min(2) })) {}
+class ClockInDto extends createZodDto(z.object({ mode: z.enum(['office', 'remote', 'field']), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), note: z.string().max(300).optional() })) {}
+class ClockOutDto extends createZodDto(z.object({ note: z.string().max(300).optional() })) {}
+class CorrectionDto extends createZodDto(z.object({ clock_in: z.string().datetime().optional(), clock_out: z.string().datetime().optional(), reason: z.string().min(5) })) {}
+class AnnouncementDto extends createZodDto(z.object({ title: z.string().min(3), body: z.string().min(3), department_id: z.string().uuid().optional(), requires_ack: z.boolean().optional(), expires_at: z.string().datetime().optional() })) {}
+class TemplateDto extends createZodDto(z.object({ items: z.array(z.object({ title: z.string().min(3), owner: z.enum(['hr', 'it', 'finance', 'line_manager']), due_days: z.number().int().min(0).max(90) })).min(1) })) {}
+class PayrollAdjDto extends createZodDto(z.object({ employee_id: z.string().uuid(), month, kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() })) {}
+
+@ApiTags('HR') @ApiBearerAuth() @Controller('hr')
+export class HrController {
+  constructor(private db: DbService, private hr: HrService, private leave: LeaveService, private attendance: AttendanceService, private payroll: PayrollService, private policy: PolicyService, private audit: AuditService) {}
+
+  // ── Employee records (HR-01) ──
+  @Post('employees') @Can('hr', 'create')
+  createEmployee(@Body() dto: EmployeeDto, @CurrentUser() u: AuthUser) { return this.hr.createEmployee(dto, u.id); }
+
+  @Get('employees') @Can('hr', 'view')
+  async employees(@CurrentUser() u: AuthUser, @Query() q: Record<string, string>) {
+    const sc = this.policy.scopeSql(u, this.policy.scope(u, 'hr', 'view')!, 'e.user_id', 1);
+    const p = [...sc.params]; const w = [sc.sql];
+    if (q.department_id) { p.push(q.department_id); w.push(`e.department_id = $${p.length}`); }
+    if (q.status) { p.push(q.status); w.push(`e.status = $${p.length}`); }
+    if (q.q) { p.push(`%${q.q}%`); w.push(`(e.full_name ILIKE $${p.length} OR e.employee_no ILIKE $${p.length} OR e.job_title ILIKE $${p.length})`); }
+    const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
+    return { data: await this.db.rows(
+      `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id
+         FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
+        WHERE ${w.join(' AND ')} ORDER BY e.full_name LIMIT ${limit} OFFSET ${offset}`, p) };
+  }
+
+  @Get('me')
+  async me(@CurrentUser() u: AuthUser) {
+    const e = await this.hr.requireEmployee(u.id);
+    const year = new Date().getUTCFullYear();
+    return { ...e, leave_balance: await this.leave.balance(e.id, year), documents: (await this.db.rows(`SELECT id, doc_type, title, expires_on FROM employee_documents WHERE employee_id = $1`, [e.id])) };
+  }
+
+  @Get('org-chart')
+  orgChart() { return this.hr.orgChart(); }
+
+  @Get('employees/:id') @Can('hr', 'view')
+  async employee(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    const sc = this.policy.scopeSql(u, this.policy.scope(u, 'hr', 'view')!, 'e.user_id', 2);
+    const e = await this.db.one(
+      `SELECT e.*, d.name AS department, m.full_name AS line_manager FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
+        WHERE e.id = $1 AND (${sc.sql})`, [id, ...sc.params]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const [reports, checklists] = await Promise.all([
+      this.db.rows(`SELECT id, full_name, job_title FROM employees WHERE line_manager_id = $1 AND status <> 'exited' ORDER BY full_name`, [id]),
+      this.hr.checklistProgress(id),
+    ]);
+    return { ...e, direct_reports: reports, checklists };
+  }
+
+  @Patch('employees/:id') @Can('hr', 'edit')
+  updateEmployee(@Param('id') id: string, @Body() dto: EmployeePatchDto, @CurrentUser() u: AuthUser) { return this.hr.updateEmployee(id, dto, u.id); }
+
+  // ── Protected data: HR and executives only ──
+  @Get('employees/:id/sensitive') @Can('hr', 'view_sensitive')
+  sensitive(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.hr.getSensitive(id, u); }
+
+  @Put('employees/:id/sensitive') @Can('hr', 'edit')
+  setSensitive(@Param('id') id: string, @Body() dto: SensitiveDto, @CurrentUser() u: AuthUser) {
+    this.policy.require(u, 'hr', 'view_sensitive');
+    return this.hr.setSensitive(id, dto, u);
+  }
+
+  @Get('employees/:id/disciplinary') @Can('hr', 'view_sensitive')
+  async disciplinary(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    await this.audit.record({ action: 'disciplinary.viewed', entity: 'employee', entityId: id, meta: { by: u.email } });
+    return { data: await this.db.rows(`SELECT d.*, u.full_name AS issued_by_name FROM disciplinary_records d LEFT JOIN users u ON u.id = d.issued_by WHERE employee_id = $1 ORDER BY occurred_on DESC`, [id]) };
+  }
+
+  @Post('employees/:id/disciplinary') @Can('hr', 'view_sensitive')
+  addDisciplinary(@Param('id') id: string, @Body() dto: DisciplinaryDto, @CurrentUser() u: AuthUser) { return this.hr.addDisciplinary(id, dto, u.id); }
+
+  // ── Document vault (HR-02) ──
+  @Post('employees/:id/documents') @Can('hr', 'documents')
+  addDocument(@Param('id') id: string, @Body() dto: DocumentDto, @CurrentUser() u: AuthUser) { return this.hr.addDocument(id, dto, u.id); }
+
+  @Get('employees/:id/documents')
+  async documents(@Param('id') id: string, @CurrentUser() u: AuthUser) { return { data: await this.hr.listDocuments(id, u) }; }
+
+  @Get('documents/expiring') @Can('hr', 'documents')
+  async expiring(@Query('days') days = '60') { return { data: await this.hr.expiringDocuments(Math.min(Math.max(Number(days) || 60, 1), 365)) }; }
+
+  // ── Onboarding, offboarding (HR-05) ──
+  @Get('checklist-templates') @Can('hr', 'view')
+  async templates() { return { data: await this.db.rows(`SELECT kind, items FROM hr_checklist_templates ORDER BY kind`) }; }
+
+  @Put('checklist-templates/:kind') @Can('hr', 'edit')
+  async setTemplate(@Param('kind') kind: string, @Body() dto: TemplateDto) {
+    if (!['onboarding', 'offboarding'].includes(kind)) throw new NotFoundException('Unknown checklist kind');
+    await this.db.query(`INSERT INTO hr_checklist_templates (company_id, kind, items) VALUES ($1,$2,$3) ON CONFLICT (company_id, kind) DO UPDATE SET items = EXCLUDED.items`, [this.db.companyId, kind, JSON.stringify(dto.items)]);
+    await this.audit.record({ action: 'hr_checklist.updated', entity: 'hr_checklist_template', entityId: kind, after: dto.items });
+    return { kind, items: dto.items.length };
+  }
+
+  @Post('employees/:id/onboarding') @Can('hr', 'edit')
+  onboarding(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.hr.startChecklist(id, 'onboarding', u.id); }
+
+  @Post('employees/:id/exit') @Can('hr', 'edit')
+  exit(@Param('id') id: string, @Body() dto: ExitDto, @CurrentUser() u: AuthUser) { return this.hr.startExit(id, dto.last_day, dto.reason, u.id); }
+
+  // ── Leave (HR-03) ──
+  @Get('leave/types') @Can('leave', 'apply')
+  async leaveTypes() { return { data: await this.db.rows(`SELECT * FROM leave_types WHERE active ORDER BY name`) }; }
+
+  @Post('leave/types') @Can('hr', 'manage_leave')
+  async addLeaveType(@Body() dto: LeaveTypeDto) {
+    const t = await this.db.one(`INSERT INTO leave_types (company_id, key, name, days_per_year, paid) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [this.db.companyId, dto.key, dto.name, dto.days_per_year, dto.paid]);
+    await this.audit.record({ action: 'leave_type.created', entity: 'leave_type', entityId: t.id, after: t });
+    return t;
+  }
+
+  @Get('leave/balance') @Can('leave', 'apply')
+  async balance(@CurrentUser() u: AuthUser, @Query('employee_id') employeeId?: string, @Query('year') year?: string) {
+    let id = (await this.hr.requireEmployee(u.id)).id;
+    if (employeeId && employeeId !== id) {
+      const target = await this.db.one(`SELECT user_id FROM employees WHERE id = $1`, [employeeId]);
+      const sc = this.policy.scopeSql(u, this.policy.scope(u, 'leave', 'view') ?? 'own', 'x.user_id', 1);
+      const ok = target && (await this.db.one(`SELECT 1 FROM (SELECT $${sc.params.length + 1}::uuid AS user_id) x WHERE ${sc.sql}`, [...sc.params, target.user_id]));
+      if (!ok) throw new ForbiddenException('You cannot see that person\'s leave balance');
+      id = employeeId;
+    }
+    return { employee_id: id, year: Number(year) || new Date().getUTCFullYear(), balances: await this.leave.balance(id, Number(year) || new Date().getUTCFullYear()) };
+  }
+
+  @Post('leave/requests') @Can('leave', 'apply')
+  requestLeave(@Body() dto: LeaveRequestDto, @CurrentUser() u: AuthUser) { return this.leave.request(u, dto); }
+
+  @Get('leave/requests') @Can('leave', 'apply')
+  async leaveRequests(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('mine') mine?: string) {
+    const scope = mine === 'true' ? 'own' : this.policy.scope(u, 'leave', 'view') ?? 'own';
+    const sc = this.policy.scopeSql(u, scope, 'e.user_id', 1);
+    const p = [...sc.params]; const w = [sc.sql];
+    if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
+    return { data: await this.db.rows(
+      `SELECT r.*, t.name AS leave_type, e.full_name FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id JOIN employees e ON e.id = r.employee_id
+        WHERE ${w.join(' AND ')} ORDER BY r.start_date DESC LIMIT 200`, p) };
+  }
+
+  @Post('leave/requests/:id/cancel') @Can('leave', 'apply')
+  cancelLeave(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.leave.cancel(id, u); }
+
+  @Get('leave/calendar') @Can('leave', 'apply')
+  async calendar(@CurrentUser() u: AuthUser, @Query('from') from = today(), @Query('to') to = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) {
+    return { from, to, data: await this.leave.calendar(u, from, to) };
+  }
+
+  @Post('leave/adjustments') @Can('hr', 'manage_leave')
+  async adjust(@Body() dto: AdjustmentDto, @CurrentUser() u: AuthUser) {
+    const t = await this.db.one(`SELECT id FROM leave_types WHERE key = $1 OR id::text = $1`, [dto.leave_type]);
+    if (!t) throw new NotFoundException('Unknown leave type');
+    const row = await this.db.one(`INSERT INTO leave_adjustments (company_id, employee_id, leave_type_id, year, days, reason, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [this.db.companyId, dto.employee_id, t.id, dto.year, dto.days, dto.reason, u.id]);
+    await this.audit.record({ action: 'leave.adjusted', entity: 'employee', entityId: dto.employee_id, after: { leave_type: dto.leave_type, year: dto.year, days: dto.days, reason: dto.reason } });
+    return row;
+  }
+
+  @Get('holidays') @Can('leave', 'apply')
+  async holidays(@Query('year') year = String(new Date().getUTCFullYear())) { return { data: await this.db.rows(`SELECT * FROM holidays WHERE extract(year FROM holiday_date) = $1 ORDER BY holiday_date`, [Number(year)]) }; }
+
+  @Post('holidays') @Can('hr', 'manage_leave')
+  async addHoliday(@Body() dto: HolidayDto) {
+    const h = await this.db.one(`INSERT INTO holidays (company_id, holiday_date, name) VALUES ($1,$2,$3) RETURNING *`, [this.db.companyId, dto.holiday_date, dto.name]);
+    await this.audit.record({ action: 'holiday.added', entity: 'holiday', entityId: h.id, after: h });
+    return h;
+  }
+
+  // ── Attendance (HR-06) ──
+  @Post('attendance/clock-in') @Can('attendance', 'clock')
+  clockIn(@Body() dto: ClockInDto, @CurrentUser() u: AuthUser, @Req() req: any) { return this.attendance.clockIn(u, dto, req.ip); }
+
+  @Post('attendance/clock-out') @Can('attendance', 'clock')
+  clockOut(@Body() dto: ClockOutDto, @CurrentUser() u: AuthUser) { return this.attendance.clockOut(u, dto.note); }
+
+  @Get('attendance/today') @Can('attendance', 'clock')
+  attendanceToday(@CurrentUser() u: AuthUser) { return this.attendance.today(u); }
+
+  @Get('attendance') @Can('attendance', 'view')
+  async attendanceList(@CurrentUser() u: AuthUser, @Query() q: { from?: string; to?: string; employee_id?: string }) { return { data: await this.attendance.list(u, q) }; }
+
+  @Get('attendance/report/daily') @Can('attendance', 'view')
+  daily(@CurrentUser() u: AuthUser, @Query('date') d = today(), @Query('department_id') dept?: string) { return this.attendance.dailyReport(u, d, dept); }
+
+  @Get('attendance/report/monthly') @Can('attendance', 'view')
+  monthly(@CurrentUser() u: AuthUser, @Query('month') m = today().slice(0, 7), @Query('department_id') dept?: string) { return this.attendance.monthlyReport(u, m, dept); }
+
+  @Post('attendance/:id/corrections') @Can('attendance', 'clock')
+  correct(@Param('id') id: string, @Body() dto: CorrectionDto, @CurrentUser() u: AuthUser) { return this.attendance.requestCorrection(id, dto, u); }
+
+  // ── Announcements and policy acknowledgement (HR-10) ──
+  @Post('announcements') @Can('hr', 'announce')
+  publish(@Body() dto: AnnouncementDto, @CurrentUser() u: AuthUser) { return this.hr.publishAnnouncement(dto, u.id); }
+
+  @Get('announcements')
+  async announcements(@CurrentUser() u: AuthUser) {
+    return { data: await this.db.rows(
+      `SELECT a.id, a.title, a.body, a.requires_ack, a.published_at, a.expires_at, p.full_name AS published_by, r.read_at, r.acknowledged_at
+         FROM announcements a LEFT JOIN users p ON p.id = a.published_by LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.user_id = $1
+        WHERE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
+  }
+
+  @Post('announcements/:id/read')
+  async read(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    await this.db.query(`INSERT INTO announcement_reads (announcement_id, user_id, company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [id, u.id, this.db.companyId]);
+    return { ok: true };
+  }
+
+  @Post('announcements/:id/acknowledge')
+  async acknowledge(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    const a = await this.db.one(`SELECT requires_ack FROM announcements WHERE id = $1`, [id]);
+    if (!a) throw new NotFoundException('Announcement not found');
+    await this.db.query(
+      `INSERT INTO announcement_reads (announcement_id, user_id, company_id, acknowledged_at) VALUES ($1,$2,$3, now())
+       ON CONFLICT (announcement_id, user_id) DO UPDATE SET acknowledged_at = coalesce(announcement_reads.acknowledged_at, now())`, [id, u.id, this.db.companyId]);
+    await this.audit.record({ action: 'announcement.acknowledged', entity: 'announcement', entityId: id });
+    return { ok: true };
+  }
+
+  /** Read receipts: who has read and acknowledged, and who is still outstanding. */
+  @Get('announcements/:id/receipts') @Can('hr', 'announce')
+  async receipts(@Param('id') id: string) {
+    const a = await this.db.one(`SELECT * FROM announcements WHERE id = $1`, [id]);
+    if (!a) throw new NotFoundException('Announcement not found');
+    const rows = await this.db.rows(
+      `SELECT u.id, u.full_name, r.read_at, r.acknowledged_at FROM users u LEFT JOIN announcement_reads r ON r.announcement_id = $1 AND r.user_id = u.id
+        WHERE u.status = 'active' AND ($2::uuid IS NULL OR u.department_id = $2) ORDER BY u.full_name`, [id, a.department_id]);
+    return {
+      announcement: { id: a.id, title: a.title, requires_ack: a.requires_ack }, audience: rows.length,
+      read: rows.filter((r: any) => r.read_at).length, acknowledged: rows.filter((r: any) => r.acknowledged_at).length,
+      outstanding: rows.filter((r: any) => (a.requires_ack ? !r.acknowledged_at : !r.read_at)).map((r: any) => ({ id: r.id, name: r.full_name })),
+    };
+  }
+
+  // ── Payroll inputs (HR-07) ──
+  @Post('payroll/adjustments') @Can('hr', 'payroll')
+  addAdjustment(@Body() dto: PayrollAdjDto, @CurrentUser() u: AuthUser) { return this.hr.addAdjustment(dto, u.id); }
+
+  @Get('payroll/inputs') @Can('hr', 'payroll')
+  async payrollInputs(@Query('month') m = today().slice(0, 7), @CurrentUser() u: AuthUser) { return this.payroll.inputs(m, u.email); }
+
+  @Get('payroll/inputs.csv') @Can('hr', 'payroll') @Header('content-type', 'text/csv; charset=utf-8')
+  async payrollCsv(@Query('month') m = today().slice(0, 7), @CurrentUser() u: AuthUser) { return this.payroll.toCsv((await this.payroll.inputs(m, u.email)).rows as any); }
+}

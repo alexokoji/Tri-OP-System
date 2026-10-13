@@ -6,6 +6,8 @@ import { CrmService } from '../modules/crm/crm.service';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { FinanceService } from '../modules/finance/finance.service';
 import { RealtorsService, ONBOARDING_ITEMS } from '../modules/realtors/realtors.service';
+import { HrService } from '../modules/hr/hr.service';
+import { LeaveService } from '../modules/hr/leave.service';
 import { ApprovalsService } from '../platform/approvals/approvals.service';
 
 export const DEMO_PASSWORD = 'TriOP-Demo-2026!';
@@ -156,6 +158,65 @@ export async function seedDemo(app: INestApplication) {
     await fin.runCollections();
   });
   void approvals;
+
+  // HR: employee records linked to the logins, protected pay data, holidays, leave, attendance, an announcement and an expiring document
+  const hrs = app.get(HrService), leaves = app.get(LeaveService);
+  const empIds: Record<string, string> = {};
+  await db.runInTenant(co.id, userIdOf('hr@triconna.demo'), async () => {
+    const depts = Object.fromEntries((await db.rows(`SELECT id, name FROM departments`)).map((d: any) => [d.name, d.id]));
+    const bossOf: Record<string, string> = { 'coo@triconna.demo': 'md@triconna.demo' };
+    const salesChain = new Set(['hod.sales@triconna.demo', 'sales.manager@triconna.demo', 'sales1@triconna.demo', 'sales2@triconna.demo']);
+    for (const [i, u] of DEMO_USERS.entries()) {
+      const manager = u.manager ?? bossOf[u.email] ?? (['md@triconna.demo', 'admin@triconna.demo'].includes(u.email) ? undefined : salesChain.has(u.email) ? undefined : 'coo@triconna.demo');
+      const e = await hrs.createEmployee({
+        full_name: u.name.replace(/ \(.*\)/, ''), job_title: u.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), grade: pick(['G3', 'G4', 'G5']),
+        department_id: u.dept ? depts[u.dept] : null, line_manager_id: manager ? empIds[manager] : null, user_id: idCache[u.email],
+        start_date: `202${3 + (i % 3)}-0${1 + (i % 9)}-15`, phone: `0803${String(1000000 + i * 311)}`, work_location: 'Head office, Lagos',
+        emergency_contact: { name: 'Next of kin', phone: '08030000000', relationship: 'Spouse' },
+      }, userIdOf('hr@triconna.demo'));
+      empIds[u.email] = e.id;
+      if (['sales1', 'sales2', 'finance1', 'staff'].some((k) => u.email.startsWith(k))) {
+        await hrs.setSensitive(e.id, { salary_kobo: pick([250, 300, 450, 600]) * 1000 * 100, bank_name: 'Demo Bank', account_number: `00${String(10000000 + i * 4091)}`, id_type: 'NIN', id_number: `1${String(1000000000 + i * 99991)}` }, { id: userIdOf('hr@triconna.demo'), email: 'hr@triconna.demo' } as any);
+      }
+    }
+    const yr = new Date().getUTCFullYear();
+    for (const y of [yr, yr + 1]) {
+      for (const [md, name] of [['01-01', "New Year's Day"], ['10-01', 'Independence Day'], ['12-25', 'Christmas Day'], ['12-26', 'Boxing Day']]) {
+        await db.query(`INSERT INTO holidays (company_id, holiday_date, name) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [co.id, `${y}-${md}`, name]);
+      }
+    }
+    await hrs.addDocument(empIds['staff@triconna.demo'], { doc_type: 'contract', title: 'Employment contract (fixed term)', file_ref: 'demo/contract-staff.pdf', expires_on: new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10) }, userIdOf('hr@triconna.demo'));
+    await hrs.addDocument(empIds['finance1@triconna.demo'], { doc_type: 'certificate', title: 'ICAN certificate', file_ref: 'demo/ican-finance1.pdf' }, userIdOf('hr@triconna.demo'));
+    const ann = await hrs.publishAnnouncement({ title: 'Updated code of conduct', body: 'Please read the updated code of conduct and acknowledge it.', requires_ack: true }, userIdOf('hr@triconna.demo'));
+    await db.query(`INSERT INTO announcement_reads (announcement_id, user_id, company_id, read_at, acknowledged_at) VALUES ($1,$2,$3,now(),now())`, [ann.id, userIdOf('coo@triconna.demo'), co.id]);
+    // Attendance for the last 10 working days
+    const people = ['sales1', 'sales2', 'finance1', 'finance2', 'staff', 'property', 'cx', 'hod.sales'];
+    for (let back = 1; back <= 14; back++) {
+      const d = new Date(Date.now() - back * 864e5), dow = d.getUTCDay();
+      if (dow === 0 || dow === 6) continue;
+      const date = d.toISOString().slice(0, 10);
+      for (const p of people) {
+        if (rnd() < 0.08) continue;                                                     // absent
+        const minutes = 7 * 60 + 50 + Math.floor(rnd() * 80);                          // 07:50 – 09:10 local
+        const inAt = new Date(`${date}T00:00:00Z`).getTime() + (minutes - 60) * 60000;
+        const late = Math.max(0, minutes - (8 * 60 + 30));
+        const email = `${p}@triconna.demo`;
+        await db.query(
+          `INSERT INTO attendance_entries (company_id, employee_id, user_id, work_date, clock_in, clock_out, mode, verified, verification, late_minutes, flags)
+           VALUES ($1,$2,$3,$4,$5,$6,'office',true,'network',$7,$8)`,
+          [co.id, empIds[email], idCache[email], date, new Date(inAt).toISOString(), new Date(inAt + 9 * 3600e3).toISOString(), late, late > 0 ? ['late'] : []]);
+      }
+    }
+  });
+  // Leave: one approved (for the calendar) and one waiting for the line manager
+  const nextMonday = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7 || 7) + 7); return d; })();
+  const iso = (d: Date, plus = 0) => new Date(d.getTime() + plus * 864e5).toISOString().slice(0, 10);
+  await as('sales1@triconna.demo', () => leaves.request({ id: idCache['sales1@triconna.demo'], roles: [], perms: {}, teamIds: [], companyId: co.id } as any, { leave_type: 'annual', start_date: iso(nextMonday), end_date: iso(nextMonday, 2), reason: 'Family event' }));
+  await as('hr@triconna.demo', async () => {
+    const lt = await db.one(`SELECT id FROM leave_types WHERE key = 'annual'`);
+    await db.query(`INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, status) VALUES ($1,$2,$3,$4,$5,3,'approved')`, [co.id, empIds['sales2@triconna.demo'], lt!.id, iso(nextMonday, 7), iso(nextMonday, 9)]);
+  });
+  await db.runInTenant(co.id, userIdOf('hr@triconna.demo'), async () => { await hrs.startChecklist(empIds['staff@triconna.demo'], 'onboarding', userIdOf('hr@triconna.demo')); });
 
   // Realtor network: campaigns, registrations from each source, partial onboarding, a few Associates, an event
   const rs = app.get(RealtorsService);
