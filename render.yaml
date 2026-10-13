@@ -1,0 +1,16 @@
+# One-click preview on Render (Blueprint). Data is synthetic and in-memory; add DATABASE_URL to persist.
+services:
+  - type: web
+    name: tri-op-backend-preview
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: MFA_ENFORCE
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TRIPAY_WEBHOOK_SECRET
+        generateValue: true

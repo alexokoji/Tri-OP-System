@@ -58,6 +58,12 @@ Legend: ✅ working and tested · 🟡 partly built · ⬜ not started
 | Dashboards (DSH) | 🟡 | Executive, sales and personal dashboards with drill-down. Missing: department dashboard, exports, scheduled reports. |
 | Realtor network (RLT), HR, Customer experience (tickets/SLA), Performance, Departmental reporting, Team chat, Learning & development | ⬜ | Planned; see the build plan. |
 
-## Preview
+## Preview deployment
 
-The preview deployment runs this code with the embedded demo database, so **its data is synthetic and resets when the server restarts**. To keep data permanently, set `DATABASE_URL` to a managed PostgreSQL database; migrations run automatically on start.
+The preview runs this code with the embedded demo database, so **its data is synthetic and resets when the server restarts**. To keep data permanently, set `DATABASE_URL` to a managed PostgreSQL database; migrations run automatically on start.
+
+Ways to host it (all read the repo's `master` branch):
+
+- **Render:** *New → Blueprint*, pick this repo; `render.yaml` sets everything up. The URL it gives you shows the preview page and `/docs`.
+- **Any container host** (Fly.io, Railway, Azure/AWS container services): build the `Dockerfile`, set `DEMO_MODE=true`, `MFA_ENFORCE=false`, `JWT_SECRET`.
+- **Vercel:** `vercel.json` and `api/index.js` are included. Note that serverless instances each hold their own demo database, so a container host is the better choice for a shared preview.
