@@ -29,7 +29,7 @@ ol li{margin:4px 0}.tbl{overflow-x:auto}
 <header><div class="wrap"><h1>Tri-OP backend preview</h1><p>Triconna Real Estate · API only (the interface is still being designed)</p></div></header>
 <main><div class="wrap">
 <p>This is the live backend of the Tri-OP Management System running on synthetic data. Use the interactive API explorer to try the real endpoints with the demo accounts below.</p>
-<p><a class="btn" href="/docs">Open the API explorer</a><a class="btn" href="/health">Health</a><a class="btn" href="/openapi.json">OpenAPI spec</a></p>
+<p><a class="btn" href="/app/">Open the web app</a><a class="btn" href="/docs">Open the API explorer</a><a class="btn" href="/health">Health</a><a class="btn" href="/openapi.json">OpenAPI spec</a></p>
 ${cfg.demoMode ? '' : '<p class="warn">Demo accounts are disabled in this environment.</p>'}
 <h2>What is working so far</h2>
 <div class="card"><ul>

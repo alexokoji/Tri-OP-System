@@ -1,0 +1,14 @@
+'use strict';
+/* ---------- notifications, profile, quick create ---------- */
+ACT['bell'] = () => openDrawer(() => { const list = DB.q('notifications').filter(n => n.user === SESS.uid).sort(by(n => n.ts, -1)).slice(0, 40); return { title: 'Notifications', body: list.length ? `<div class="stack" style="gap:8px">${list.map(n => `<a class="tilebtn" href="${n.link || '#/notifications'}" data-act="nread" data-id="${n.id}" style="${n.read ? '' : 'background:var(--honey);border-color:var(--forest)'}">${icon(n.critical ? 'warn' : 'bell')}<span class="grow"><b style="font-weight:500">${esc(n.title)}</b><br><span class="small muted">${esc(n.body)} · ${ago(n.ts)}</span></span></a>`).join('')}</div>` : emptyState('You are all caught up.', 'bell'), foot: `<button class="btn" data-act="nreadall">Mark all as read</button>` }; });
+ACT['nread'] = el => { DB.set('notifications', el.dataset.id, { read: true }, { quiet: true }); closeAllOverlays(); };
+ACT['nreadall'] = () => { DB.q('notifications').filter(n => n.user === SESS.uid).forEach(n => DB.set('notifications', n.id, { read: true }, { quiet: true })); render(); };
+PAGES.notifications = () => { setTimeout(() => ACT.bell(), 10); return pageHead({ title: 'Notifications' }) + card('', '<p class="muted">Opening your notifications…</p>'); };
+ACT['more'] = () => openModal({ title: 'Menu', body: `<div class="stack" style="gap:8px">${NAV.filter(n => n.k && allowed(n.k)).map(n => `<a class="tilebtn" href="#/${n.k}" data-act="ov.close">${icon(n.ic)}<span>${n.l}</span></a>`).join('')}<a class="tilebtn" href="#/profile" data-act="ov.close">${icon('user')}<span>Profile</span></a></div>`, live: false });
+ACT['nav.toggle'] = () => { UI.open = !UI.open; localStorage.setItem(LS_UI, JSON.stringify(UI)); $('.rail').classList.toggle('open', UI.open); };
+ACT['profile'] = () => { closeAllOverlays(); go('profile'); };
+ACT['quick'] = () => {
+  const items = [['New task', 'clipboard', () => ACT['task.new']?.()], ['Request leave', 'calendar', () => ACT['leave.new']?.()], ['Raise expense requisition', 'wallet', () => ACT['exp.new']?.(), 'fin.expense.any'], ['New lead', 'target', () => ACT['lead.new']?.(), 'crm.write'], ['Log ticket', 'headset', () => ACT['tk.new']?.(), 'cx.write'], ['Record payment', 'coins', () => ACT['pay.new']?.(), 'fin.confirm'], ['New invoice', 'receipt', () => ACT['inv.new']?.(), 'fin.invoice'], ['Register realtor (walk-in)', 'share', () => ACT['rlt.new']?.(), 'rlt.write']].filter(i => !i[3] || i[3] === 'fin.expense.any' || can(i[3]));
+  QUICK = items; openModal({ title: 'Quick create', body: `<div class="stack" style="gap:8px">${items.map((it, i) => `<button class="tilebtn" data-act="quick.go" data-i="${i}">${icon(it[1])}<span>${it[0]}</span></button>`).join('')}</div>`, live: false });
+};
+let QUICK = []; ACT['quick.go'] = el => { const f = QUICK[+el.dataset.i][2]; closeOverlay(); f(); };

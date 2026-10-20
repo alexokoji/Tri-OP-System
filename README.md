@@ -1,6 +1,6 @@
 # Tri-OP Management System: backend
 
-Backend for **Tri-OP**, the operating system for Triconna Real Estate (sales, property inventory, finance and accounting, HR, operations and more). This repository is **API only**; the interface is being designed separately.
+Backend and web interface for **Tri-OP**, the operating system for Triconna Real Estate (sales, property inventory, finance and accounting, HR, operations and more). The interface is in [`frontend/`](frontend/README.md): the approved prototype, split into one file per page and served at `/app`. It still runs on its own demo data in the browser and is not yet connected to this API.
 
 Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Product Requirements Document. The full build plan is in [`docs/backend-plan.md`](docs/backend-plan.md); the Tri-Pay integration draft is in [`docs/integration-contract-tripay.md`](docs/integration-contract-tripay.md).
 
@@ -12,7 +12,7 @@ npm run dev          # builds, then starts on :3000 in demo mode with synthetic 
 npm test             # 396 tests against an in-memory Postgres
 ```
 
-Open <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
+Open <http://localhost:3000/app/> for the web interface, <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
 
 | Variable | Purpose |
 |---|---|

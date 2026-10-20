@@ -1,0 +1,9 @@
+'use strict';
+/* ----- generic CSV importer ----- */
+function importDialog({ title, cols, example, validate, commit }) {
+  const id = openModal({ title, wide: true, live: false, body: `<p class="muted" style="margin-bottom:10px">Columns: <code>${cols.join(', ')}</code>. <a href="#" data-act="imp.template" data-cols="${cols.join(',')}" data-ex="${esc(example || '')}">Download template</a></p><div class="fld"><label for="impf">CSV file</label><input type="file" id="impf" accept=".csv,text/csv"></div><div id="impres" style="margin-top:12px"></div>`, foot: '<button class="btn" data-act="ov.close">Close</button><button class="btn primary" data-act="imp.commit" disabled id="impgo">Import valid rows</button>' });
+  const e = OV.stack.find(x => x.id === id); e.imp = { validate, commit, recs: [] };
+  $('#impf', e.root).addEventListener('change', ev => { const f = ev.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { const rows = parseCSV(rd.result); const recs = [], bad = []; rows.forEach((r, i) => { const v = validate(r); if (v.err) bad.push([i + 2, v.err]); else recs.push(v.rec); }); e.imp.recs = recs; $('#impres', e.root).innerHTML = `<div class="alert ${bad.length ? '' : 'ok'}"><span><b>${recs.length}</b> valid rows, <b>${bad.length}</b> rejected.</span></div>${bad.length ? `<div class="small" style="margin-top:8px;max-height:140px;overflow:auto">${bad.slice(0, 30).map(b => `Row ${b[0]}: ${esc(b[1])}`).join('<br>')}</div>` : ''}`; $('#impgo', e.root).disabled = !recs.length; }; rd.readAsText(f); });
+}
+ACT['imp.template'] = el => download('import-template.csv', el.dataset.cols + '\n' + el.dataset.ex, 'text/csv');
+ACT['imp.commit'] = () => { const e = OV.stack[OV.stack.length - 1]; e.imp.commit(e.imp.recs); toast(e.imp.recs.length + ' records imported'); audit('import', 'import', '', e.imp.recs.length + ' rows'); closeOverlay(); render(); };

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { INestApplication, Logger } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
@@ -12,6 +14,10 @@ export async function createApp(opts: { logger?: boolean; seed?: boolean; startJ
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true, logger: opts.logger === false ? false : ['error', 'warn', 'log'] });
   app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true, credentials: true });
   app.set('trust proxy', 1);
+
+  // The web interface (static files in frontend/) is served at /app.
+  const web = [resolve(__dirname, '../frontend'), resolve(__dirname, '../../frontend')].find((d) => existsSync(resolve(d, 'index.html')));
+  if (web) app.useStaticAssets(web, { prefix: '/app' });
 
   patchNestJsSwagger();
   const doc = SwaggerModule.createDocument(app, new DocumentBuilder()

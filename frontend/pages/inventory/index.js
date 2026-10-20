@@ -1,0 +1,17 @@
+'use strict';
+/* Property inventory and allocation (M-INV) */
+
+const INV_TABS = [{ k: 'estates', l: 'Estates' }, { k: 'plots', l: 'All plots' }, { k: 'titles', l: 'Title documents' }, { k: 'inspections', l: 'Site inspections' }];
+const docLabel = (e, k) => k === 'survey' ? 'Survey plan' : k === 'deed' ? 'Deed of assignment' : (e && e.titleType === "Governor's Consent" ? "Governor's Consent" : 'C of O');
+const soldStatuses = ['allocated', 'paid', 'documented'];
+
+PAGES.inventory = (parts, q) => {
+  const tab = parts[0] || 'estates'; const w = modAccess('inventory') === 'write' && can('inv.write');
+  if (tab === 'estate') return invEstate(parts[1]);
+  const pc = Stat.plots(); const total = DB.q('plots').length;
+  const acts = w ? `<button class="btn primary" data-act="est.new">${icon('plus', 'sm')} Add estate</button>` : '';
+  let body = '';
+  if (tab === 'estates') body = invEstates(); else if (tab === 'plots') body = invPlots(); else if (tab === 'titles') body = invTitles(); else if (tab === 'inspections') body = invInspections();
+  openFromQuery('p', id => openPlot(id));
+  return pageHead({ title: `Property${pi('estate', true)}inventory`, sub: `${total} plots across ${DB.q('estates').length} estates · ${pc.available} available · ${pc.reserved} reserved`, acts }) + tabs('inventory', INV_TABS, tab) + body;
+};
