@@ -226,14 +226,28 @@ export class RealtorsService implements OnModuleInit {
 
   // ───────── Campaigns (each has its own Form A link) ─────────
 
-  async createCampaign(input: { kind: 'consultant' | 'brand'; name: string; consultant_name?: string; consultant_contact?: string; platform?: string; starts_on?: string; ends_on?: string; budget_kobo?: number }, actorId: string) {
+  async createCampaign(input: { kind: 'consultant' | 'brand'; name: string; consultant_name?: string; consultant_contact?: string; platform?: string; starts_on?: string; ends_on?: string; budget_kobo?: number; spend_kobo?: number }, actorId: string) {
     if (input.kind === 'consultant' && !input.consultant_name) throw new BadRequestException('Consultant campaigns need the consultant\'s name');
     const c = await this.db.one(
-      `INSERT INTO consultant_campaigns (company_id, kind, name, consultant_name, consultant_contact, platform, starts_on, ends_on, budget_kobo, slug, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      `INSERT INTO consultant_campaigns (company_id, kind, name, consultant_name, consultant_contact, platform, starts_on, ends_on, budget_kobo, spend_kobo, slug, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [this.db.companyId, input.kind, input.name, input.consultant_name ?? null, input.consultant_contact ?? null, input.platform ?? null, input.starts_on ?? null, input.ends_on ?? null,
-        input.budget_kobo ?? 0, randomBytes(5).toString('hex'), actorId]);
+        input.budget_kobo ?? 0, input.spend_kobo ?? 0, randomBytes(5).toString('hex'), actorId]);
     await this.audit.record({ action: 'campaign.created', entity: 'campaign', entityId: c.id, after: { name: c.name, kind: c.kind, slug: c.slug } });
+    return c;
+  }
+
+  /** Edits a campaign's details; its kind and Form A link (slug) never change, so recorded sources stay valid. */
+  async updateCampaign(id: string, patch: Record<string, unknown>) {
+    const before = await this.db.one(`SELECT * FROM consultant_campaigns WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Campaign not found');
+    if (before.kind === 'consultant' && patch.consultant_name === null) throw new BadRequestException('Consultant campaigns need the consultant\'s name');
+    const cols = ['name', 'consultant_name', 'consultant_contact', 'platform', 'starts_on', 'ends_on', 'budget_kobo', 'spend_kobo', 'active'];
+    const sets: string[] = []; const p: any[] = [id];
+    for (const k of cols) if (patch[k] !== undefined) { p.push(patch[k]); sets.push(`${k} = $${p.length}`); }
+    if (!sets.length) return before;
+    const c = await this.db.one(`UPDATE consultant_campaigns SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    await this.audit.record({ action: 'campaign.updated', entity: 'campaign', entityId: id, before, after: c });
     return c;
   }
 
@@ -253,9 +267,47 @@ export class RealtorsService implements OnModuleInit {
       `SELECT id FROM realtors WHERE ($1::text IS NULL OR onboarding_batch = $1) AND ($2::text IS NULL OR stage = $2) AND stage IN ('entry_registered','onboarding','ready_for_induction')`,
       [who.batch ?? null, who.stage ?? null])).map((r) => r.id);
     if (!ids.length) return { invited: 0 };
-    const r = await this.db.query(
-      `INSERT INTO realtor_event_invites (event_id, realtor_id, company_id) SELECT $1, id, $2 FROM realtors WHERE id = ANY($3::uuid[]) ON CONFLICT DO NOTHING`, [eventId, this.db.companyId, ids]);
-    return { invited: r.rowCount };
+    const added = await this.db.rows<{ realtor_id: string }>(
+      `INSERT INTO realtor_event_invites (event_id, realtor_id, company_id) SELECT $1, id, $2 FROM realtors WHERE id = ANY($3::uuid[]) ON CONFLICT DO NOTHING RETURNING realtor_id`, [eventId, this.db.companyId, ids]);
+    // Each new invitee gets an invitation (SMS, or email when there is no phone)
+    await this.messageInvitees(e, added.map((a) => a.realtor_id), 'Invitation', 'you are invited to', 'event_invite');
+    return { invited: added.length };
+  }
+
+  private async messageInvitees(e: any, realtorIds: string[], subject: string, lead: string, relatedType: string) {
+    if (!realtorIds.length) return 0;
+    const rs = await this.db.rows(`SELECT id, name, phone_norm, email FROM realtors WHERE id = ANY($1::uuid[])`, [realtorIds]);
+    let n = 0;
+    for (const r of rs) {
+      const to = r.phone_norm ?? r.email; if (!to) continue;
+      await this.queueMessage({ channel: r.phone_norm ? 'sms' : 'email', to, subject: `${subject}: ${e.title}`,
+        body: `Hello ${r.name.split(' ')[0]}, ${lead} ${e.title} on ${new Date(e.starts_at).toUTCString()}${e.location ? ' at ' + e.location : ''}.`,
+        realtorId: r.id, relatedType, relatedId: e.id });
+      n++;
+    }
+    return n;
+  }
+
+  /** Sends a reminder now to every invitee who has not attended yet (the scheduled job also reminds the day before). */
+  async remindEvent(eventId: string) {
+    const e = await this.db.one(`SELECT * FROM realtor_events WHERE id = $1`, [eventId]);
+    if (!e) throw new NotFoundException('Event not found');
+    const ids = (await this.db.rows<{ realtor_id: string }>(`SELECT realtor_id FROM realtor_event_invites WHERE event_id = $1 AND status = 'invited'`, [eventId])).map((r) => r.realtor_id);
+    const reminded = await this.messageInvitees(e, ids, 'Reminder', 'reminder:', 'event_reminder');
+    await this.db.query(`UPDATE realtor_event_invites SET reminded_at = now() WHERE event_id = $1 AND status = 'invited'`, [eventId]);
+    return { reminded };
+  }
+
+  /** Deletes an event nobody has attended yet (attendance ticks onboarding items, so such an event stays on record). */
+  async deleteEvent(eventId: string) {
+    const e = await this.db.one(`SELECT * FROM realtor_events WHERE id = $1`, [eventId]);
+    if (!e) throw new NotFoundException('Event not found');
+    const att = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM realtor_event_invites WHERE event_id = $1 AND status = 'attended'`, [eventId]);
+    if (att!.n) throw new ConflictException('Attendance has been recorded for this event, so it cannot be deleted');
+    await this.db.query(`DELETE FROM realtor_event_invites WHERE event_id = $1`, [eventId]);
+    await this.db.query(`DELETE FROM realtor_events WHERE id = $1`, [eventId]);
+    await this.audit.record({ action: 'realtor_event.deleted', entity: 'realtor_event', entityId: eventId, before: { title: e.title, starts_at: e.starts_at } });
+    return { id: eventId, deleted: true };
   }
 
   /** Marks attendance; attending an onboarding session, CBT or site tour ticks the matching checklist item with the event date. */
@@ -292,10 +344,10 @@ export class RealtorsService implements OnModuleInit {
   }
 
   /** RLT-07: template message to a stage, batch or source; every message is logged on the realtor's record. */
-  async bulkMessage(input: { channel: 'sms' | 'email' | 'whatsapp'; subject?: string; body: string; stage?: string; batch?: string; source?: string }) {
+  async bulkMessage(input: { channel: 'sms' | 'email' | 'whatsapp'; subject?: string; body: string; stage?: string; batch?: string; source?: string; realtor_ids?: string[] }) {
     const rs = await this.db.rows(
       `SELECT id, name, phone_norm, email FROM realtors WHERE ($1::text IS NULL OR stage = $1) AND ($2::text IS NULL OR onboarding_batch = $2) AND ($3::text IS NULL OR source = $3)
-         AND stage NOT IN ('exited') LIMIT 2000`, [input.stage ?? null, input.batch ?? null, input.source ?? null]);
+         AND ($4::uuid[] IS NULL OR id = ANY($4::uuid[])) AND stage NOT IN ('exited') LIMIT 2000`, [input.stage ?? null, input.batch ?? null, input.source ?? null, input.realtor_ids ?? null]);
     let queued = 0, skipped = 0;
     for (const r of rs) {
       const to = input.channel === 'email' ? r.email : r.phone_norm;
@@ -303,7 +355,7 @@ export class RealtorsService implements OnModuleInit {
       await this.queueMessage({ channel: input.channel, to, subject: input.subject, body: input.body.replace(/\{\{\s*name\s*\}\}/gi, r.name.split(' ')[0]), realtorId: r.id, relatedType: 'bulk' });
       queued++;
     }
-    await this.audit.record({ action: 'realtor.bulk_message', entity: 'realtor', meta: { channel: input.channel, queued, skipped, filter: { stage: input.stage, batch: input.batch, source: input.source } } });
+    await this.audit.record({ action: 'realtor.bulk_message', entity: 'realtor', meta: { channel: input.channel, queued, skipped, filter: { stage: input.stage, batch: input.batch, source: input.source, realtors: input.realtor_ids?.length } } });
     return { queued, skipped };
   }
 

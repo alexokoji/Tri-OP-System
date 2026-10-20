@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -17,11 +17,15 @@ class PublicSignupDto extends createZodDto(z.object({ ...person, ref: z.string()
 class RealtorPatchDto extends createZodDto(z.object({ name: z.string().min(2), email: z.string().email(), onboarding_batch: z.string().max(40).nullable(), how_heard: z.string().max(200) }).partial()) {}
 class ItemDto extends createZodDto(z.object({ done: z.boolean().default(true), done_on: date.optional(), note: z.string().max(500).optional() })) {}
 class SideStateDto extends createZodDto(z.object({ state: z.enum(['inactive', 'exited', 'reactivate']), reason: z.string().min(3) })) {}
-class CorrectionDto extends createZodDto(z.object({ ...sourceFields, walk_in: z.boolean().optional(), reason: z.string().min(10, 'Explain the obvious error') })) {}
+class CorrectionDto extends createZodDto(z.object({ ...sourceFields, walk_in: z.boolean().optional(), received_by: z.string().uuid().optional(), reason: z.string().min(10, 'Explain the obvious error') })) {}
 class CampaignDto extends createZodDto(z.object({
   kind: z.enum(['consultant', 'brand']), name: z.string().min(2), consultant_name: z.string().optional(), consultant_contact: z.string().optional(),
-  platform: z.string().optional(), starts_on: date.optional(), ends_on: date.optional(), budget_kobo: z.number().int().min(0).optional(),
+  platform: z.string().optional(), starts_on: date.optional(), ends_on: date.optional(), budget_kobo: z.number().int().min(0).optional(), spend_kobo: z.number().int().min(0).optional(),
 })) {}
+class CampaignPatchDto extends createZodDto(z.object({
+  name: z.string().min(2), consultant_name: z.string().nullable(), consultant_contact: z.string().nullable(), platform: z.string().nullable(),
+  starts_on: date.nullable(), ends_on: date.nullable(), budget_kobo: z.number().int().min(0), spend_kobo: z.number().int().min(0), active: z.boolean(),
+}).partial()) {}
 class EventDto extends createZodDto(z.object({
   kind: z.enum(['onboarding_session', 'cbt', 'site_tour']), title: z.string().min(2), starts_at: z.string().datetime(), ends_at: z.string().datetime().optional(),
   location: z.string().optional(), batch: z.string().optional(),
@@ -30,7 +34,7 @@ class InviteDto extends createZodDto(z.object({ realtor_ids: z.array(z.string().
 class AttendanceDto extends createZodDto(z.object({ attendance: z.array(z.object({ realtor_id: z.string().uuid(), attended: z.boolean() })).min(1) })) {}
 class MessageDto extends createZodDto(z.object({
   channel: z.enum(['sms', 'email', 'whatsapp']), subject: z.string().optional(), body: z.string().min(3).max(1000),
-  stage: z.string().optional(), batch: z.string().optional(), source: z.string().optional(),
+  stage: z.string().optional(), batch: z.string().optional(), source: z.string().optional(), realtor_ids: z.array(z.string().uuid()).max(2000).optional(),
 })) {}
 
 @ApiTags('Realtors (TARP)') @ApiBearerAuth() @Controller()
@@ -55,11 +59,14 @@ export class RealtorsController {
   }
 
   @Public() @NoTx() @Get('public/realtor-form-info')
-  async formInfo(@Query('c') slug: string, @Headers('x-form-key') key: string) {
+  async formInfo(@Query('c') slug: string, @Query('ref') ref: string, @Query('full') full: string, @Headers('x-form-key') key: string) {
     const company = key ? (await this.db.system(`SELECT id FROM companies WHERE settings->>'web_form_key' = $1`, [key])).rows[0] : null;
     if (!company) throw new UnauthorizedException('Invalid form key');
     const c = slug ? (await this.db.system(`SELECT name, kind FROM consultant_campaigns WHERE slug = $1 AND company_id = $2 AND active`, [slug, company.id])).rows[0] : null;
-    return { valid_campaign: !!c, campaign_name: c?.name ?? null };
+    const up = ref ? (await this.db.system(`SELECT name FROM realtors WHERE referral_code = $1 AND company_id = $2 AND stage IN ('inducted','maverick')`, [ref.trim().toUpperCase(), company.id])).rows[0] : null;
+    const base = { valid_campaign: !!c, campaign_name: c?.name ?? null };
+    // full=1 (the Form A page): also the campaign kind and the referrer, so the page can show which source applies
+    return full ? { ...base, campaign_kind: c?.kind ?? null, valid_referral: !!up, referrer_name: up?.name ?? null } : base;
   }
 
   // ── Registration and pipeline ──
@@ -84,8 +91,11 @@ export class RealtorsController {
     if (q.q) add('(r.name ILIKE ? OR r.phone ILIKE ? OR r.email ILIKE ? OR r.referral_code ILIKE ?)', `%${q.q}%`);
     const rows = await this.db.rows(
       `SELECT r.id, r.name, r.phone, r.email, r.stage, r.source, r.onboarding_batch, r.referral_code, r.created_at, r.last_activity_at,
+              r.upline_id, r.source_realtor_id, r.source_campaign_id, r.source_staff_id, r.referral_earner_type, r.how_heard, r.created_by,
+              r.stage_before_inactive, r.induction_requested_at, r.inducted_at, r.tripay_realtor_ref,
               up.name AS upline_name, c.name AS campaign_name,
-              (SELECT count(*)::int FROM onboarding_items i WHERE i.realtor_id = r.id AND i.done_on IS NOT NULL) AS items_done
+              (SELECT count(*)::int FROM onboarding_items i WHERE i.realtor_id = r.id AND i.done_on IS NOT NULL) AS items_done,
+              (SELECT coalesce(json_object_agg(i.item_key, i.done_on), '{}'::json) FROM onboarding_items i WHERE i.realtor_id = r.id) AS items
          FROM realtors r LEFT JOIN realtors up ON up.id = r.upline_id LEFT JOIN consultant_campaigns c ON c.id = r.source_campaign_id
         WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT ${limit} OFFSET ${offset}`, p);
     return { data: rows, checklist_size: 9 };
@@ -119,6 +129,16 @@ export class RealtorsController {
   @Post('realtors/campaigns') @Can('realtors', 'campaigns')
   createCampaign(@Body() dto: CampaignDto, @CurrentUser() u: AuthUser) { return this.svc.createCampaign(dto, u.id); }
 
+  @Patch('realtors/campaigns/:id') @Can('realtors', 'campaigns')
+  updateCampaign(@Param('id') id: string, @Body() dto: CampaignPatchDto) { return this.svc.updateCampaign(id, { ...dto }); }
+
+  /** The company's public form key, which the Form A links carry so the public page can submit. */
+  @Get('realtors/form-key') @Can('realtors', 'view')
+  async formKey() {
+    const co = await this.db.one(`SELECT settings->>'web_form_key' AS key FROM companies WHERE id = $1`, [this.db.companyId]);
+    return { form_key: co?.key ?? null };
+  }
+
   @Get('realtors/events') @Can('realtors', 'view')
   async events(@Query('from') from = today(), @Query('to') to = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)) {
     return { data: await this.svc.eventsBetween(from, to) };
@@ -129,6 +149,12 @@ export class RealtorsController {
 
   @Post('realtors/events/:id/invite') @Can('realtors', 'edit')
   invite(@Param('id') id: string, @Body() dto: InviteDto) { return this.svc.invite(id, dto); }
+
+  @Post('realtors/events/:id/remind') @Can('realtors', 'edit')
+  remind(@Param('id') id: string) { return this.svc.remindEvent(id); }
+
+  @Delete('realtors/events/:id') @Can('realtors', 'edit')
+  deleteEvent(@Param('id') id: string) { return this.svc.deleteEvent(id); }
 
   @Post('realtors/events/:id/attendance') @Can('realtors', 'edit')
   attendance(@Param('id') id: string, @Body() dto: AttendanceDto, @CurrentUser() u: AuthUser) { return this.svc.markAttendance(id, dto.attendance, u.id); }
