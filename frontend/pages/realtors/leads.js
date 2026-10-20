@@ -1,5 +1,5 @@
 'use strict';
 function rltLeads() {
-  const rows = () => DB.q('leads').filter(l => l.realtorId).map(l => ({ ...l, realtor: DB.get('realtors', l.realtorId)?.name || '', prot: l.protectedUntil && l.protectedUntil >= today() }));
+  const rows = () => DB.q('leads').filter(l => l.realtorId).map(l => ({ ...l, realtor: rltOf(l.realtorId)?.name || '', prot: l.protectedUntil && l.protectedUntil >= today() }));
   return `<div class="alert info" style="margin-bottom:14px">${icon('shield', 'sm')}<span>Leads submitted by realtors arrive in the CRM attributed to them. A protection window of <b>${DB.setting('protectionDays')} days</b> blocks conflicting claims by other realtors.</span></div>` + table({ id: 'rleads', title: 'Realtor leads', rows, onRow: l => go('crm/leads?l=' + l.id), empty: 'No leads from realtors yet.', cols: [{ k: 'name', l: 'Lead', r: l => `<div class="cellmain"><b>${esc(l.name)}</b><span>${esc(l.phone)}</span></div>`, x: l => l.name }, { k: 'realtor', l: 'Submitted by' }, { k: 'stage', l: 'Stage', r: l => spill(l.stage) }, { k: 'protectedUntil', l: 'Protection', r: l => l.prot ? spill('Until ' + fmtDate(l.protectedUntil), 'info') : '<span class="muted">Expired</span>', x: l => l.protectedUntil || '' }] });
 }
