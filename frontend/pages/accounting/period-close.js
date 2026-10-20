@@ -15,6 +15,6 @@ ACT['per.close'] = el => {
   });
 };
 ACT['per.tick'] = el => { const p = DB.get('periods', el.dataset.id); DB.set('periods', p.id, { checklist: { ...(p.checklist || {}), [el.dataset.k]: el.checked } }, { quiet: true }); refreshOverlays(); };
-ACT['per.lock'] = el => { DB.set('periods', el.dataset.id, { status: 'closed', closedAt: Date.now(), closedBy: SESS.uid }, { action: 'period-close' }); closeAllOverlays(); toast(monthLabel(el.dataset.id) + ' is closed'); render(); };
-ACT['per.reopen'] = el => askText('Reopen ' + monthLabel(el.dataset.id), 'Reason (logged permanently)', n => { const p = DB.get('periods', el.dataset.id); DB.set('periods', p.id, { status: 'open', reopened: (p.reopened || []).concat([{ ts: Date.now(), by: SESS.uid, reason: n }]) }, { action: 'period-reopen' }); toast('Period reopened and logged'); render(); }, { submit: 'Reopen period' });
-ACT['per.request'] = el => askText('Request reopen of ' + monthLabel(el.dataset.id), 'Why does it need reopening?', n => { startApproval({ type: 'reopen', ref: el.dataset.id, title: 'Reopen ' + monthLabel(el.dataset.id), meta: { reason: n, link: '#/accounting/periods' } }); toast('Request sent to an executive'); render(); });
+ACT['per.lock'] = el => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/periods/' + p.pid + '/close'), { reload: ['periods'], ok: monthLabel(el.dataset.id) + ' is closed' }).then(r => { if (r) closeAllOverlays(); }); };
+ACT['per.reopen'] = el => askText('Reopen ' + monthLabel(el.dataset.id), 'Reason (logged permanently)', n => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/periods/' + p.pid + '/reopen', { reason: n }), { reload: ['periods'], ok: 'Period reopened and logged' }); }, { submit: 'Reopen period' });
+ACT['per.request'] = el => askText('Request reopen of ' + monthLabel(el.dataset.id), 'Why does it need reopening?', () => notYet('Requesting a period reopen'));

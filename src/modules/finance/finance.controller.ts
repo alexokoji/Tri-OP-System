@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -38,7 +38,10 @@ export class FinanceController {
     if (status) { p.push(status); w.push(`cp.status = $${p.length}`); }
     if (saleId) { p.push(saleId); w.push(`cp.sale_id = $${p.length}`); }
     return { data: await this.db.rows(
-      `SELECT cp.*, s.sale_no, c.name AS client_name FROM client_payments cp JOIN sales s ON s.id = cp.sale_id JOIN clients c ON c.id = s.client_id
+      `SELECT cp.*, s.sale_no, c.id AS client_id, c.name AS client_name,
+              ar.id AS approval_id, ar.status AS approval_status, ar.requested_by AS recorded_by, jsonb_array_length(ar.steps) AS approval_steps
+         FROM client_payments cp JOIN sales s ON s.id = cp.sale_id JOIN clients c ON c.id = s.client_id
+         LEFT JOIN LATERAL (SELECT * FROM approval_requests a WHERE a.doc_type = 'offline_payment' AND a.doc_id = cp.id::text ORDER BY a.created_at DESC LIMIT 1) ar ON TRUE
         WHERE ${w.join(' AND ')} ORDER BY cp.created_at DESC LIMIT 200`, p) };
   }
 
@@ -48,8 +51,12 @@ export class FinanceController {
   @Get('finance/receivables/aging') @Can('finance', 'view')
   aging(@Query('as_of') asOf?: string) { return this.fin.aging(asOf); }
 
-  @Post('finance/collections/run') @Can('admin', 'run_jobs')
-  runCollections() { return this.fin.runCollections(); }
+  /** The collections sweep: IT can run it as a job, and Finance from the collections screen. */
+  @Post('finance/collections/run')
+  runCollections(@CurrentUser() u: AuthUser) {
+    if (!this.policy.can(u, 'admin', 'run_jobs') && !this.policy.can(u, 'finance', 'edit')) throw new ForbiddenException('Missing permission finance.edit');
+    return this.fin.runCollections();
+  }
 
   @Get('finance/reports/collections') @Can('finance', 'view')
   async collections(@Query('from') from = today().slice(0, 8) + '01', @Query('to') to = today()) {
@@ -61,8 +68,15 @@ export class FinanceController {
 
   @Get('finance/commissions') @Can('finance', 'view')
   async commissions(@Query('status') status?: string) {
-    return { data: await this.db.rows(`SELECT * FROM commission_payouts ${status ? 'WHERE status = $1' : ''} ORDER BY created_at DESC LIMIT 200`, status ? [status] : []) };
+    return { data: await this.db.rows(
+      `SELECT cp.*, s.sale_no, s.price_kobo AS sale_price_kobo, r.id AS realtor_id, r.name AS realtor_name
+         FROM commission_payouts cp LEFT JOIN sales s ON s.id = cp.sale_id LEFT JOIN realtors r ON r.tripay_realtor_ref = cp.realtor_ref
+        ${status ? 'WHERE cp.status = $1' : ''} ORDER BY cp.created_at DESC LIMIT 200`, status ? [status] : []) };
   }
+
+  /** Commission paid out to the realtor: clears the payable against the bank and tells Tri-Pay. */
+  @Post('finance/commissions/:id/pay') @Can('finance', 'confirm')
+  payCommission(@Param('id') id: string) { return this.fin.payCommission(id); }
 
   // Requisitions
   @Post('requisitions') @Can('requisitions', 'create')
@@ -75,7 +89,11 @@ export class FinanceController {
     const p = [...sc.params]; const w = [sc.sql];
     if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
     return { data: await this.db.rows(
-      `SELECT r.*, u.full_name AS requester_name FROM expense_requisitions r JOIN users u ON u.id = r.requested_by WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`, p) };
+      `SELECT r.*, u.full_name AS requester_name, coalesce(d.name, ud.name) AS department_name,
+              (SELECT a.id FROM approval_requests a WHERE a.doc_type = 'expense_requisition' AND a.doc_id = r.id::text ORDER BY a.created_at DESC LIMIT 1) AS approval_id
+         FROM expense_requisitions r JOIN users u ON u.id = r.requested_by
+         LEFT JOIN departments d ON d.id = r.department_id LEFT JOIN departments ud ON ud.id = u.department_id
+        WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`, p) };
   }
 
   @Post('requisitions/:id/pay') @Can('requisitions', 'pay')
@@ -93,15 +111,25 @@ export class FinanceController {
   }
 
   @Get('accounting/journals') @Can('accounting', 'view')
-  async journals(@Query('from') from?: string, @Query('to') to?: string, @Query('source_type') st?: string) {
+  async journals(@Query('from') from?: string, @Query('to') to?: string, @Query('source_type') st?: string, @Query('limit') limit?: string) {
     const p: any[] = []; const w = ['TRUE'];
     if (from) { p.push(from); w.push(`j.entry_date >= $${p.length}`); }
     if (to) { p.push(to); w.push(`j.entry_date <= $${p.length}`); }
     if (st) { p.push(st); w.push(`j.source_type = $${p.length}`); }
-    const js = await this.db.rows(`SELECT j.* FROM journals j WHERE ${w.join(' AND ')} ORDER BY j.entry_date DESC, j.journal_no DESC LIMIT 100`, p);
+    const js = await this.db.rows(`SELECT j.* FROM journals j WHERE ${w.join(' AND ')} ORDER BY j.entry_date DESC, j.journal_no DESC LIMIT ${Math.min(Math.max(Number(limit) || 100, 1), 2000)}`, p);
     const lines = js.length ? await this.db.rows(
-      `SELECT l.journal_id, a.code, a.name, l.debit_kobo, l.credit_kobo FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.journal_id = ANY($1::uuid[]) ORDER BY l.id`, [js.map((j: any) => j.id)]) : [];
+      `SELECT l.journal_id, a.code, a.name, l.debit_kobo, l.credit_kobo, l.memo FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.journal_id = ANY($1::uuid[]) ORDER BY l.id`, [js.map((j: any) => j.id)]) : [];
     return { data: js.map((j: any) => ({ ...j, lines: lines.filter((l: any) => l.journal_id === j.id) })) };
+  }
+
+  /** Manual journals with their approval state (pending ones are not in the ledger yet). */
+  @Get('accounting/manual-journals') @Can('accounting', 'view')
+  async manualJournals(@Query('status') status?: string) {
+    return { data: await this.db.rows(
+      `SELECT m.*, u.full_name AS created_by_name,
+              (SELECT a.id FROM approval_requests a WHERE a.doc_type = 'manual_journal' AND a.doc_id = m.id::text ORDER BY a.created_at DESC LIMIT 1) AS approval_id,
+              (SELECT j.id FROM journals j WHERE j.source_type = 'manual_journal' AND j.source_id = m.id::text) AS journal_id
+         FROM manual_journals m JOIN users u ON u.id = m.created_by ${status ? 'WHERE m.status = $1' : ''} ORDER BY m.created_at DESC LIMIT 200`, status ? [status] : []) };
   }
 
   @Post('accounting/journals/:id/reverse') @Can('accounting', 'post')
