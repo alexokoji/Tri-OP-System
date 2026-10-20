@@ -52,7 +52,7 @@ export class LearningController {
   async reading(@CurrentUser() u: AuthUser) { return { data: await this.svc.readingList(u) }; }
 
   @Get('certificates') @Can('learning', 'view')
-  async certificates(@CurrentUser() u: AuthUser) { return { data: await this.svc.certificates(u.id) }; }
+  async certificates(@CurrentUser() u: AuthUser, @Query('scope') scope?: string) { return { data: scope === 'all' ? await this.svc.allCertificates(u) : await this.svc.certificates(u.id) }; }
 
   // Programmes (LND-01)
   @Get('programmes') @Can('learning', 'view')
@@ -166,6 +166,9 @@ export class LearningController {
 
   @Post('assessments/:id/start') @Can('learning', 'view')
   start(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.tests.start(u, id); }
+
+  @Get('attempts') @Can('learning', 'results')
+  async attempts(@CurrentUser() u: AuthUser, @Query('user_id') userId?: string) { return { data: await this.tests.attempts(u, { user_id: userId }) }; }
 
   @Get('attempts/:id') @Can('learning', 'view')
   attempt(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.tests.view(u, id); }

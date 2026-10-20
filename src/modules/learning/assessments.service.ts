@@ -121,13 +121,17 @@ export class AssessmentsService {
       `SELECT a.id, a.programme_id, p.title AS programme, p.audience, a.title, a.instructions, a.question_count, a.duration_minutes, a.pass_mark, a.max_attempts, a.opens_at, a.closes_at, a.weight, a.show_results, a.status
          FROM lnd_assessments a JOIN lnd_programmes p ON p.id = a.programme_id WHERE ($1::uuid IS NULL OR a.programme_id = $1) AND ($2::boolean OR a.status IN ('published', 'closed')) ORDER BY a.closes_at NULLS LAST, a.title`, [q.programme_id ?? null, manager]);
     const mine = await this.db.rows<any>(`SELECT id, assessment_id, attempt_no, status, score, max_score, passed, submitted_at, deadline_at FROM lnd_attempts WHERE user_id = $1 ORDER BY attempt_no`, [user.id]);
+    // Managers also see the size of each bank and how many people have sat each assessment.
+    const extra = manager ? await this.db.rows<any>(`SELECT a.id, (SELECT count(*)::int FROM lnd_questions q WHERE q.bank_id = a.bank_id AND q.active) AS bank_questions,
+        (SELECT count(DISTINCT t.user_id)::int FROM lnd_attempts t WHERE t.assessment_id = a.id AND t.status <> 'in_progress') AS taken FROM lnd_assessments a`) : [];
     const now = Date.now();
     return rows.filter((a) => manager || inAudience(a.audience, this.person(user))).map(({ audience, ...a }) => {
       const attempts = mine.filter((m) => m.assessment_id === a.id);
       const open = a.status === 'published' && (!a.opens_at || new Date(a.opens_at).getTime() <= now) && (!a.closes_at || new Date(a.closes_at).getTime() > now);
       const inProgress = attempts.find((m) => m.status === 'in_progress');
-      return { ...a, open, attempts_used: attempts.length, attempts_left: Math.max(0, a.max_attempts - attempts.length), in_progress_attempt_id: inProgress?.id ?? null,
-        my_attempts: attempts.map((m) => ({ id: m.id, attempt_no: m.attempt_no, status: m.status, passed: m.passed, percent: m.score === null ? null : pct(Number(m.score), Number(m.max_score)) })) };
+      const x = extra.find((e) => e.id === a.id);
+      return { ...a, ...(x ? { bank_questions: x.bank_questions, taken: x.taken } : {}), open, attempts_used: attempts.length, attempts_left: Math.max(0, a.max_attempts - attempts.length), in_progress_attempt_id: inProgress?.id ?? null,
+        my_attempts: attempts.map((m) => ({ id: m.id, attempt_no: m.attempt_no, status: m.status, passed: m.passed, submitted_at: m.submitted_at, percent: m.score === null ? null : pct(Number(m.score), Number(m.max_score)) })) };
     });
   }
 
@@ -219,6 +223,16 @@ export class AssessmentsService {
       [t.id, JSON.stringify(t.answers), JSON.stringify(r.marks), r.score, done ? 'graded' : 'submitted', passed, timedOut]);
     await this.audit.record({ action: 'lnd.attempt_submitted', entity: 'lnd_attempt', entityId: t.id, meta: { assessment: t.assessment_id, user_id: t.user_id, timed_out: timedOut, pending: r.pending.length } });
     if (done) await this.notifications.notify([t.user_id], { type: 'lnd.assessment_graded', title: `${t.assessment}: ${passed ? 'passed' : 'not passed'} (${pct(r.score, r.max)}%)`, link: { attempt_id: t.id } });
+  }
+
+  /** Finished attempts by the people the caller may see results for (the training record and KPI scores). */
+  async attempts(user: AuthUser, q: { user_id?: string } = {}) {
+    const sc = this.policy.scopeSql(user, this.policy.require(user, 'learning', 'results'), 'u.id', 1);
+    const rows = await this.db.rows<any>(
+      `SELECT t.id, t.assessment_id, a.title AS assessment, a.programme_id, t.user_id, u.full_name AS person, t.attempt_no, t.status, t.score, t.max_score, t.passed, t.submitted_at, t.timed_out
+         FROM lnd_attempts t JOIN lnd_assessments a ON a.id = t.assessment_id JOIN users u ON u.id = t.user_id
+        WHERE t.status <> 'in_progress' AND ${sc.sql} AND ($${sc.params.length + 1}::uuid IS NULL OR t.user_id = $${sc.params.length + 1}) ORDER BY t.submitted_at DESC LIMIT 2000`, [...sc.params, q.user_id ?? null]);
+    return rows.map(({ score, max_score, ...t }) => ({ ...t, percent: t.status === 'graded' && score !== null ? pct(Number(score), Number(max_score)) : null }));
   }
 
   // ───────── Marking short answers (LND-05) ─────────
