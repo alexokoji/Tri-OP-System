@@ -13,6 +13,9 @@ const PLOT_STATUS = z.enum(['available', 'reserved', 'allocated', 'fully_paid', 
 class EstateDto extends createZodDto(z.object({
   code: z.string().min(2).max(20), name: z.string().min(2), location: z.string().optional(), tripay_estate_ref: z.string().optional(),
 })) {}
+class EstatePatchDto extends createZodDto(z.object({
+  name: z.string().min(2), location: z.string(), status: z.enum(['active', 'closed']),
+}).partial()) {}
 class BlockDto extends createZodDto(z.object({ name: z.string().min(1) })) {}
 const plotShape = z.object({
   plot_number: z.string().min(1), block_id: z.string().uuid().optional(), survey_number: z.string().optional(),
@@ -49,6 +52,17 @@ export class InventoryController {
     if (!e) throw new NotFoundException('Estate not found');
     const blocks = await this.db.rows(`SELECT * FROM phases_blocks WHERE estate_id = $1 ORDER BY name`, [id]);
     return { ...e, blocks };
+  }
+
+  @Patch('estates/:id') @Can('inventory', 'edit')
+  async patchEstate(@Param('id') id: string, @Body() dto: EstatePatchDto) {
+    const before = await this.db.one(`SELECT * FROM estates WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Estate not found');
+    const after = await this.db.one(
+      `UPDATE estates SET name = coalesce($2, name), location = coalesce($3, location), status = coalesce($4, status) WHERE id = $1 RETURNING *`,
+      [id, dto.name ?? null, dto.location ?? null, dto.status ?? null]);
+    await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: id, before, after });
+    return after;
   }
 
   @Post('estates/:id/blocks') @Can('inventory', 'create')
@@ -102,7 +116,9 @@ export class InventoryController {
     }
     const sql = w.join(' AND ');
     const rows = await this.db.rows(
-      `SELECT p.*, e.name AS estate_name, e.code AS estate_code FROM plots p JOIN estates e ON e.id = p.estate_id
+      `SELECT p.*, e.name AS estate_name, e.code AS estate_code, b.name AS block, s.id AS sale_id, s.sale_no, s.client_id, c.name AS client_name
+         FROM plots p JOIN estates e ON e.id = p.estate_id LEFT JOIN phases_blocks b ON b.id = p.block_id
+         LEFT JOIN sales s ON s.plot_id = p.id AND s.status IN ('active','completed') LEFT JOIN clients c ON c.id = s.client_id
         WHERE ${sql} ORDER BY e.name, length(p.plot_number), p.plot_number LIMIT ${limit} OFFSET ${offset}`, p);
     return { data: rows };
   }

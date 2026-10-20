@@ -1,12 +1,14 @@
 'use strict';
-/* ---------- session, roles, permissions ---------- */
-const SESS = { uid: null, co: null, tfa: false };
-function loadSession() { try { Object.assign(SESS, JSON.parse(localStorage.getItem(LS_SESS) || '{}')); } catch (e) { } if (SESS.co) CO = SESS.co; }
-function saveSession() { localStorage.setItem(LS_SESS, JSON.stringify(SESS)); }
+/* ---------- session, roles, permissions ----------
+   The signed-in person comes from the backend (/me and /directory). Permissions are the backend's
+   module -> action -> scope grants; can() and modAccess() translate them for the screens. */
+const SESS = { uid: null, co: null, tfa: false, perms: {}, roles: [], groupWide: false };
+function loadSession() { }
+function saveSession() { }
 const me = () => DB.get('users', SESS.uid);
 const userById = id => DB.get('users', id);
-const userName = id => { const u = userById(id); return u ? u.name : (id === 'system' ? 'System' : (id || '—')); };
-const company = () => DB.get('companies', CO);
+const userName = id => { const u = userById(id); return u ? u.name : (id === 'system' || !id ? (id ? 'System' : '—') : '—'); };
+const company = () => DB.get('companies', CO) || { id: CO, name: 'Triconna Real Estate', short: 'TRE' };
 
 const ROLES = {
   superadmin: { label: 'Super Admin', scope: 'All companies', tfa: true, mods: ['dashboard', 'admin', 'chat', 'learning', 'mywork', 'hr:self'], perms: ['admin.users', 'admin.config', 'data.admin', 'audit.view', 'integrations', 'export'], note: 'Configuration, users, roles, integrations, backups. No business approvals.' },
@@ -26,18 +28,46 @@ const DEPT_PERMS = {
   'Sales': ['crm.write', 'inv.reserve'], 'Operations': ['inv.write', 'inv.docs', 'cx.write', 'crm.write', 'inv.reserve'], 'Customer Experience': ['cx.write', 'crm.write'],
   'Realtors Development': ['rlt.write', 'rlt.campaign'], 'Marketing': ['rlt.campaign']
 };
-function userPerms(u) { u = u || me(); if (!u) return []; const r = ROLES[u.role] || ROLES.staff; return uniq([...(r.perms || []), ...(r.readonly ? [] : (DEPT_PERMS[u.dept] || [])), ...(u.flags || [])]); }
-const can = p => { const u = me(); return !!u && userPerms(u).includes(p); };
+/* Backend role -> the screen role used for role-specific layouts (labels come from the backend). */
+const ROLE_OF = { super_admin: 'superadmin', group_executive: 'groupexec', company_executive: 'companyexec', operations_director: 'companyexec', auditor: 'auditor', finance_officer: 'finance', hr_officer: 'hr', head_of_department: 'hod', sales_manager: 'hod', customer_experience_lead: 'hod', project_manager: 'hod' };
+const ROLE_RANK = ['super_admin', 'group_executive', 'company_executive', 'operations_director', 'head_of_department', 'finance_officer', 'hr_officer', 'customer_experience_lead', 'sales_manager', 'project_manager', 'auditor'];
+function screenRole(keys) { const k = ROLE_RANK.find(r => (keys || []).includes(r)); return k ? ROLE_OF[k] : 'staff'; }
+const perm = (m, a) => !!(SESS.perms[m] && SESS.perms[m][a]);
+const permScope = (m, a) => (SESS.perms[m] || {})[a] || null;
+const anyPerm = (m, acts) => acts.some(a => perm(m, a));
+/* prototype permission names -> backend grants */
+const PERM_MAP = {
+  'read.all': () => perm('dashboards', 'executive') && !perm('admin', 'manage_users'), 'approve.any': () => isExec(), 'approve.team': () => perm('approvals', 'view'),
+  'audit.view': () => perm('audit', 'view'), 'export': () => Object.values(SESS.perms).some(x => x.export), 'multi.co': () => SESS.groupWide,
+  'admin.users': () => perm('admin', 'manage_users'), 'admin.config': () => perm('admin', 'manage_settings'), 'data.admin': () => perm('admin', 'manage_settings'), 'integrations': () => perm('integrations', 'view'),
+  'inv.write': () => anyPerm('inventory', ['create', 'edit']), 'inv.reserve': () => perm('inventory', 'reserve'), 'inv.docs': () => perm('inventory', 'edit'),
+  'crm.write': () => anyPerm('crm', ['create', 'edit']),
+  'fin.confirm': () => perm('finance', 'confirm'), 'fin.confirm2': () => perm('finance', 'confirm'), 'fin.invoice': () => perm('finance', 'create'), 'fin.expense.post': () => perm('requisitions', 'pay'), 'fin.commission.pay': () => perm('finance', 'confirm'),
+  'acc.journal': () => perm('accounting', 'create'), 'acc.close': () => perm('accounting', 'close'), 'period.reopen': () => perm('accounting', 'reopen'),
+  'rlt.write': () => anyPerm('realtors', ['create', 'edit']), 'rlt.campaign': () => perm('realtors', 'campaigns'),
+  'hr.write': () => perm('hr', 'edit'), 'hr.sensitive': () => perm('hr', 'view_sensitive'), 'announce.post': () => perm('hr', 'announce'), 'approve.hr': () => perm('hr', 'manage_leave'),
+  'cx.write': () => perm('cx', 'edit'), 'task.manage': () => perm('tasks', 'assign'), 'perf.manage': () => anyPerm('performance', ['manage', 'set_targets']),
+  'learn.manage': () => perm('learning', 'manage'), 'rpt.review': () => perm('reports', 'review'), 'chat.announce': () => perm('chat', 'announce'),
+};
+function userPerms(u) { u = u || me(); if (!u || u.id !== SESS.uid) return u && u.flags || []; return Object.keys(PERM_MAP).filter(p => PERM_MAP[p]()).concat(u.flags || []); }
+const can = p => { const u = me(); return !!u && (PERM_MAP[p] ? PERM_MAP[p]() : (u.flags || []).includes(p)); };
 const canAny = (...p) => p.some(can);
 /* module access: returns 'write' | 'read' | 'self' | false */
+const MOD_PERMS = {
+  dashboard: ['dashboards'], mywork: ['tasks'], inventory: ['inventory'], crm: ['crm'], realtors: ['realtors'], cx: ['cx'], finance: ['finance', 'requisitions'], accounting: ['accounting'],
+  hr: ['hr', 'leave', 'attendance'], performance: ['performance'], learning: ['learning'], work: ['tasks', 'projects', 'time'], reports: ['reports'], chat: ['chat'], admin: ['admin', 'audit', 'integrations']
+};
 function modAccess(m) {
-  const u = me(); if (!u) return false; const r = ROLES[u.role]; const list = r.mods === 'all' ? null : [...r.mods, ...(DEPT_MODS[u.dept] || [])];
-  if (r.mods === 'all') return r.readonly || ['groupexec', 'companyexec'].includes(u.role) ? 'read' : 'write';
-  const hit = list.filter(x => x === m || x.startsWith(m + ':'));
-  if (!hit.length) return false;
-  if (hit.includes(m)) return 'write';
-  if (hit.some(x => x === m + ':read')) return 'read';
-  return 'self';
+  const u = me(); if (!u) return false;
+  if (m === 'dashboard' || m === 'mywork') return 'write';
+  const mods = MOD_PERMS[m]; if (!mods) return false;
+  const grants = mods.map(x => SESS.perms[x]).filter(Boolean); if (!grants.length) return false;
+  if (m === 'admin') return 'write';
+  const acts = grants.flatMap(g => Object.keys(g)); const scopes = grants.flatMap(g => Object.values(g));
+  if (m === 'hr') return perm('hr', 'edit') ? 'write' : (perm('hr', 'view_sensitive') || ['company', 'department', 'team'].includes(permScope('hr', 'view'))) ? 'read' : 'self';
+  if (u.role === 'auditor') return 'read';
+  if (acts.some(a => !['view', 'export', 'results', 'report'].includes(a))) return 'write';
+  return scopes.some(s => s !== 'own') ? 'read' : 'self';
 }
-const readOnlyUser = () => !!(ROLES[me()?.role]?.readonly);
+const readOnlyUser = () => me()?.role === 'auditor';
 const isExec = () => ['groupexec', 'companyexec'].includes(me()?.role);

@@ -25,16 +25,31 @@ function go(path) { if (location.hash === '#/' + path) render(); else location.h
 function openFromQuery(key, fn) { if (ROUTE.q[key]) { const id = ROUTE.q[key]; history.replaceState(null, '', location.pathname + location.search + '#/' + ROUTE.parts.join('/')); delete ROUTE.q[key]; setTimeout(() => fn(id), 20); } }
 
 /* ---------- render ---------- */
-let lastRoute = '';
+let lastRoute = ''; let renderSeq = 0;
+/* Collections a route needs: the module's NEEDS plus anything the shell itself shows. */
+function routeNeeds(mod, parts, q) { let n = []; try { n = NEEDS[mod] ? NEEDS[mod](parts, q) || [] : []; } catch (e) { console.error(e); } return n; }
+/* Draws the current route. Data the page needs is loaded first; meanwhile the page frame stays on screen. */
 function render() {
   ROUTE = parseHash(); const mod = ROUTE.parts[0] || '';
+  const app = $('#app');
+  if (mod === 'f' || mod === 'verify') {
+    const need = routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q);
+    if (need.some(c => !DB.has(c))) { const seq = ++renderSeq; DB.ensure(need).then(() => { if (seq === renderSeq) render(); }); if (!app.innerHTML) app.innerHTML = publicShell('<p class="muted">Loading…</p>'); return; }
+    app.innerHTML = mod === 'f' ? (ROUTE.parts[1] === 'lead' ? publicLeadForm() : publicFormA()) : publicVerify(ROUTE.parts[1]); document.title = 'Triconna Real Estate'; return;
+  }
+  if (!SESS.uid || !me()) { if (mod && mod !== 'login') SESS.after = location.hash; app.innerHTML = loginPage(); document.title = 'Sign in · Tri-OP'; if (typeof paintLoginAccounts === 'function') paintLoginAccounts(); return; }
+  if (!mod || mod === 'login') { location.hash = '#/dashboard'; return; }
+  const need = allowed(mod) ? routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q) : [];
+  if (need.some(c => !DB.has(c))) {
+    const seq = ++renderSeq;
+    if (!$('#main') || lastRoute.split('/')[0] !== mod) app.innerHTML = shell(pageHead({ title: esc(NAV.find(n => n.k === mod)?.l || 'Tri-OP') }) + card('', `<div class="empty">${icon('refresh')}<div>Loading…</div></div>`), mod);
+    DB.ensure(need).then(() => { if (seq === renderSeq) render(); });
+    return;
+  }
+  ++renderSeq;
   const scrollY = window.scrollY, same = lastRoute === ROUTE.parts.join('/'); lastRoute = ROUTE.parts.join('/');
   AFTER.length = 0;
-  const app = $('#app');
-  if (mod === 'f' || mod === 'verify') { app.innerHTML = mod === 'f' ? (ROUTE.parts[1] === 'lead' ? publicLeadForm() : publicFormA()) : publicVerify(ROUTE.parts[1]); document.title = 'Triconna Real Estate'; return; }
-  if (!SESS.uid || !me()) { app.innerHTML = loginPage(); document.title = 'Sign in · Tri-OP'; return; }
-  if (!mod || mod === 'login') { location.hash = '#/dashboard'; return; }
-  DB.sync();
+  refreshCounters();
   let html;
   if (!allowed(mod)) html = noAccess(mod);
   else if (!PAGES[mod]) html = card('Not found', '<p>This page does not exist.</p>');
@@ -46,20 +61,22 @@ function render() {
   AFTER.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   refreshOverlays(); if (same) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
 }
-function noAccess(mod) { return pageHead({ title: 'No access' }) + card('', `<p>Your role (${esc(ROLES[me().role].label)}) does not include this area. Access is scoped by role, department and record. Ask an administrator if you need it.</p><p style="margin-top:12px"><a class="btn" href="#/dashboard">Back to dashboard</a></p>`); }
+/* Reloads anything that was invalidated, then draws again. */
+async function refresh() { const mod = ROUTE.parts[0] || ''; await DB.ensure(routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q)); render(); }
+function noAccess(mod) { return pageHead({ title: 'No access' }) + card('', `<p>Your role (${esc(me().roleLabel)}) does not include this area. Access is scoped by role, department and record. Ask an administrator if you need it.</p><p style="margin-top:12px"><a class="btn" href="#/dashboard">Back to dashboard</a></p>`); }
 
-function approvalCount() { return DB.q('approvals').filter(a => canDecide(a)).length; }
-function chatUnread() { const u = me(); const rd = u.chatRead || {}; return DB.q('channels').filter(c => c.members.includes(u.id) && !(u.mute || []).includes(c.id)).reduce((n, c) => n + DB.q('messages').filter(m => m.ch === c.id && m.by !== u.id && m.ts > (rd[c.id] || 0)).length, 0); }
+function approvalCount() { return SHELLC.approvals; }
+function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const badges = { approvals: approvalCount(), chat: chatUnread() };
   const rail = NAV.map(n => { if (n.g) return `<div class="grp">${n.g}</div>`; if (!allowed(n.k)) return ''; return `<a class="nl ${mod === n.k ? 'on' : ''}" href="#/${n.k}" title="${esc(n.l)}" aria-label="${esc(n.l)}">${icon(n.ic)}<span>${n.l}</span>${badges[n.k] ? `<em class="badge" style="font-style:normal">${badges[n.k]}</em>` : ''}</a>`; }).join('').replace(/<div class="grp">[^<]*<\/div>(?=<div class="grp">|$)/g, '');
   const mn = [['dashboard', 'home', 'Home'], ['mywork', 'check', 'My work'], ['chat', 'chat', 'Chat'], ['approvals', 'shield', 'Approvals']].filter(x => allowed(x[0])).map(([k, ic, l]) => `<a href="#/${k}" class="${mod === k ? 'on' : ''}">${icon(ic)}<span>${l}</span></a>`).join('') + `<button data-act="more" aria-label="More">${icon('menu')}<span>More</span></button>`;
-  const cos = DB.d.companies.filter(c => u.co.includes(c.id));
+  const cos = DB.q('companies');
   return `<div class="shell"><aside class="rail ${UI.open ? 'open' : ''}"><button class="logo" data-act="nav.toggle" aria-label="Expand or collapse menu" title="Expand or collapse menu" style="border:0;background:none;cursor:pointer">${logoSvg('#fff')}</button><nav aria-label="Main">${rail}</nav><div class="rb"><a class="nl" href="#/profile" title="Profile">${icon('user')}<span>${esc(u.name)}</span></a></div></aside>
   <main class="main" id="main"><div class="topbar">${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
   <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search clients, plots, staff, invoices, tickets" autocomplete="off" aria-label="Global search"></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')} Quick create</button>`}
-  <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${unreadCount() ? '<span class="dot"></span>' : ''}</button>
+  <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${SHELLC.unread ? '<span class="dot"></span>' : ''}</button>
   <button class="iconbtn" style="padding:0;border:0" data-act="profile" aria-label="Profile">${avatar(u.name)}</button></div>${content}</main></div><nav class="mnav" aria-label="Mobile">${mn}</nav>`;
 }
 function renderBadge() { if (SESS.uid && me()) render(); }

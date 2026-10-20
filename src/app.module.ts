@@ -62,10 +62,11 @@ import { HttpTriPayClient, MockTriPayClient, OutboxService } from './platform/ou
 import { PolicyService } from './platform/rbac/policy.service';
 import { PreviewController } from './platform/preview.controller';
 import { PublicController } from './platform/public.controller';
+import { DirectoryController } from './platform/directory.controller';
 
 @Module({
   controllers: [
-    PreviewController, PublicController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
+    PreviewController, PublicController, DirectoryController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
     InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
   ],
   providers: [

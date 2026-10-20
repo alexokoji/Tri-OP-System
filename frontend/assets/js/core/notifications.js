@@ -1,13 +1,27 @@
 'use strict';
-/* ---------- notifications & outbox ---------- */
-function notify(userId, title, body = '', link = '', critical = false) {
-  if (!userId) return;
-  const u = userById(userId);
-  DB.add('notifications', { user: userId, title, body, link, read: false, critical, ts: Date.now() }, { quiet: true });
-  const pref = (u && u.prefs) || { email: true, sms: false };
-  if (critical || pref.email) DB.add('outbox', { channel: 'email', to: u ? u.email : userId, text: title + (body ? ' — ' + body : ''), ts: Date.now() }, { quiet: true });
-  if (critical || pref.sms) DB.add('outbox', { channel: 'sms', to: u ? (u.phone || '') : '', text: title, ts: Date.now() }, { quiet: true });
+/* ---------- notifications ----------
+   The backend raises notifications and sends email and SMS itself; the screens only read them. */
+function notify() { }
+function notifyRole() { }
+function sendExternal() { }
+/* Where a notification's record opens. Modules may add entries. */
+const LINKS = {
+  lead_id: id => '#/crm/leads?l=' + id, sale_id: id => '#/crm/sales?s=' + id, plot_id: id => '#/inventory/plots?p=' + id, task_id: id => '#/work/tasks?t=' + id,
+  issue_id: id => '#/work/issues?i=' + id, project_id: id => '#/work/project/' + id, ticket_id: id => '#/cx/tickets?t=' + id, realtor_id: id => '#/realtors/pipeline?r=' + id,
+  employee_id: id => '#/hr/directory?e=' + id, leave_request_id: () => '#/hr/leave', attendance_id: () => '#/hr/attendance', requisition_id: id => '#/finance/expenses?x=' + id,
+  payment_id: () => '#/finance/confirm', channel_id: id => '#/chat/' + id, submission_id: () => '#/reports/submissions', template_id: () => '#/reports/submissions',
+  programme_id: () => '#/learning/programmes', session_id: () => '#/learning/calendar', assignment_id: () => '#/learning/assignments', attempt_id: () => '#/learning/assessments',
+  alert_id: () => '#/performance/alerts', approval_id: () => '#/approvals',
+};
+const LINK_ORDER = ['issue_id', 'task_id', 'message_id', 'channel_id', 'payment_id', 'sale_id', 'lead_id', 'plot_id', 'ticket_id', 'realtor_id', 'employee_id', 'leave_request_id', 'attendance_id', 'requisition_id', 'submission_id', 'template_id', 'attempt_id', 'assignment_id', 'session_id', 'programme_id', 'alert_id', 'project_id', 'approval_id'];
+function linkFor(l) {
+  if (!l) return ''; if (typeof l === 'string') return l.startsWith('#') ? l : '#/' + l.replace(/^\//, '');
+  if (l.entity_type && l.entity_id && LINKS[l.entity_type + '_id']) return LINKS[l.entity_type + '_id'](l.entity_id);
+  const k = LINK_ORDER.find(x => l[x] && LINKS[x]); return k ? LINKS[k](l[k]) : '';
 }
-function notifyRole(role, title, body, link, critical) { DB.d.users.filter(u => u.role === role && u.co.includes(CO)).forEach(u => notify(u.id, title, body, link, critical)); }
-const unreadCount = () => DB.q('notifications').filter(n => n.user === SESS.uid && !n.read).length;
-function sendExternal(channel, to, text) { DB.add('outbox', { channel, to, text, ts: Date.now() }, { quiet: true }); }
+COLL.notifications = async () => (await API.list('/notifications')).map(n => ({
+  id: n.id, user: SESS.uid, type: n.type, title: n.title, body: n.body || '', link: linkFor(n.link),
+  read: !!n.read_at, critical: !!n.critical, ts: ms(n.created_at)
+}));
+COLL.outbox = async () => [];
+const unreadCount = () => SHELLC.unread;

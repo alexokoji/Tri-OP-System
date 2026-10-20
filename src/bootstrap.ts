@@ -16,7 +16,7 @@ export async function createApp(opts: { logger?: boolean; seed?: boolean; startJ
   app.set('trust proxy', 1);
 
   // The web interface (static files in frontend/) is served at /app.
-  const web = [resolve(__dirname, '../frontend'), resolve(__dirname, '../../frontend')].find((d) => existsSync(resolve(d, 'index.html')));
+  const web = [process.env.FRONTEND_DIR, resolve(__dirname, '../frontend'), resolve(__dirname, '../../frontend')].find((d) => d && existsSync(resolve(d, 'index.html')));
   if (web) app.useStaticAssets(web, { prefix: '/app' });
 
   patchNestJsSwagger();
