@@ -111,7 +111,7 @@ export class LearningService implements OnModuleInit {
   async listProgrammes(user: AuthUser, q: { quarter?: string; status?: string }) {
     const manager = this.isManager(user);
     const rows = await this.db.rows<any>(
-      `SELECT p.id, p.title, p.theme, p.quarter, p.status, p.audience, p.pass_mark, p.owner_id, o.full_name AS owner,
+      `SELECT p.id, p.title, p.theme, p.quarter, p.status, p.audience, p.description, p.weights, p.pass_mark, p.owner_id, o.full_name AS owner, p.created_at,
               (SELECT count(*)::int FROM lnd_sessions s WHERE s.programme_id = p.id AND s.status <> 'cancelled') AS sessions,
               (SELECT count(*)::int FROM lnd_assignments a WHERE a.programme_id = p.id) AS assignments,
               (SELECT count(*)::int FROM lnd_assessments a WHERE a.programme_id = p.id AND a.status <> 'draft') AS assessments
@@ -164,7 +164,8 @@ export class LearningService implements OnModuleInit {
     const all = q.scope === 'all' && this.isManager(user);
     return this.db.rows(
       `SELECT s.id, s.programme_id, p.title AS programme, s.title, s.description, s.starts_at, s.ends_at, s.location, s.meeting_link, s.mandatory, s.status, coalesce(f.full_name, s.facilitator_name) AS facilitator,
-              pt.rsvp, pt.attendance, (SELECT count(*)::int FROM lnd_participants x WHERE x.session_id = s.id) AS invited
+              pt.rsvp, pt.attendance, (SELECT count(*)::int FROM lnd_participants x WHERE x.session_id = s.id) AS invited,
+              (SELECT count(*)::int FROM lnd_participants x WHERE x.session_id = s.id AND x.attendance IN ('present', 'late')) AS attended
          FROM lnd_sessions s JOIN lnd_programmes p ON p.id = s.programme_id LEFT JOIN users f ON f.id = s.facilitator_id LEFT JOIN lnd_participants pt ON pt.session_id = s.id AND pt.user_id = $1
         WHERE ($2::boolean OR pt.user_id IS NOT NULL OR s.facilitator_id = $1) AND ($3::timestamptz IS NULL OR s.starts_at >= $3) AND ($4::timestamptz IS NULL OR s.starts_at < $4) AND ($5::uuid IS NULL OR s.programme_id = $5)
           AND ($2::boolean OR p.status <> 'draft') ORDER BY s.starts_at LIMIT 500`,
@@ -307,7 +308,16 @@ export class LearningService implements OnModuleInit {
       `SELECT a.id, a.programme_id, p.title AS programme, p.audience, a.title, a.instructions, a.due_at, a.max_score, a.weight, a.allow_late, s.id AS submission_id, s.status AS submission_status, s.submitted_at, s.late, s.score, s.feedback
          FROM lnd_assignments a JOIN lnd_programmes p ON p.id = a.programme_id LEFT JOIN lnd_submissions s ON s.assignment_id = a.id AND s.user_id = $1
         WHERE p.status <> 'draft' AND ($2::uuid IS NULL OR a.programme_id = $2) ORDER BY a.due_at`, [user.id, q.programme_id ?? null]);
-    return rows.filter((a) => this.isManager(user) || inAudience(a.audience, this.me(user))).map(({ audience, ...a }) => ({ ...a, max_score: Number(a.max_score), score: num(a.score), overdue: !a.submission_id && new Date(a.due_at) < new Date() }));
+    const staff = this.isManager(user) || this.policy.can(user, 'learning', 'grade');
+    const visible = rows.filter((a) => this.isManager(user) || inAudience(a.audience, this.me(user)));
+    // The learning team also sees how many have handed in and how many wait to be marked, against the cohort's size.
+    const counts = staff && visible.length ? await this.db.rows<any>(`SELECT assignment_id, count(*)::int AS submitted, count(*) FILTER (WHERE status = 'submitted')::int AS to_grade FROM lnd_submissions WHERE assignment_id = ANY($1::uuid[]) GROUP BY assignment_id`, [visible.map((a) => a.id)]) : [];
+    const people = staff ? await this.people() : [];
+    return visible.map(({ audience, ...a }) => {
+      const c = counts.find((x) => x.assignment_id === a.id);
+      return { ...a, max_score: Number(a.max_score), score: num(a.score), overdue: !a.submission_id && new Date(a.due_at) < new Date(),
+        ...(staff ? { cohort: people.filter((x) => inAudience(audience, x)).length, submitted_count: c?.submitted ?? 0, to_grade: c?.to_grade ?? 0 } : {}) };
+    });
   }
 
   async getAssignment(user: AuthUser, id: string) {
@@ -462,7 +472,14 @@ export class LearningService implements OnModuleInit {
   // ───────── Certificates (LND-09) ─────────
 
   async certificates(userId: string) {
-    return this.db.rows(`SELECT c.id, c.number, c.score, c.issued_at, p.title AS programme, p.quarter FROM lnd_certificates c JOIN lnd_programmes p ON p.id = c.programme_id WHERE c.user_id = $1 ORDER BY c.issued_at DESC`, [userId]);
+    return this.db.rows(`SELECT c.id, c.number, c.score, c.issued_at, c.user_id, c.programme_id, p.title AS programme, p.quarter FROM lnd_certificates c JOIN lnd_programmes p ON p.id = c.programme_id WHERE c.user_id = $1 ORDER BY c.issued_at DESC`, [userId]);
+  }
+
+  /** Every certificate issued to the people the caller may see results for. */
+  async allCertificates(user: AuthUser) {
+    const sc = this.policy.scopeSql(user, this.policy.require(user, 'learning', 'results'), 'u.id', 1);
+    return this.db.rows(`SELECT c.id, c.number, c.score, c.issued_at, c.user_id, u.full_name AS person, c.programme_id, p.title AS programme, p.quarter FROM lnd_certificates c JOIN lnd_programmes p ON p.id = c.programme_id JOIN users u ON u.id = c.user_id
+      WHERE ${sc.sql} ORDER BY c.issued_at DESC`, sc.params);
   }
 
   /** Issues a certificate to everyone in a closed programme's cohort who reached the pass mark. Safe to repeat: nobody gets two. */
