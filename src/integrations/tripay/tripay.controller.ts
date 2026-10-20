@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, NotFoundException, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
@@ -8,6 +8,7 @@ import { DbService } from '../../db/db.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
 import { MockTriPayClient } from '../../platform/outbox/outbox.service';
+import { PolicyService } from '../../platform/rbac/policy.service';
 import { TriPayIngestService } from './tripay.service';
 
 export function signTriPay(ts: string, rawBody: string) {
@@ -17,11 +18,19 @@ export function signTriPay(ts: string, rawBody: string) {
 class SimPlanDto extends createZodDto(z.object({ sale_ref: z.string(), months: z.number().int().min(1).max(36).default(6), first_due_in_days: z.number().int().default(30) })) {}
 class SimPaymentDto extends createZodDto(z.object({ sale_ref: z.string(), amount_kobo: z.number().int().positive() })) {}
 class SimConfirmDto extends createZodDto(z.object({ payment_id: z.string() })) {}
+class SimRejectDto extends createZodDto(z.object({ payment_id: z.string(), reason: z.string().min(3, 'A reason is required') })) {}
 class SimCommissionDto extends createZodDto(z.object({ sale_ref: z.string(), realtor_ref: z.string().default('TARP-DEMO-001'), amount_kobo: z.number().int().positive() })) {}
 
 @ApiTags('Integrations: Tri-Pay') @Controller('integrations')
 export class TriPayController {
-  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient) {}
+  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService) {}
+
+  /** Integration staff, or Finance (who work the embedded Tri-Pay screens), may see the log and play Tri-Pay in demo mode. */
+  private allow(user: AuthUser, integrations: string, finance: string) {
+    if (!this.policy.can(user, 'integrations', integrations) && !this.policy.can(user, 'finance', finance)) {
+      throw new ForbiddenException(`Missing permission integrations.${integrations} or finance.${finance}`);
+    }
+  }
 
   /** Signed, idempotent webhook. Signature = HMAC-SHA256(secret, `${timestamp}.${rawBody}`), 5-minute replay window. */
   @Public() @Post('tripay/webhooks') @HttpCode(200)
@@ -34,20 +43,23 @@ export class TriPayController {
     return this.ingest.ingest(req.body);
   }
 
-  @ApiBearerAuth() @Get('outbox') @Can('integrations', 'view')
-  async outbox() {
-    return { data: await this.db.rows(`SELECT id, topic, status, attempts, last_error, created_at, sent_at, payload FROM outbox ORDER BY id DESC LIMIT 100`) };
+  @ApiBearerAuth() @Get('outbox')
+  async outbox(@CurrentUser() u: AuthUser) {
+    this.allow(u, 'view', 'view');
+    return { data: await this.db.rows(`SELECT id, topic, idempotency_key, status, attempts, last_error, created_at, sent_at, payload FROM outbox ORDER BY id DESC LIMIT 100`) };
   }
 
-  @ApiBearerAuth() @Get('inbound') @Can('integrations', 'view')
-  async inbound() {
-    return { data: await this.db.rows(`SELECT id, event_id, type, status, error, received_at, processed_at FROM inbound_events ORDER BY id DESC LIMIT 100`) };
+  @ApiBearerAuth() @Get('inbound')
+  async inbound(@CurrentUser() u: AuthUser) {
+    this.allow(u, 'view', 'view');
+    return { data: await this.db.rows(`SELECT id, event_id, type, status, error, received_at, processed_at, payload FROM inbound_events ORDER BY id DESC LIMIT 100`) };
   }
 
   // ───────── Preview-only Tri-Pay simulator (DEMO_MODE=true) ─────────
   /** Builds an event inside the caller's tenant, then ingests it through the same path as the real webhook. */
   private async simulate(user: AuthUser, type: string, build: () => Promise<any>) {
     if (!cfg.demoMode) throw new NotFoundException();
+    this.allow(user, 'manage', 'confirm');
     const { code, data } = await this.db.runInTenant(user.companyId, user.id, async () => {
       const co = await this.db.one(`SELECT code FROM companies WHERE id = $1`, [this.db.companyId]);
       return { code: co!.code, data: await build() };
@@ -58,7 +70,7 @@ export class TriPayController {
   @ApiBearerAuth() @Get('tripay-mock/received') @Can('integrations', 'view')
   mockReceived() { return { note: 'Messages the preview Tri-Pay stub received from Tri-OP (demo mode)', data: [...this.mock.received].reverse() }; }
 
-  @ApiBearerAuth() @NoTx() @Post('tripay-mock/plan') @Can('integrations', 'manage')
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/plan')
   simPlan(@Body() dto: SimPlanDto, @CurrentUser() u: AuthUser) {
     return this.simulate(u, 'plan.published', async () => {
       const sale = await this.db.one(`SELECT price_kobo FROM sales WHERE sale_no = $1`, [dto.sale_ref]);
@@ -72,14 +84,14 @@ export class TriPayController {
     });
   }
 
-  @ApiBearerAuth() @NoTx() @Post('tripay-mock/payment') @Can('integrations', 'manage')
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/payment')
   simPayment(@Body() dto: SimPaymentDto, @CurrentUser() u: AuthUser) {
     return this.simulate(u, 'payment.pending', async () => ({
       payment_id: `TP-PAY-${randomUUID().slice(0, 8)}`, sale_ref: dto.sale_ref, amount_kobo: dto.amount_kobo, proof_url: 'https://example.invalid/proof.jpg',
     }));
   }
 
-  @ApiBearerAuth() @NoTx() @Post('tripay-mock/confirm') @Can('integrations', 'manage')
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/confirm')
   simConfirm(@Body() dto: SimConfirmDto, @CurrentUser() u: AuthUser) {
     return this.simulate(u, 'payment.confirmed', async () => {
       const pay = await this.db.one(`SELECT cp.*, s.sale_no FROM client_payments cp JOIN sales s ON s.id = cp.sale_id WHERE cp.external_ref = $1`, [dto.payment_id]);
@@ -88,7 +100,12 @@ export class TriPayController {
     });
   }
 
-  @ApiBearerAuth() @NoTx() @Post('tripay-mock/commission') @Can('integrations', 'manage')
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/reject')
+  simReject(@Body() dto: SimRejectDto, @CurrentUser() u: AuthUser) {
+    return this.simulate(u, 'payment.rejected', async () => ({ payment_id: dto.payment_id, reason: dto.reason }));
+  }
+
+  @ApiBearerAuth() @NoTx() @Post('tripay-mock/commission')
   simCommission(@Body() dto: SimCommissionDto, @CurrentUser() u: AuthUser) {
     return this.simulate(u, 'commission.approved', async () => ({
       commission_id: `COM-${randomUUID().slice(0, 8)}`, sale_ref: dto.sale_ref, realtor_ref: dto.realtor_ref, amount_kobo: dto.amount_kobo, approved_by: 'operations_director',

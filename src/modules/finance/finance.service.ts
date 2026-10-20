@@ -168,6 +168,18 @@ export class FinanceService implements OnModuleInit {
     return { ...c, status: 'approved' };
   }
 
+  async payCommission(id: string) {
+    const c = await this.db.one(`SELECT * FROM commission_payouts WHERE id = $1 FOR UPDATE`, [id]);
+    if (!c) throw new NotFoundException('Commission not found');
+    if (c.status !== 'approved') throw new ConflictException(`Only approved commissions can be paid (this one is ${c.status})`);
+    await this.ledger.post({ memo: `Commission payout ${c.external_ref} to realtor ${c.realtor_ref}`, sourceType: 'commission_paid', sourceId: c.id,
+      lines: [{ account_code: '2200', debit_kobo: c.amount_kobo }, { account_code: '1010', credit_kobo: c.amount_kobo }] });
+    await this.db.query(`UPDATE commission_payouts SET status = 'paid' WHERE id = $1`, [id]);
+    await this.outbox.enqueue('commission.paid', { commission_id: c.external_ref, realtor_ref: c.realtor_ref, amount_kobo: c.amount_kobo, paid_on: today() }, `commission.paid:${c.id}`);
+    await this.audit.record({ action: 'commission.paid', entity: 'commission', entityId: id, meta: { amount_kobo: c.amount_kobo } });
+    return { id, status: 'paid' };
+  }
+
   // ───────── Offline payments (FIN-03) ─────────
 
   async recordOffline(input: { sale_id: string; amount_kobo: number; channel: 'cash' | 'bank_lodgement'; paid_on?: string; note?: string; proof_file?: string }, actor: Pick<AuthUser, 'id'>) {
