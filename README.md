@@ -1,6 +1,6 @@
 # Tri-OP Management System: backend
 
-Backend and web interface for **Tri-OP**, the operating system for Triconna Real Estate (sales, property inventory, finance and accounting, HR, operations and more). The interface is in [`frontend/`](frontend/README.md): the approved prototype, split into one file per page and served at `/app`. It still runs on its own demo data in the browser and is not yet connected to this API.
+Backend and web interface for **Tri-OP**, the operating system for Triconna Real Estate (sales, property inventory, finance and accounting, HR, operations and more). The interface is in [`frontend/`](frontend/README.md): the approved prototype, split into one file per page and served at `/app`. It reads and saves everything through this API; the few screens the API does not support yet say so on the page (see [`frontend/STATUS.md`](frontend/STATUS.md)).
 
 Source documents: Developer Brief & Scope of Work (TRC-OPS-SPEC-001) and the Product Requirements Document. The full build plan is in [`docs/backend-plan.md`](docs/backend-plan.md); the Tri-Pay integration draft is in [`docs/integration-contract-tripay.md`](docs/integration-contract-tripay.md).
 

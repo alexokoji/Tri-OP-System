@@ -1,11 +1,11 @@
 # Tri-OP web interface
 
-The approved prototype (`tri-op-1.html`), split into one file per page. The design and behaviour are unchanged: the code is the prototype's own, only moved into separate files. It still runs on the prototype's demo data, kept in the browser (`localStorage`); it does not call the backend API yet.
+The approved prototype (`tri-op-1.html`), split into one file per page. The design is unchanged; what changed is where the data comes from: every screen now reads from and saves to the Tri-OP backend API. Sign in with the work email and password (two-factor for the roles that require it). On a server started in demo mode the sign-in page also lists the demo accounts. How the screens are connected is explained in [CONNECTING.md](CONNECTING.md); what is not connected yet is listed in [STATUS.md](STATUS.md).
 
 ## Run it
 
 - With the backend: `npm run dev` in the repository root, then open <http://localhost:3000/app/>.
-- On its own: open `frontend/index.html` in a browser. No build step is needed.
+- The interface is plain static files with no build step. Any web server can serve `frontend/`; it talks to the API on the same address, or on the address set in `window.TRIOP_API_BASE` before the scripts load (the backend allows cross-origin calls from the origins in `CORS_ORIGIN`).
 
 ## Layout
 
@@ -13,11 +13,12 @@ The approved prototype (`tri-op-1.html`), split into one file per page. The desi
 index.html                 page skeleton; loads the stylesheet and the scripts below, in order
 assets/css/app.css         all styles (Triconna brand)
 assets/js/vendor/          QR code generator
+assets/js/api/             API client, sign-in and session, directory, shell counters
 assets/js/core/            utilities, data store, session, roles and permissions, notifications
 assets/js/ui/              icons and pills, page furniture and charts, modals and drawers, forms, tables, calendar
 assets/js/engine/          business rules: ledger, plots, sales and payments, Tri-Pay, approvals, documents, KPIs, scheduled jobs
-assets/js/data/            demo data
 assets/js/shell/           router and navigation, global events, start-up
+pages/<module>/data.js     the module's loaders (API rows to screen records), what each route needs, API actions
 pages/<module>/index.js    the module's page header, tabs and shared helpers
 pages/<module>/<tab>.js    one file per tab (e.g. pages/crm/leads.js, pages/finance/invoices.js)
 ```
