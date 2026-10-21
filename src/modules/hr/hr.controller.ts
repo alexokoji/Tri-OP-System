@@ -44,6 +44,16 @@ class AnnouncementDto extends createZodDto(z.object({ title: z.string().min(3), 
 class TemplateDto extends createZodDto(z.object({ items: z.array(z.object({ title: z.string().min(3), owner: z.enum(['hr', 'it', 'finance', 'line_manager']), due_days: z.number().int().min(0).max(90) })).min(1) })) {}
 class PayrollAdjDto extends createZodDto(z.object({ employee_id: z.string().uuid(), month, kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() })) {}
 
+/** This year's annual leave per employee (entitlement with adjustments, and days approved), shown in the directory and leave balances. */
+const ANNUAL_LEAVE_SQL = `(SELECT t.days_per_year + coalesce((SELECT sum(a.days) FROM leave_adjustments a WHERE a.employee_id = e.id AND a.leave_type_id = t.id AND a.year = extract(year FROM current_date)), 0)
+      FROM leave_types t WHERE t.key = 'annual') AS annual_entitlement,
+    (SELECT coalesce(sum(r.days), 0) FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
+      WHERE r.employee_id = e.id AND t.key = 'annual' AND r.status = 'approved' AND extract(year FROM r.start_date) = extract(year FROM current_date)) AS annual_used`;
+/** Onboarding / offboarding checklist progress (tasks linked to the employee). */
+const CHECKLIST_SQL = `(SELECT json_build_object('onboarding_total', count(*) FILTER (WHERE t.title LIKE '[Onboarding]%'), 'onboarding_done', count(*) FILTER (WHERE t.title LIKE '[Onboarding]%' AND t.status = 'done'),
+      'offboarding_total', count(*) FILTER (WHERE t.title LIKE '[Offboarding]%'), 'offboarding_done', count(*) FILTER (WHERE t.title LIKE '[Offboarding]%' AND t.status = 'done'), 'first_due', min(t.due_at))
+      FROM tasks t WHERE t.linked_type = 'employee' AND t.linked_id = e.id::text AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%')) AS checklist`;
+
 @ApiTags('HR') @ApiBearerAuth() @Controller('hr')
 export class HrController {
   constructor(private db: DbService, private hr: HrService, private leave: LeaveService, private attendance: AttendanceService, private payroll: PayrollService, private policy: PolicyService, private audit: AuditService) {}
@@ -61,7 +71,8 @@ export class HrController {
     if (q.q) { p.push(`%${q.q}%`); w.push(`(e.full_name ILIKE $${p.length} OR e.employee_no ILIKE $${p.length} OR e.job_title ILIKE $${p.length})`); }
     const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
     return { data: await this.db.rows(
-      `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id
+      `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id,
+              e.phone, e.personal_email, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
          FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
         WHERE ${w.join(' AND ')} ORDER BY e.full_name LIMIT ${limit} OFFSET ${offset}`, p) };
   }
@@ -119,6 +130,10 @@ export class HrController {
   @Get('employees/:id/documents')
   async documents(@Param('id') id: string, @CurrentUser() u: AuthUser) { return { data: await this.hr.listDocuments(id, u) }; }
 
+  /** The whole vault (HR only). Reads are audited. */
+  @Get('documents') @Can('hr', 'documents')
+  async allDocuments(@CurrentUser() u: AuthUser) { return { data: await this.hr.allDocuments(u) }; }
+
   @Get('documents/expiring') @Can('hr', 'documents')
   async expiring(@Query('days') days = '60') { return { data: await this.hr.expiringDocuments(Math.min(Math.max(Number(days) || 60, 1), 365)) }; }
 
@@ -136,6 +151,9 @@ export class HrController {
 
   @Post('employees/:id/onboarding') @Can('hr', 'edit')
   onboarding(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.hr.startChecklist(id, 'onboarding', u.id); }
+
+  @Post('employees/:id/offboarding') @Can('hr', 'edit')
+  offboarding(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.hr.startChecklist(id, 'offboarding', u.id); }
 
   @Post('employees/:id/exit') @Can('hr', 'edit')
   exit(@Param('id') id: string, @Body() dto: ExitDto, @CurrentUser() u: AuthUser) { return this.hr.startExit(id, dto.last_day, dto.reason, u.id); }
@@ -174,7 +192,7 @@ export class HrController {
     const p = [...sc.params]; const w = [sc.sql];
     if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
     return { data: await this.db.rows(
-      `SELECT r.*, t.name AS leave_type, e.full_name FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id JOIN employees e ON e.id = r.employee_id
+      `SELECT r.*, t.name AS leave_type, t.key AS leave_type_key, e.full_name, e.user_id FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id JOIN employees e ON e.id = r.employee_id
         WHERE ${w.join(' AND ')} ORDER BY r.start_date DESC LIMIT 200`, p) };
   }
 
@@ -235,7 +253,9 @@ export class HrController {
   @Get('announcements')
   async announcements(@CurrentUser() u: AuthUser) {
     return { data: await this.db.rows(
-      `SELECT a.id, a.title, a.body, a.requires_ack, a.published_at, a.expires_at, p.full_name AS published_by, r.read_at, r.acknowledged_at
+      `SELECT a.id, a.title, a.body, a.requires_ack, a.published_at, a.expires_at, p.full_name AS published_by, a.published_by AS published_by_id, r.read_at, r.acknowledged_at,
+              (SELECT count(*)::int FROM announcement_reads x WHERE x.announcement_id = a.id AND x.acknowledged_at IS NOT NULL) AS ack_count,
+              (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND (a.department_id IS NULL OR x.department_id = a.department_id)) AS audience
          FROM announcements a LEFT JOIN users p ON p.id = a.published_by LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.user_id = $1
         WHERE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
   }
@@ -268,6 +288,7 @@ export class HrController {
     return {
       announcement: { id: a.id, title: a.title, requires_ack: a.requires_ack }, audience: rows.length,
       read: rows.filter((r: any) => r.read_at).length, acknowledged: rows.filter((r: any) => r.acknowledged_at).length,
+      acknowledged_by: rows.filter((r: any) => r.acknowledged_at).map((r: any) => ({ id: r.id, name: r.full_name, acknowledged_at: r.acknowledged_at })),
       outstanding: rows.filter((r: any) => (a.requires_ack ? !r.acknowledged_at : !r.read_at)).map((r: any) => ({ id: r.id, name: r.full_name })),
     };
   }

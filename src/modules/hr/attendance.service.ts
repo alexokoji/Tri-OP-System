@@ -100,7 +100,7 @@ export class AttendanceService implements OnModuleInit {
     return this.db.rows(
       `SELECT a.*, e.full_name FROM attendance_entries a JOIN employees e ON e.id = a.employee_id
         WHERE a.employee_id = ANY($1::uuid[]) AND a.work_date BETWEEN $2::date AND $3::date AND ($4::uuid IS NULL OR a.employee_id = $4)
-        ORDER BY a.work_date DESC, e.full_name LIMIT 500`,
+        ORDER BY a.work_date DESC, e.full_name LIMIT 5000`,
       [emps.map((e: any) => e.id), q.from ?? '1970-01-01', q.to ?? '2999-12-31', q.employee_id ?? null]);
   }
 

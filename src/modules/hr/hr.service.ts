@@ -165,6 +165,14 @@ export class HrService implements OnModuleInit {
     return rows;
   }
 
+  async allDocuments(user: AuthUser) {
+    const rows = await this.db.rows(
+      `SELECT d.id, d.employee_id, e.full_name, d.doc_type, d.title, d.file_ref, d.file_name, d.mime_type, d.issued_on, d.expires_on, d.created_at
+         FROM employee_documents d JOIN employees e ON e.id = d.employee_id ORDER BY d.created_at DESC`).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
+    await this.audit.record({ action: 'employee_document.accessed', entity: 'employee_document', entityId: 'all', meta: { count: rows.length, by: user.email } });
+    return rows;
+  }
+
   async expiringDocuments(days: number) {
     return this.db.rows(
       `SELECT d.id, d.doc_type, d.title, d.expires_on, (d.expires_on - current_date) AS days_left, e.id AS employee_id, e.full_name
@@ -176,7 +184,7 @@ export class HrService implements OnModuleInit {
 
   async orgChart() {
     const rows = await this.db.rows(
-      `SELECT e.id, e.full_name, e.job_title, e.line_manager_id, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id
+      `SELECT e.id, e.user_id, e.full_name, e.job_title, e.line_manager_id, d.name AS department FROM employees e LEFT JOIN departments d ON d.id = e.department_id
         WHERE e.status <> 'exited' ORDER BY e.full_name`);
     const byId = new Map<string, any>(rows.map((r: any) => [r.id, { ...r, reports: [] as any[] }]));
     const roots: any[] = [];
@@ -184,7 +192,7 @@ export class HrService implements OnModuleInit {
       const parent = n.line_manager_id ? byId.get(n.line_manager_id) : null;
       (parent ? parent.reports : roots).push(n);
     }
-    const strip = (n: any): any => ({ id: n.id, name: n.full_name, title: n.job_title, department: n.department, reports: n.reports.map(strip) });
+    const strip = (n: any): any => ({ id: n.id, user_id: n.user_id, name: n.full_name, title: n.job_title, department: n.department, reports: n.reports.map(strip) });
     return { headcount: rows.length, roots: roots.map(strip) };
   }
 
