@@ -48,15 +48,24 @@ let FIN_INV_AGING = null;
 COLL.invoices = async () => {
   if (!perm('invoices', 'view')) return [];
   const [l, a] = await Promise.all([API.list('/invoices'), API.maybe('/invoices/aging')]);
-  FIN_INV_AGING = a; return l.map(mapInvoice);
+  FIN_INV_AGING = a; const rows = l.map(mapInvoice);
+  /* an invoice whose drawer was opened keeps its lines and payments fresh when the list reloads */
+  const open = (DB.d.invoices || []).filter(x => x.lines).map(x => x.id);
+  await Promise.all(open.map(async id => { const r = rows.find(x => x.id === id); if (!r) return; try { Object.assign(r, invoiceDetail(await API.get('/invoices/' + id))); } catch (e) { } }));
+  return rows;
 };
+function invoiceDetail(d) {
+  return {
+    lines: d.lines.map(l => ({ seq: l.seq, desc: l.description, qty: Number(l.quantity), unit: naira(l.unit_price_kobo), amount: naira(l.amount_kobo) })),
+    payments: d.payments.map(p => ({ id: p.id, amount: naira(p.amount_kobo), method: capWords(p.method), date: day(p.paid_on), ref: p.reference || '', note: p.note || '', status: p.status, reason: p.reject_reason || '', receipt: p.receipt_no || '', by: p.recorded_by_name || '', approvalId: p.approval_id || '', proof: p.proof_url || '' })),
+    journal: d.journal_no || '',
+  };
+}
 /* Lines, payments and the ledger journal for one invoice, fetched when its drawer opens. */
 async function loadInvoiceDetail(id) {
   const d = await API.get('/invoices/' + id); const cur = DB.get('invoices', id); const m = mapInvoice(d);
-  m.lines = d.lines.map(l => ({ seq: l.seq, desc: l.description, qty: Number(l.quantity), unit: naira(l.unit_price_kobo), amount: naira(l.amount_kobo) }));
-  m.payments = d.payments.map(p => ({ id: p.id, amount: naira(p.amount_kobo), method: capWords(p.method), date: day(p.paid_on), ref: p.reference || '', note: p.note || '', status: p.status, reason: p.reject_reason || '', receipt: p.receipt_no || '', by: p.recorded_by_name || '', approvalId: p.approval_id || '', proof: p.proof_url || '' }));
-  m.journal = d.journal_no || '';
-  if (cur) Object.assign(cur, m); else DB.d.invoices.push(m);
+  Object.assign(m, invoiceDetail(d));
+  if (cur) Object.assign(cur, m); else (DB.d.invoices = DB.d.invoices || []).push(m);
   return DB.get('invoices', id);
 }
 
