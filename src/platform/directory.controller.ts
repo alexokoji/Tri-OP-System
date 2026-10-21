@@ -25,7 +25,7 @@ export class DirectoryController {
            FROM users u LEFT JOIN departments d ON d.id = u.department_id
            LEFT JOIN employees e ON e.user_id = u.id
            LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id
-          GROUP BY u.id, d.name, e.job_title, e.id ORDER BY u.full_name`);
+          WHERE NOT u.is_service GROUP BY u.id, d.name, e.job_title, e.id ORDER BY u.full_name`);
       const departments = await this.db.rows(`SELECT id, name, parent_id, head_user_id FROM departments ORDER BY name`);
       const roles = await this.db.rows(`SELECT key, name, description, requires_mfa, group_wide FROM roles ORDER BY name`);
       return { users, departments, roles, companies, company_id: u.companyId };

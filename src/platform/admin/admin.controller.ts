@@ -37,6 +37,12 @@ class SettingsDto extends createZodDto(z.object({
   doc_expiry_alert_days: z.number().int().min(1).max(365), ops_escalate_manager_hours: z.number().int().min(1).max(720), ops_escalate_hod_hours: z.number().int().min(1).max(2160), cx_auto_close_days: z.number().int().min(1).max(30), public_base_url: z.string().url(),
   cx_hours: z.object({ start: z.string().regex(/^\d{2}:\d{2}$/), end: z.string().regex(/^\d{2}:\d{2}$/) }), office_networks: z.array(z.string().regex(/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/)),
   office_geofence: z.object({ lat: z.number(), lng: z.number(), radius_m: z.number().positive() }).nullable(),
+  // PLT-05: settings that used to be fixed in the screens. Money in kobo, rates in percent.
+  second_approval_amount_kobo: z.number().int().min(0).max(100_000_000_000), followup_hours: z.number().int().min(1).max(720),
+  vat_rate: z.number().min(0).max(100), wht_rate: z.number().min(0).max(100),
+  commission_rates: z.object({ associate: z.number().min(0).max(100), maverick: z.number().min(0).max(100), referral: z.number().min(0).max(100) }),
+  company_address: z.string().max(300), company_phone: z.string().max(60), company_email: z.string().max(120),
+  verify_base_url: z.string().url().or(z.literal('')),
 }).partial()) {}
 class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
 
@@ -57,7 +63,7 @@ export class AdminController {
     return { data: await this.db.rows(
       `SELECT u.id, u.email, u.full_name, u.phone, u.status, u.department_id, u.line_manager_id, u.totp_enabled, u.expires_at, u.created_at,
               coalesce(array_agg(r.key) FILTER (WHERE r.key IS NOT NULL), '{}') AS roles
-         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id GROUP BY u.id ORDER BY u.full_name`) };
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id WHERE NOT u.is_service GROUP BY u.id ORDER BY u.full_name`) };
   }
 
   @Post('users') @Can('admin', 'manage_users')
