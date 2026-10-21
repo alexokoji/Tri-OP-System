@@ -140,6 +140,8 @@ export class BiometricImportService implements OnModuleInit {
       const byName = SYNONYMS[k].map((syn) => headers.find((h) => norm(h) === syn && !Object.values(out).includes(h))).find(Boolean);
       if (byName) out[k] = byName;
     }
+    // A column that matched as date-and-time but holds only times, next to a date column, is the time
+    if (out.datetime && out.date && !sample.some((r) => parseStamp(r.cells[out.datetime!])?.date)) { out.time = out.datetime; delete out.datetime; }
     // A single date-and-time column wins over separate ones; an ambiguous "Time" column that holds full stamps is the date-time.
     if (!out.datetime && out.time && sample.some((r) => parseStamp(r.cells[out.time!])?.date)) { out.datetime = out.time; delete out.time; }
     if (out.datetime) { delete out.date; delete out.time; }
@@ -207,6 +209,8 @@ export class BiometricImportService implements OnModuleInit {
       punches.push({ emp: m.emp, at, local: date, minutes: minutes + Math.floor(seconds / 60), dir, device: mapping.device ? String(r.cells[mapping.device] ?? '').trim() || null : null, row: r.row });
     }
 
+    if (!punches.length) throw new UnprocessableEntityException(`Nothing in this file could be imported. ${errors[0] ? 'First problem, row ' + errors[0].row + ': ' + errors[0].message : ''}`.trim());
+
     // 2. Which punches were imported before
     let known = new Set<string>(); let earlier: { employee_id: string; at: Date; dir: 'in' | 'out' | null }[] = [];
     if (punches.length) {
@@ -226,8 +230,9 @@ export class BiometricImportService implements OnModuleInit {
       d.all.push(at); if (dir === 'in') d.ins.push(at); else if (dir === 'out') d.outs.push(at);
       days.set(`${emp.id}|${date}`, d);
     };
-    const touched = new Set(fresh.map((p) => `${p.emp.id}|${p.local}`));
+    const touched = new Set(punches.map((p) => `${p.emp.id}|${p.local}`));
     for (const p of fresh) add(p.emp, p.local, p.at, p.dir);
+    for (const p of punches) if (!days.has(`${p.emp.id}|${p.local}`)) days.set(`${p.emp.id}|${p.local}`, { emp: p.emp, date: p.local, ins: [], outs: [], all: [] });
     for (const o of earlier) {
       const emp = emps.find((e: any) => e.id === o.employee_id); const date = localTime(o.at, st.offset).date;
       if (emp && touched.has(`${emp.id}|${date}`)) add(emp, date, o.at, o.dir);
@@ -273,7 +278,6 @@ export class BiometricImportService implements OnModuleInit {
       preview: plans.filter((p) => p.action !== 'unchanged').slice(0, 25).map((p) => ({ employee_no: p.employee_no, name: p.name, date: p.date, clock_in: p.clock_in, clock_out: p.clock_out, late_minutes: p.late_minutes, action: p.action })),
     };
     if (dry) return report;
-    if (!punches.length) throw new UnprocessableEntityException(`Nothing in this file could be imported. ${errors[0] ? 'First problem, row ' + errors[0].row + ': ' + errors[0].message : ''}`.trim());
 
     // 4. Save
     const imp = await this.db.one(

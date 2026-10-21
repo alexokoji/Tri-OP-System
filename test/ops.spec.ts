@@ -218,12 +218,14 @@ describe('Tasks, projects and operations', () => {
       expect((await c.post(PM, '/tasks', { title: 'Wrong milestone', project_id: a.id, milestone_id: m.id })).status).toBe(400);
     });
 
-    it('will not delete a task that has subtasks or logged time', async () => {
+    it('soft deletes a task together with its subtasks, even with time logged, and keeps the rows', async () => {
       const t = await mkTask(), s = await mkTask({ parent_task_id: t.id });
-      expect((await c.http.delete(`/tasks/${t.id}`).set('authorization', `Bearer ${await c.as(PM)}`)).status).toBe(409);
-      expect((await c.http.delete(`/tasks/${s.id}`).set('authorization', `Bearer ${await c.as(PM)}`)).status).toBe(200);
       await c.post(PM, '/time/entries', { task_id: t.id, minutes: 30 });
-      expect((await c.http.delete(`/tasks/${t.id}`).set('authorization', `Bearer ${await c.as(PM)}`)).status).toBe(409);
+      const r = await c.http.delete(`/tasks/${t.id}`).set('authorization', `Bearer ${await c.as(PM)}`);
+      expect(r.status).toBe(200);
+      expect(r.body.subtasks).toBe(1);
+      expect((await c.get(PM, `/tasks/${s.id}`)).status).toBe(404);
+      expect((await c.db.system(`SELECT count(*)::int AS n FROM tasks WHERE id IN ($1,$2) AND deleted_at IS NOT NULL`, [t.id, s.id])).rows[0].n).toBe(2);
       expect((await c.get(COO, '/audit?action=task.deleted')).body.data.length).toBe(1);
     });
   });

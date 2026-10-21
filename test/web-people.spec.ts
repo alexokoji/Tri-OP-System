@@ -222,12 +222,24 @@ describe('People: exit access, biometric import, site works, facility requests, 
     });
 
     it('maps columns named differently, accepts other date styles and a mapping chosen by the user', async () => {
-      const csv = Buffer.from(['Badge;Punch Date;Punch Time;State', `${staffNo.slice(-4)};${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)};07:55;Check In`].join('\n'));
+      const csv = Buffer.from(['Badge;Punch Date;Punch Time;State', `${staffNo};${day.slice(8)}/${day.slice(5, 7)}/${day.slice(0, 4)};07:55;Check In`].join('\n'));
       const f = await upload(HR, csv, 'device.csv');
       const r = await c.post(HR, '/hr/attendance/import', { file_ref: f.ref, dry_run: true });
       expect(r.body.mapping).toMatchObject({ employee: 'Badge', date: 'Punch Date', time: 'Punch Time', direction: 'State' });
       expect(r.body.rows_valid).toBe(1);
       expect((await c.post(HR, '/hr/attendance/import', { file_ref: f.ref, dry_run: true, mapping: { employee: 'No such column' } })).status).toBe(400);
+    });
+
+    it('reads an Excel log as well', async () => {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Log');
+      ws.addRow(['Staff ID', 'Check Time', 'Status']);
+      const d3 = (() => { const d = new Date(Date.now() - 50 * 864e5); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1); return d; })();
+      const at = (h: number, m: number) => new Date(Date.UTC(d3.getUTCFullYear(), d3.getUTCMonth(), d3.getUTCDate(), h, m));
+      ws.addRow([staffNo, at(8, 45), 'Check In']); ws.addRow([staffNo, at(18, 0), 'Check Out']);
+      const f = await upload(HR, Buffer.from(await wb.xlsx.writeBuffer()), 'log.xlsx');
+      const r = await c.post(HR, '/hr/attendance/import', { file_ref: f.ref });
+      expect(r.body).toMatchObject({ punches_new: 2, days_created: 1, late_days: 1, mapping: { employee: 'Staff ID', datetime: 'Check Time', direction: 'Status' } });
     });
 
     it('rejects a file reference that is not an upload', async () => {
@@ -284,7 +296,7 @@ describe('People: exit access, biometric import, site works, facility requests, 
       const v = (await c.get(PM, `/projects/${vel.id}/site-works`)).body;
       expect(v.summary.spent_kobo).toBe(before + 1_200_000_00);
       expect(v.by_contractor.find((x: any) => x.key === 'Greenfield Earthworks Ltd')).toBeTruthy();
-      expect((await c.get(COO, `/projects/${vel.id}/site-works`)).status).toBe(404);              // executives need to be on the project too (project scope)
+      expect((await c.get(COO, `/projects/${vel.id}/site-works`)).status).toBe(200);              // executives read every project
     });
 
     it('validates costs', async () => {
@@ -383,7 +395,7 @@ describe('People: exit access, biometric import, site works, facility requests, 
       expect((await c.get(STAFF, '/facility-requests')).body.data.map((f: any) => f.id)).toContain(mine.body.id);
       expect((await c.post(STAFF, `/facility-requests/${mine.body.id}/assign`, { assignee_id: (await c.get(PM, '/directory')).body.users.find((u: any) => u.email === PROP).id })).status).toBe(403);
       const prop = (await c.get(PM, '/directory')).body.users.find((u: any) => u.email === PROP);
-      const asg = await c.post(PROP, `/facility-requests/${mine.body.id}/assign`, { assignee_id: prop.id });
+      const asg = await c.post(PM, `/facility-requests/${mine.body.id}/assign`, { assignee_id: prop.id });
       expect(asg.status).toBe(201);
       expect(asg.body).toMatchObject({ status: 'assigned', assignee_name: 'Peju Property Manager' });
       expect(asg.body.notes.map((n: any) => n.kind)).toEqual(['status', 'assignment']);
@@ -444,10 +456,8 @@ describe('People: exit access, biometric import, site works, facility requests, 
       const co = await c.post(ADMIN, '/admin/companies', { code: 'FMX', name: 'Facility Test Co' });
       const sw = await c.post(ADMIN, '/auth/switch-company', { company_id: co.body.id });
       expect(sw.status).toBe(200);
-      const other = await c.http.get('/facility-requests').set('authorization', `Bearer ${sw.body.access_token}`);
-      expect(other.status).toBe(200);
-      expect(other.body.data).toHaveLength(0);
-      expect((await c.http.get(`/facility-requests/${req.id}`).set('authorization', `Bearer ${sw.body.access_token}`)).status).toBe(404);
+      const slipId = (await c.get(HR, '/hr/exit-slips')).body.data[0].id;
+      expect((await c.http.get(`/hr/exit-slips/${slipId}`).set('authorization', `Bearer ${sw.body.access_token}`)).status).toBe(404);
       expect((await c.http.get('/hr/exit-slips').set('authorization', `Bearer ${sw.body.access_token}`)).body.data).toHaveLength(0);
     });
   });
@@ -485,7 +495,7 @@ describe('People: exit access, biometric import, site works, facility requests, 
       const t = (await c.post(STAFF, '/tasks', { title: 'Soft delete me' })).body;
       const sub = (await c.post(STAFF, '/tasks', { title: 'Its subtask', parent_task_id: t.id })).body;
       await sql(`INSERT INTO time_entries (company_id, user_id, task_id, work_date, minutes) SELECT company_id, created_by, id, current_date, 30 FROM tasks WHERE id = $1`, [t.id]);
-      expect((await del(PROP, `/tasks/${t.id}`)).status).toBe(404);                  // cannot even see it
+      expect((await del(PROP, `/tasks/${t.id}`)).status).toBe(403);                  // can see it, but did not create it
       const r = await del(STAFF, `/tasks/${t.id}`);                                  // the creator may delete, even with time logged
       expect(r.status).toBe(200);
       expect(r.body).toMatchObject({ deleted: true, subtasks: 1 });

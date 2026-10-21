@@ -251,7 +251,7 @@ export class ExitAccessService {
    * logged in the month and those still open. A slip is "compliant" when it is complete, finished by its last day, cards are back and access is revoked.
    */
   async report(month: string) {
-    if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('month must be YYYY-MM');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new BadRequestException('month must be YYYY-MM');
     const slips = (await this.list({ month })).filter((s: any) => s.status !== 'cancelled');
     const exceptions = await this.db.rows(`SELECT x.*, s.slip_no FROM exit_exceptions x LEFT JOIN exit_slips s ON s.id = x.slip_id WHERE to_char(x.occurred_on, 'YYYY-MM') = $1 ORDER BY x.occurred_on`, [month]);
     const onTime = (s: any) => s.status === 'completed' && s.completed_at && new Date(s.completed_at).toISOString().slice(0, 10) <= s.last_day;

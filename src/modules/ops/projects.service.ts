@@ -86,6 +86,7 @@ export class ProjectsService {
     if (q.status) { p.push(q.status); w.push(`p.status = ANY(string_to_array($${p.length}, ','))`); }
     if (q.owner_id) { p.push(q.owner_id); w.push(`p.owner_id = $${p.length}`); }
     if (q.department_id) { p.push(q.department_id); w.push(`p.department_id = $${p.length}`); }
+    if (q.estate_id) { p.push(q.estate_id); w.push(`(p.linked_type = 'estate_development' AND p.linked_id = $${p.length})`); }
     if (q.q) { p.push(`%${q.q}%`); w.push(`(p.name ILIKE $${p.length} OR p.code ILIKE $${p.length})`); }
     return this.db.rows(
       `SELECT p.id, p.code, p.name, p.status, p.start_date, p.due_date, p.owner_id, u.full_name AS owner, d.name AS department, p.budget_kobo,
