@@ -4,6 +4,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
+import { AppraisalsService } from './appraisals.service';
 import { Components, PROVIDERS } from './providers';
 import { finish, judge, overall, Period, parsePeriod, Status } from './scoring';
 
@@ -21,7 +22,7 @@ const isoWeekStart = (d = new Date()) => { const x = new Date(d); x.setUTCDate(x
 /** KPI library, targets, scorecards and alerts. Actuals come from the other modules; nothing here re-enters their data. */
 @Injectable()
 export class PerformanceService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private appraisals: AppraisalsService) {}
 
   period(key?: string): Period {
     try { return parsePeriod(key); } catch { throw new BadRequestException('period must be YYYY-MM (a month) or YYYY-Qn (a quarter)'); }
@@ -313,11 +314,12 @@ export class PerformanceService {
    * through the period) and missed deadlines (several overdue tasks). Each alert is raised once per person and period, and the
    * check itself runs once a day unless forced.
    */
-  async runAlerts(force = false): Promise<{ checked: number; raised: number; skipped?: string }> {
+  async runAlerts(force = false): Promise<{ checked: number; raised: number; skipped?: string; appraisals?: { reminded: number } }> {
+    const appraisals = await this.appraisals.runJobs();          // overdue appraisal steps are reminded once each, whatever the day's alert check does
     const co = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
     const s = (co?.settings ?? {}) as any;
     const todayKey = new Date(Date.now() + Number(s.utc_offset_minutes ?? 60) * 60000).toISOString().slice(0, 10);
-    if (!force && s.perf_last_alert_date === todayKey) return { checked: 0, raised: 0, skipped: 'already ran today' };
+    if (!force && s.perf_last_alert_date === todayKey) return { checked: 0, raised: 0, skipped: 'already ran today', appraisals };
     const p = this.period(), threshold = Number(s.perf_overdue_alert_count ?? 3), week = `week-of-${isoWeekStart()}`;
     const users = await this.db.rows<{ id: string; full_name: string }>(`SELECT id, full_name FROM users WHERE status = 'active'`);
     const cards = await this.scorecards(users.map((u) => u.id), p);
@@ -345,7 +347,7 @@ export class PerformanceService {
       if (od && (od.actual ?? 0) >= threshold) await raise(u, 'missed_deadlines', null, week, { overdue_tasks: od.actual }, `${u.full_name} has ${od.actual} overdue tasks`);
     }
     if (!force) await this.db.query(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1`, [this.db.companyId, JSON.stringify({ perf_last_alert_date: todayKey })]);
-    return { checked: users.length, raised };
+    return { checked: users.length, raised, appraisals };
   }
 
   async listAlerts(user: AuthUser, status?: string) {

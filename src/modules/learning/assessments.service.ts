@@ -118,20 +118,21 @@ export class AssessmentsService {
   async list(user: AuthUser, q: { programme_id?: string } = {}) {
     const manager = this.policy.can(user, 'learning', 'manage');
     const rows = await this.db.rows<any>(
-      `SELECT a.id, a.programme_id, p.title AS programme, p.audience, a.title, a.instructions, a.question_count, a.duration_minutes, a.pass_mark, a.max_attempts, a.opens_at, a.closes_at, a.weight, a.show_results, a.status
+      `SELECT a.id, a.programme_id, p.title AS programme, p.audience, a.title, a.instructions, a.question_count, a.duration_minutes, a.pass_mark, a.max_attempts, a.opens_at, a.closes_at, a.weight, a.show_results, a.status, a.kind, a.max_score, a.held_on
          FROM lnd_assessments a JOIN lnd_programmes p ON p.id = a.programme_id WHERE ($1::uuid IS NULL OR a.programme_id = $1) AND ($2::boolean OR a.status IN ('published', 'closed')) ORDER BY a.closes_at NULLS LAST, a.title`, [q.programme_id ?? null, manager]);
-    const mine = await this.db.rows<any>(`SELECT id, assessment_id, attempt_no, status, score, max_score, passed, submitted_at, deadline_at FROM lnd_attempts WHERE user_id = $1 ORDER BY attempt_no`, [user.id]);
+    const mine = await this.db.rows<any>(`SELECT id, assessment_id, attempt_no, status, score, max_score, passed, submitted_at, deadline_at, source FROM lnd_attempts WHERE user_id = $1 ORDER BY attempt_no`, [user.id]);
     // Managers also see the size of each bank and how many people have sat each assessment.
     const extra = manager ? await this.db.rows<any>(`SELECT a.id, (SELECT count(*)::int FROM lnd_questions q WHERE q.bank_id = a.bank_id AND q.active) AS bank_questions,
         (SELECT count(DISTINCT t.user_id)::int FROM lnd_attempts t WHERE t.assessment_id = a.id AND t.status <> 'in_progress') AS taken FROM lnd_assessments a`) : [];
     const now = Date.now();
     return rows.filter((a) => manager || inAudience(a.audience, this.person(user))).map(({ audience, ...a }) => {
       const attempts = mine.filter((m) => m.assessment_id === a.id);
-      const open = a.status === 'published' && (!a.opens_at || new Date(a.opens_at).getTime() <= now) && (!a.closes_at || new Date(a.closes_at).getTime() > now);
+      const open = a.kind !== 'paper' && a.status === 'published' && (!a.opens_at || new Date(a.opens_at).getTime() <= now) && (!a.closes_at || new Date(a.closes_at).getTime() > now);
       const inProgress = attempts.find((m) => m.status === 'in_progress');
       const x = extra.find((e) => e.id === a.id);
-      return { ...a, ...(x ? { bank_questions: x.bank_questions, taken: x.taken } : {}), open, attempts_used: attempts.length, attempts_left: Math.max(0, a.max_attempts - attempts.length), in_progress_attempt_id: inProgress?.id ?? null,
-        my_attempts: attempts.map((m) => ({ id: m.id, attempt_no: m.attempt_no, status: m.status, passed: m.passed, submitted_at: m.submitted_at, percent: m.score === null ? null : pct(Number(m.score), Number(m.max_score)) })) };
+      const online = attempts.filter((m) => m.source !== 'paper');
+      return { ...a, max_score: a.max_score === null ? null : Number(a.max_score), ...(x ? { bank_questions: x.bank_questions, taken: x.taken } : {}), open, attempts_used: online.length, attempts_left: a.kind === 'paper' ? 0 : Math.max(0, a.max_attempts - online.length), in_progress_attempt_id: inProgress?.id ?? null,
+        my_attempts: attempts.map((m) => ({ id: m.id, attempt_no: m.attempt_no, status: m.status, passed: m.passed, submitted_at: m.submitted_at, source: m.source, percent: m.score === null ? null : pct(Number(m.score), Number(m.max_score)) })) };
     });
   }
 
@@ -140,13 +141,15 @@ export class AssessmentsService {
   async start(user: AuthUser, assessmentId: string) {
     const a = await this.db.one(`SELECT a.*, p.audience, p.status AS programme_status FROM lnd_assessments a JOIN lnd_programmes p ON p.id = a.programme_id WHERE a.id = $1`, [assessmentId]);
     if (!a || a.status === 'draft' || !inAudience(a.audience, this.person(user))) throw new NotFoundException('Assessment not found');
+    if (a.kind === 'paper') throw new ConflictException('This is a paper exam. The learning team enters your score after marking it.');
     const resume = await this.db.one(`SELECT id FROM lnd_attempts WHERE assessment_id = $1 AND user_id = $2 AND status = 'in_progress'`, [assessmentId, user.id]);
     if (resume) return this.view(user, resume.id);
     const now = new Date();
     if (a.status !== 'published') throw new ConflictException('This assessment is closed');
     if (a.opens_at && new Date(a.opens_at) > now) throw new ConflictException(`It opens on ${new Date(a.opens_at).toISOString()}`);
     if (a.closes_at && new Date(a.closes_at) <= now) throw new ConflictException('It has closed');
-    const used = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM lnd_attempts WHERE assessment_id = $1 AND user_id = $2`, [assessmentId, user.id]))!.n;
+    const tally = (await this.db.one<{ used: number; last: number }>(`SELECT count(*) FILTER (WHERE source = 'online')::int AS used, coalesce(max(attempt_no), 0)::int AS last FROM lnd_attempts WHERE assessment_id = $1 AND user_id = $2`, [assessmentId, user.id]))!;
+    const used = tally.used;
     if (used >= a.max_attempts) throw new ConflictException(`You have used all ${a.max_attempts} attempt${a.max_attempts === 1 ? '' : 's'}`);
     const bank = (await this.db.rows<any>(`SELECT id, kind, prompt, options, correct, points, explanation FROM lnd_questions WHERE bank_id = $1 AND active`, [a.bank_id])).map((q) => ({ ...q, points: Number(q.points) })) as BankQuestion[];
     let questions: DrawnQuestion[];
@@ -156,7 +159,7 @@ export class AssessmentsService {
     const deadline = a.closes_at && new Date(a.closes_at) < byDuration ? new Date(a.closes_at) : byDuration;
     const row = await this.db.one(
       `INSERT INTO lnd_attempts (company_id, assessment_id, user_id, attempt_no, started_at, deadline_at, questions, max_score) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [this.db.companyId, assessmentId, user.id, used + 1, now.toISOString(), deadline.toISOString(), JSON.stringify(questions), questions.reduce((n, q) => n + q.points, 0)]);
+      [this.db.companyId, assessmentId, user.id, tally.last + 1, now.toISOString(), deadline.toISOString(), JSON.stringify(questions), questions.reduce((n, q) => n + q.points, 0)]);
     return this.view(user, row.id);
   }
 
@@ -229,7 +232,7 @@ export class AssessmentsService {
   async attempts(user: AuthUser, q: { user_id?: string } = {}) {
     const sc = this.policy.scopeSql(user, this.policy.require(user, 'learning', 'results'), 'u.id', 1);
     const rows = await this.db.rows<any>(
-      `SELECT t.id, t.assessment_id, a.title AS assessment, a.programme_id, t.user_id, u.full_name AS person, t.attempt_no, t.status, t.score, t.max_score, t.passed, t.submitted_at, t.timed_out
+      `SELECT t.id, t.assessment_id, a.title AS assessment, a.programme_id, t.user_id, u.full_name AS person, t.attempt_no, t.status, t.score, t.max_score, t.passed, t.submitted_at, t.timed_out, t.source
          FROM lnd_attempts t JOIN lnd_assessments a ON a.id = t.assessment_id JOIN users u ON u.id = t.user_id
         WHERE t.status <> 'in_progress' AND ${sc.sql} AND ($${sc.params.length + 1}::uuid IS NULL OR t.user_id = $${sc.params.length + 1}) ORDER BY t.submitted_at DESC LIMIT 2000`, [...sc.params, q.user_id ?? null]);
     return rows.map(({ score, max_score, ...t }) => ({ ...t, percent: t.status === 'graded' && score !== null ? pct(Number(score), Number(max_score)) : null }));

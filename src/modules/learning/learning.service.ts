@@ -9,6 +9,8 @@ import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { Audience, inAudience } from './audience';
 import { AssessmentsService } from './assessments.service';
+import { LearningExtrasService } from './lnd-extras.service';
+import { GrowthSeed } from '../../seed/growth.seed';
 import { attendancePct, combine, Weights, weightedPct, weightsProblem } from './ca';
 import { pct } from './marking';
 
@@ -23,7 +25,7 @@ export interface Progress { user_id: string; attendance: number | null; assignme
  */
 @Injectable()
 export class LearningService implements OnModuleInit {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private assessments: AssessmentsService, private files: FilesService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private assessments: AssessmentsService, private files: FilesService, private extras: LearningExtrasService, private seed: GrowthSeed) {}
 
   onModuleInit() {
     this.files.registerOwner('lnd_material', async (user, id) => {
@@ -109,6 +111,7 @@ export class LearningService implements OnModuleInit {
   }
 
   async listProgrammes(user: AuthUser, q: { quarter?: string; status?: string }) {
+    await this.seed.ensure();
     const manager = this.isManager(user);
     const rows = await this.db.rows<any>(
       `SELECT p.id, p.title, p.theme, p.quarter, p.status, p.audience, p.description, p.weights, p.pass_mark, p.owner_id, o.full_name AS owner, p.created_at,
@@ -369,7 +372,7 @@ export class LearningService implements OnModuleInit {
   async progress(programme: any, userIds: string[]): Promise<Map<string, Progress>> {
     const out = new Map<string, Progress>();
     if (!userIds.length) return out;
-    const [att, assigns, subs, assess, attempts, required, done] = await Promise.all([
+    const [att, assigns, subs, assess, attempts, required, done, indiv] = await Promise.all([
       this.db.rows<any>(`SELECT p.user_id, p.attendance FROM lnd_participants p JOIN lnd_sessions s ON s.id = p.session_id WHERE s.programme_id = $1 AND s.status = 'held' AND p.user_id = ANY($2::uuid[])`, [programme.id, userIds]),
       this.db.rows<any>(`SELECT id, due_at, max_score, weight FROM lnd_assignments WHERE programme_id = $1`, [programme.id]),
       this.db.rows<any>(`SELECT s.assignment_id, s.user_id, s.status, s.score FROM lnd_submissions s JOIN lnd_assignments a ON a.id = s.assignment_id WHERE a.programme_id = $1 AND s.user_id = ANY($2::uuid[])`, [programme.id, userIds]),
@@ -377,6 +380,7 @@ export class LearningService implements OnModuleInit {
       this.db.rows<any>(`SELECT t.assessment_id, t.user_id, t.status, t.score, t.max_score FROM lnd_attempts t JOIN lnd_assessments a ON a.id = t.assessment_id WHERE a.programme_id = $1 AND t.user_id = ANY($2::uuid[]) AND t.status <> 'in_progress'`, [programme.id, userIds]),
       this.db.rows<any>(`SELECT id FROM lnd_materials WHERE programme_id = $1 AND required`, [programme.id]),
       this.db.rows<any>(`SELECT mp.user_id, mp.material_id FROM lnd_material_progress mp JOIN lnd_materials m ON m.id = mp.material_id WHERE m.programme_id = $1 AND m.required AND mp.user_id = ANY($2::uuid[])`, [programme.id, userIds]),
+      this.db.rows<any>(`SELECT user_id, status FROM lnd_reading_assignments WHERE programme_id = $1 AND user_id = ANY($2::uuid[])`, [programme.id, userIds]),      // books assigned to one person (LND-07)
     ]);
     const now = Date.now(), w = programme.weights as Weights;
     for (const uid of userIds) {
@@ -393,7 +397,8 @@ export class LearningService implements OnModuleInit {
         const waiting = attempts.some((y) => y.assessment_id === x.id && y.user_id === uid);
         return { weight: x.weight, pct: over && !waiting ? 0 : null };
       }));
-      const rd = required.length ? round(done.filter((x) => x.user_id === uid).length / required.length * 100) : null;
+      const mineBooks = indiv.filter((x) => x.user_id === uid);
+      const rd = required.length + mineBooks.length ? round((done.filter((x) => x.user_id === uid).length + mineBooks.filter((x) => x.status === 'completed').length) / (required.length + mineBooks.length) * 100) : null;
       const { score } = combine(w, { attendance: a, assignments: asg, assessments: ass, reading: rd });
       out.set(uid, { user_id: uid, attendance: a, assignments: asg, assessments: ass, reading: rd, score, passed: score === null ? null : score >= programme.pass_mark });
     }
@@ -430,7 +435,9 @@ export class LearningService implements OnModuleInit {
     const items: any[] = [];
     for (const p of programmes) { const pr = (await this.progress(p, [userId])).get(userId)!; items.push({ programme_id: p.id, title: p.title, quarter: p.quarter, status: p.status, pass_mark: p.pass_mark, ...pr }); }
     const sessions = await this.db.rows(`SELECT s.title, s.starts_at, pt.attendance FROM lnd_participants pt JOIN lnd_sessions s ON s.id = pt.session_id WHERE pt.user_id = $1 AND s.status = 'held' ORDER BY s.starts_at DESC LIMIT 50`, [userId]);
-    return { user: u, programmes: items, sessions_attended: sessions, certificates: await this.certificates(userId) };
+    const records = await this.db.rows(`SELECT id, title, quarter, completed_on, score, hours, provider, notes, source FROM lnd_training_records WHERE user_id = $1 ORDER BY completed_on DESC LIMIT 200`, [userId]);
+    const reading = await this.db.rows(`SELECT id, book, author, target_date, progress, status, completed_at FROM lnd_reading_assignments WHERE user_id = $1 ORDER BY target_date DESC LIMIT 100`, [userId]);
+    return { user: u, programmes: items, sessions_attended: sessions, certificates: await this.certificates(userId), training_records: records, reading };
   }
 
   /** Quarter by quarter: the average of a person's programme scores in each quarter, for people the caller may see. */
@@ -465,6 +472,7 @@ export class LearningService implements OnModuleInit {
       assignments_due: (await this.listAssignments(user, {})).filter((a) => !a.submission_id && (new Date(a.due_at) > new Date() || a.allow_late)),
       assessments_open: (await this.assessments.list(user)).filter((a) => a.open && (a.attempts_left > 0 || a.in_progress_attempt_id)),
       reading: (await this.readingList(user)).filter((r) => !r.completed),
+      reading_assignments: await this.db.rows(`SELECT id, book, author, url, target_date, progress, status, summary FROM lnd_reading_assignments WHERE user_id = $1 AND status <> 'completed' ORDER BY target_date`, [user.id]),
       certificates: await this.certificates(user.id),
     };
   }
@@ -517,7 +525,7 @@ export class LearningService implements OnModuleInit {
       await this.notifications.notify(cohort.map((c) => c.id), { type: 'lnd.assignment_due', title: `Due within a day: ${a.title}`, link: { assignment_id: a.id } });
       await this.db.query(`UPDATE lnd_assignments SET reminded_at = now() WHERE id = $1`, [a.id]); assignment_reminders++;
     }
-    return { session_reminders, assignment_reminders, assessments: await this.assessments.runJobs() };
+    return { session_reminders, assignment_reminders, assessments: await this.assessments.runJobs(), reading: await this.extras.runJobs() };
   }
 }
 

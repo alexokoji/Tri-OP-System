@@ -3,18 +3,18 @@ import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { FilesService } from '../../platform/files/files.service';
-import { NotificationsService } from '../../platform/notifications/notifications.service';
+import { NotificationsService, NotifyInput } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { CxService } from '../cx/cx.service';
 import { ProjectsService } from '../ops/projects.service';
 import { TasksService } from '../ops/tasks.service';
-import { channelName, csvLine, dmKey, handlesIn, likePattern, Presence, presenceOf, preview } from './text';
+import { channelName, csvLine, dmKey, dndActive, handlesIn, likePattern, Presence, presenceOf, preview } from './text';
 
 const MAX_BODY = 4000;
 const MAX_GROUP = 9;                                         // including the person starting it
 const PAGE = 50;
 
-export interface PostInput { body: string; parent_id?: string; mentions?: string[]; mention_all?: boolean; attachments?: { file_id?: string; name?: string; url?: string; size_bytes?: number; content_type?: string }[]; link?: { entity_type: 'task' | 'project' | 'ticket' | 'lead'; entity_id: string } }
+export interface PostInput { body: string; parent_id?: string; mentions?: string[]; mention_all?: boolean; attachments?: { file_id?: string; name?: string; url?: string; size_bytes?: number; content_type?: string }[]; link?: { entity_type: 'task' | 'project' | 'ticket' | 'lead' | 'client' | 'sale'; entity_id: string } }
 
 /**
  * Team chat: channels (public, private, direct, group) with threads, reactions, mentions, pins and shared records. Staff only.
@@ -31,6 +31,55 @@ export class ChatService implements OnModuleInit {
 
   private isManager = (u: AuthUser) => this.policy.can(u, 'chat', 'manage');
   private canAnnounce = (u: AuthUser) => this.policy.can(u, 'chat', 'announce');
+
+  // ───────── Do not disturb (CHAT-06) ─────────
+
+  private async offset(): Promise<number> {
+    return Number(((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings as any)?.utc_offset_minutes ?? 60);
+  }
+
+  /** The people among these whose do-not-disturb is in force right now. */
+  async sleeping(ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const rows = await this.db.rows<any>(`SELECT user_id, enabled, until, quiet_from, quiet_to FROM chat_dnd WHERE user_id = ANY($1::uuid[])`, [ids]);
+    if (!rows.length) return new Set();
+    const off = await this.offset(), now = new Date();
+    return new Set(rows.filter((r) => dndActive(r, now, off)).map((r) => r.user_id as string));
+  }
+
+  /** Chat notifications go through here: people on do-not-disturb are not notified (their unread counts still build up in the app). */
+  private async quietly(userIds: (string | null | undefined)[], n: NotifyInput) {
+    const wanted = [...new Set(userIds.filter((x): x is string => !!x))];
+    if (!wanted.length) return;
+    const asleep = await this.sleeping(wanted);
+    await this.notifications.notify(wanted.filter((x) => !asleep.has(x)), n);
+  }
+
+  async getDnd(user: AuthUser) {
+    const r = await this.db.one<any>(`SELECT enabled, until, quiet_from, quiet_to FROM chat_dnd WHERE user_id = $1`, [user.id]);
+    const row = r ?? { enabled: false, until: null, quiet_from: null, quiet_to: null };
+    return { ...row, active: dndActive(row, new Date(), await this.offset()) };
+  }
+
+  /** Switches do-not-disturb on or off, optionally until a time (or for some minutes), and keeps an optional daily quiet window. */
+  async setDnd(user: AuthUser, i: { enabled: boolean; until?: string | null; minutes?: number; quiet_from?: string | null; quiet_to?: string | null }) {
+    const cur = await this.db.one<any>(`SELECT * FROM chat_dnd WHERE user_id = $1`, [user.id]);
+    let until: string | null = null;
+    if (i.enabled) {
+      if (i.minutes) until = new Date(Date.now() + i.minutes * 60000).toISOString();
+      else if (i.until) {
+        if (new Date(i.until).getTime() <= Date.now()) throw new BadRequestException('Choose a time in the future, or leave it blank to stay on until you switch it off');
+        until = new Date(i.until).toISOString();
+      }
+    }
+    const from = i.quiet_from === undefined ? cur?.quiet_from ?? null : i.quiet_from, to = i.quiet_to === undefined ? cur?.quiet_to ?? null : i.quiet_to;
+    if ((from === null) !== (to === null)) throw new BadRequestException('Give both the start and the end of the daily quiet hours, or neither');
+    await this.db.query(
+      `INSERT INTO chat_dnd (user_id, company_id, enabled, until, quiet_from, quiet_to, updated_at) VALUES ($1,$2,$3,$4,$5,$6,now())
+       ON CONFLICT (user_id) DO UPDATE SET enabled = EXCLUDED.enabled, until = EXCLUDED.until, quiet_from = EXCLUDED.quiet_from, quiet_to = EXCLUDED.quiet_to, updated_at = now()`,
+      [user.id, this.db.companyId, i.enabled, until, from, to]);
+    return this.getDnd(user);
+  }
 
   // ───────── Standing channels, kept in step with the org chart ─────────
 
@@ -147,7 +196,7 @@ export class ChatService implements OnModuleInit {
     await this.join(user.id, c.id, 'admin');
     for (const m of members) await this.join(m.id, c.id);
     await this.audit.record({ action: 'chat.channel_created', entity: 'chat_channel', entityId: c.id, after: { name, kind: i.kind, members: members.length + 1 } });
-    if (members.length) await this.notifications.notify(members.map((m) => m.id), { type: 'chat.added', title: `${user.fullName} added you to #${name}`, link: { channel_id: c.id } });
+    if (members.length) await this.quietly(members.map((m) => m.id), { type: 'chat.added', title: `${user.fullName} added you to #${name}`, link: { channel_id: c.id } });
     return c;
   }
 
@@ -219,7 +268,7 @@ export class ChatService implements OnModuleInit {
     const people = await this.activeUsers([...new Set(userIds)]);
     let added = 0;
     for (const p of people) added += (await this.db.query(`INSERT INTO chat_members (channel_id, user_id, company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [id, p.id, this.db.companyId])).rowCount ?? 0;
-    await this.notifications.notify(people.map((p) => p.id).filter((x) => x !== user.id), { type: 'chat.added', title: `${user.fullName} added you to #${c.name}`, link: { channel_id: id } });
+    await this.quietly(people.map((p) => p.id).filter((x) => x !== user.id), { type: 'chat.added', title: `${user.fullName} added you to #${c.name}`, link: { channel_id: id } });
     await this.audit.record({ action: 'chat.members_added', entity: 'chat_channel', entityId: id, meta: { added } });
     return { added };
   }
@@ -277,7 +326,8 @@ export class ChatService implements OnModuleInit {
       const deleted = !!r.deleted_at, rep = replies.find((x) => x.parent_id === r.id);
       return {
         id: r.id, seq: Number(r.seq), channel_id: r.channel_id, parent_id: r.parent_id, kind: r.kind, created_at: r.created_at, edited_at: r.edited_at, pinned: !!r.pinned_at,
-        author: { id: r.author_id, name: authors.find((a) => a.id === r.author_id)?.full_name ?? 'Former colleague' },
+        author: { id: r.author_id, name: r.source_author ?? authors.find((a) => a.id === r.author_id)?.full_name ?? 'Former colleague' },
+        ...(r.source ? { imported: r.source, imported_author: r.source_author ?? null } : {}),
         deleted, body: deleted ? null : r.body, mention_all: deleted ? false : r.mention_all,
         mentions: deleted ? [] : mentions.filter((x) => x.message_id === r.id).map((x) => ({ id: x.id, name: x.full_name })),
         reactions: deleted ? [] : reactions.filter((x) => x.message_id === r.id).map((x) => ({ emoji: x.emoji, count: x.n, mine: x.mine })),
@@ -293,6 +343,18 @@ export class ChatService implements OnModuleInit {
       case 'task': return (await this.tasks.requireTask(user, l.entity_id)).title;
       case 'project': return (await this.projects.requireProject(user, l.entity_id)).name;
       case 'ticket': { const t = await this.cx.visible(user, l.entity_id, 'view'); return `${t.ticket_no}: ${t.subject}`; }
+      case 'client': {
+        this.policy.require(user, 'crm', 'view');
+        const c = await this.db.one(`SELECT name FROM clients WHERE id = $1`, [l.entity_id]);
+        if (!c) throw new NotFoundException('Client not found');
+        return c.name;
+      }
+      case 'sale': {
+        const sc = this.policy.scopeSql(user, this.policy.require(user, 'crm', 'view'), 's.officer_id', 2);
+        const sale = await this.db.one(`SELECT s.sale_no, c.name AS client FROM sales s JOIN clients c ON c.id = s.client_id WHERE s.id = $1 AND ${sc.sql}`, [l.entity_id, ...sc.params]);
+        if (!sale) throw new NotFoundException('Sale not found');
+        return `${sale.sale_no} · ${sale.client}`;
+      }
       case 'lead': {
         const sc = this.policy.scopeSql(user, this.policy.require(user, 'crm', 'view'), 'l.assigned_to', 2);
         const lead = await this.db.one(`SELECT l.name FROM leads l WHERE l.id = $1 AND (${sc.sql}${this.policy.can(user, 'crm', 'assign') ? ' OR l.assigned_to IS NULL' : ''})`, [l.entity_id, ...sc.params]);
@@ -340,7 +402,7 @@ export class ChatService implements OnModuleInit {
     const link = { channel_id: channelId, message_id: msg.id, parent_id: msg.parent_id };
     const where = c.kind === 'dm' || c.kind === 'group' ? 'a direct message' : `#${c.name}`;
     const told = new Set<string>();
-    const tell = async (ids: string[], type: string, title: string) => { const fresh = ids.filter((x) => !told.has(x)); fresh.forEach((x) => told.add(x)); await this.notifications.notify(fresh, { type, title, body: preview(body), link }); };
+    const tell = async (ids: string[], type: string, title: string) => { const fresh = ids.filter((x) => !told.has(x)); fresh.forEach((x) => told.add(x)); await this.quietly(fresh, { type, title, body: preview(body), link }); };
     await tell(mentioned, 'chat.mention', `${user.fullName} mentioned you in ${where}`);
     if (i.mention_all) await tell([...members.keys()].filter((x) => x !== user.id && !members.get(x).muted), 'chat.mention_all', `${user.fullName} to everyone in #${c.name}`);
     if (c.kind === 'dm' || c.kind === 'group') await tell([...members.keys()].filter((x) => x !== user.id && !members.get(x).muted), 'chat.message', `${user.fullName}${c.kind === 'group' ? ' (group)' : ''}`);
@@ -382,7 +444,7 @@ export class ChatService implements OnModuleInit {
 
   async edit(user: AuthUser, id: string, i: { body: string; mentions?: string[] }) {
     const { msg, c } = await this.message(user, id, 'post');
-    if (msg.author_id !== user.id) throw new ForbiddenException('You can only edit your own messages');
+    if (msg.author_id !== user.id || msg.source_author) throw new ForbiddenException('You can only edit your own messages');
     if (msg.deleted_at) throw new ConflictException('That message was deleted');
     if (msg.kind === 'system') throw new BadRequestException('System messages cannot be edited');
     const body = (i.body ?? '').trim();
@@ -398,7 +460,7 @@ export class ChatService implements OnModuleInit {
     const now = [...wanted].filter((x) => members.has(x));
     await this.db.query(`DELETE FROM chat_mentions WHERE message_id = $1`, [id]);
     for (const x of now) await this.db.query(`INSERT INTO chat_mentions (message_id, user_id, company_id) VALUES ($1,$2,$3)`, [id, x, this.db.companyId]);
-    await this.notifications.notify(now.filter((x) => !had.has(x)), { type: 'chat.mention', title: `${user.fullName} mentioned you in ${c.name ? '#' + c.name : 'a direct message'}`, body: preview(body), link: { channel_id: c.id, message_id: id } });
+    await this.quietly(now.filter((x) => !had.has(x)), { type: 'chat.mention', title: `${user.fullName} mentioned you in ${c.name ? '#' + c.name : 'a direct message'}`, body: preview(body), link: { channel_id: c.id, message_id: id } });
     return (await this.hydrate([row], user.id))[0];
   }
 
@@ -479,7 +541,7 @@ export class ChatService implements OnModuleInit {
     return { ok: true };
   }
 
-  async presence(ids: string[]): Promise<{ user_id: string; status: Presence; clocked_in: boolean | null }[]> {
+  async presence(ids: string[]): Promise<{ user_id: string; status: Presence; clocked_in: boolean | null; dnd: boolean }[]> {
     if (!ids.length) return [];
     const off = Number(((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings as any)?.utc_offset_minutes ?? 60);
     const today = new Date(Date.now() + off * 60000).toISOString().slice(0, 10);
@@ -487,7 +549,8 @@ export class ChatService implements OnModuleInit {
       `SELECT u.id, p.last_seen_at, EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.id AND e.status <> 'exited') AS tracked,
               EXISTS (SELECT 1 FROM attendance_entries a WHERE a.user_id = u.id AND a.work_date = $2::date AND a.clock_out IS NULL) AS clocked_in
          FROM users u LEFT JOIN chat_presence p ON p.user_id = u.id WHERE u.status = 'active' AND u.id = ANY($1::uuid[])`, [ids, today]);
-    return rows.map((r) => ({ user_id: r.id, status: presenceOf({ tracked: r.tracked, clockedIn: r.clocked_in, lastSeen: r.last_seen_at ? new Date(r.last_seen_at) : null }), clocked_in: r.tracked ? r.clocked_in : null }));
+    const asleep = await this.sleeping(rows.map((r) => r.id));
+    return rows.map((r) => ({ user_id: r.id, status: presenceOf({ tracked: r.tracked, clockedIn: r.clocked_in, lastSeen: r.last_seen_at ? new Date(r.last_seen_at) : null }), clocked_in: r.tracked ? r.clocked_in : null, dnd: asleep.has(r.id) }));
   }
 
   // ───────── Administration: export, retention, access ─────────

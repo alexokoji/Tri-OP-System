@@ -40,3 +40,21 @@ export function csvLine(fields: unknown[]): string {
     return `"${s.replace(/"/g, '""')}"`;
   }).join(',');
 }
+
+export interface DndRow { enabled: boolean; until: Date | string | null; quiet_from: string | null; quiet_to: string | null }
+const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/**
+ * Whether a person's do-not-disturb is in force. It is on when they switched it on (until a time they chose, or until they switch it off),
+ * or when the company-local time is inside their daily quiet window (22:00 to 07:00 crosses midnight).
+ */
+export function dndActive(r: DndRow | null | undefined, now = new Date(), offsetMinutes = 60): boolean {
+  if (!r) return false;
+  if (r.enabled && (!r.until || new Date(r.until).getTime() > now.getTime())) return true;
+  if (r.quiet_from && r.quiet_to) {
+    const local = new Date(now.getTime() + offsetMinutes * 60000);
+    const mins = local.getUTCHours() * 60 + local.getUTCMinutes(), from = hm(r.quiet_from), to = hm(r.quiet_to);
+    if (from === to) return false;
+    return from < to ? mins >= from && mins < to : mins >= from || mins < to;
+  }
+  return false;
+}
