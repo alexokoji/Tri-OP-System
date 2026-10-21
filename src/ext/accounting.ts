@@ -1,23 +1,26 @@
 import { APP_INTERCEPTOR } from '@nestjs/core';
-import { AccountingController } from '../modules/accounting/accounting.controller';
-import { AssetsService } from '../modules/accounting/assets.service';
-import { BankService } from '../modules/accounting/bank.service';
-import { CloseService } from '../modules/accounting/close.service';
-import { AccountingDemoInterceptor } from '../modules/accounting/demo.interceptor';
-import { PayablesService } from '../modules/accounting/payables.service';
-import { PayrollJournalService } from '../modules/accounting/payroll-journal.service';
-import { AccountingSetupService } from '../modules/accounting/setup.service';
-import { StatementsService } from '../modules/accounting/statements.service';
-import { TaxService } from '../modules/accounting/tax.service';
-import { AccountingSeedService } from '../seed/accounting.seed';
+
+/**
+ * The permission catalog imports this file while it is still loading, so nothing here may import (even indirectly) the policy service or the catalog
+ * at load time. The classes are therefore required when app.module reads the arrays, by which time everything is loaded.
+ */
+function lazy(load: () => any[]): any[] {
+  let cache: any[] | undefined;
+  const get = () => (cache ??= load());
+  return new Proxy([] as any[], { get: (_t, p) => Reflect.get(get(), p), has: (_t, p) => Reflect.has(get(), p), ownKeys: () => Reflect.ownKeys(get()), getOwnPropertyDescriptor: (_t, p) => Reflect.getOwnPropertyDescriptor(get(), p) });
+}
 
 /** Extra controllers and providers for the accounting area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = [AccountingController];
-export const providers: any[] = [
-  AccountingSetupService, PayablesService, BankService, StatementsService, CloseService, TaxService, PayrollJournalService, AssetsService, AccountingSeedService,
-  // Listed here, ahead of the tenant interceptor, so the demo seed runs before a request's transaction opens
-  { provide: APP_INTERCEPTOR, useClass: AccountingDemoInterceptor },
-];
+export const controllers: any[] = lazy(() => [require('../modules/accounting/accounting.controller').AccountingController]);
+export const providers: any[] = lazy(() => {
+  const m = (f: string) => require(`../modules/accounting/${f}`);
+  return [
+    m('setup.service').AccountingSetupService, m('payables.service').PayablesService, m('bank.service').BankService, m('statements.service').StatementsService, m('close.service').CloseService,
+    m('tax.service').TaxService, m('payroll-journal.service').PayrollJournalService, m('assets.service').AssetsService, require('../seed/accounting.seed').AccountingSeedService,
+    // Listed ahead of the tenant interceptor, so the demo seed runs before a request's transaction opens
+    { provide: APP_INTERCEPTOR, useClass: m('demo.interceptor').AccountingDemoInterceptor },
+  ];
+});
 
 /** New permission modules for this area and the grants each role gets (merged into the permission catalog). */
 export const permissions: {
