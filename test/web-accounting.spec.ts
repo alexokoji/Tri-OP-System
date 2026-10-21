@@ -48,6 +48,7 @@ describe('Accounting: payables (ACC-02)', () => {
     const b = await c.patch(F1, `/accounting/vendors/${vendor.id}`, { bank_account_no: '0111111111' });
     expect(b.status).toBe(200);
     expect(b.body).toMatchObject({ status: 'pending', approval_request_id: expect.any(String) });
+    expect((await c.post(F1, '/accounting/bills', { vendor_id: vendor.id, description: 'While waiting', bill_date: day(), lines: [{ description: 'x', unit_cost_kobo: 100 }] })).status).toBe(422);
     expect((await c.post(F2, `/approvals/${b.body.approval_request_id}/approve`, {})).status).toBe(201);
   });
 
