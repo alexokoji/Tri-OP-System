@@ -251,11 +251,11 @@ describe('Growth: appraisals, digest, learning, chat and realtors', () => {
   // ───────────────────────── Learning ─────────────────────────
   describe('Learning (LND-02, 04, 07, 10) and super admin visibility', () => {
     let programme: any; let paper: any;
-    it('lets the super admin (IT, who manages learning) and the auditor see learning, and others as before', async () => {
+    it('lets the super admin (IT, who manages learning) open learning, without reading people's results', async () => {
       expect((await c.get(ADMIN, '/learning/programmes')).status).toBe(200);
       expect((await c.get(ADMIN, '/learning/me')).status).toBe(200);
-      expect((await c.get(AUD, '/learning/programmes')).status).toBe(200);
-      expect((await c.get(AUD, '/learning/reading-assignments')).status).toBe(200);
+      expect((await c.get(ADMIN, '/learning/reading-assignments')).status).toBe(200);
+      expect((await c.get(ADMIN, `/learning/people/${await id(S1)}`)).status).toBe(403);       // people's individual results stay with HR, managers and executives
       expect((await c.post(AUD, '/learning/programmes', { title: 'Auditor programme', quarter: '2026-Q4' })).status).toBe(403);
       programme = (await c.post(HR, '/learning/programmes', { title: 'Paper programme', quarter: '2026-Q4', audience: { type: 'users', ids: [await id(S1), await id(S2), await id(STAFF)] } })).body;
       expect(programme.id).toBeTruthy();

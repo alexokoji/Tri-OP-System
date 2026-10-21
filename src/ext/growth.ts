@@ -43,9 +43,8 @@ export const permissions: {
   grants: Object.fromEntries(ALL_ROLES.map((r) => {
     const g: Record<string, string[]> = { appraisals: r === 'hr_officer' ? ['view', 'manage', 'calibrate'] : ['group_executive', 'company_executive'].includes(r) ? ['view', 'calibrate'] : ['view'] };
     if (['group_executive', 'company_executive', 'operations_director', 'auditor', 'hr_officer'].includes(r)) g.digest = r === 'auditor' || r === 'hr_officer' ? ['view'] : ['view', 'manage'];
-    // IT manages learning, so it can also open it; the auditor reads it, as everything else
-    if (r === 'super_admin') g.learning = ['view', 'results', 'manage'];
-    if (r === 'auditor') { g.learning = ['view', 'results']; g.performance = ['view']; }
+    // IT manages learning, so it can also open it (programmes, sessions, reading). People's individual results stay with HR, managers and executives.
+    if (r === 'super_admin') g.learning = ['view', 'manage'];
     return [r, g];
   })),
   scopes: Object.fromEntries(ALL_ROLES.map((r) => [r, { appraisals: WIDE_APPRAISALS.includes(r) ? 'company' as const : 'own' as const }])),
