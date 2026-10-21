@@ -1,3 +1,9 @@
+import { permissions as permFinance } from '../../ext/finance';
+import { permissions as permAccounting } from '../../ext/accounting';
+import { permissions as permInventory } from '../../ext/inventory';
+import { permissions as permPlatform } from '../../ext/platform';
+import { permissions as permPeople } from '../../ext/people';
+import { permissions as permGrowth } from '../../ext/growth';
 export type Scope = 'own' | 'team' | 'department' | 'company';
 export const SCOPE_RANK: Record<Scope, number> = { own: 1, team: 2, department: 3, company: 4 };
 
@@ -164,6 +170,15 @@ export const DEFAULT_ROLES: RoleDef[] = [
     }
   }
 })();
+
+// Permissions declared by the area extensions (src/ext/*.ts) join the catalog and the default roles here.
+for (const x of [permFinance, permAccounting, permInventory, permPlatform, permPeople, permGrowth]) {
+  Object.assign(MODULES, x.modules);
+  for (const r of DEFAULT_ROLES) {
+    const g = x.grants[r.key]; if (g) r.grants = { ...r.grants, ...g };
+    const sc = x.scopes?.[r.key]; if (sc) r.scopeOverrides = { ...r.scopeOverrides, ...sc };
+  }
+}
 
 export const DEFAULT_PIPELINE = [
   { key: 'new', name: 'New', is_won: false, is_lost: false },
