@@ -90,8 +90,8 @@ function valid(y: number, m: number, d: number): string | null {
 }
 
 /** "20 & 25" → ["20", "25"]. The allocation sheet puts several plots in one cell; each becomes its own row. */
-export function splitCell(text: string): string[] {
-  return String(text ?? '').split(/\s*(?:&|\+|\band\b|,|;|\n)\s*/i).map((s) => s.trim()).filter(Boolean);
+export function splitCell(text: string, commas = true): string[] {
+  return String(text ?? '').split(commas ? /\s*(?:&|\+|\band\b|,|;|\n)\s*/i : /\s*(?:&|\+|\band\b|;|\n)\s*/i).map((s) => s.trim()).filter(Boolean);
 }
 
 export function truthy(text: string): boolean {

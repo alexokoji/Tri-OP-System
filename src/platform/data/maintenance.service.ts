@@ -124,7 +124,7 @@ export class MaintenanceService {
     if (!keep) throw new NotFoundException('The client to keep was not found');
     const refs = await this.db.rows<{ table_name: string }>(
       `SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
-        WHERE c.table_schema = current_schema() AND c.column_name = 'client_id' AND c.table_name NOT IN ('clients')`);
+        WHERE c.table_schema = current_schema() AND c.column_name = 'client_id' AND c.table_name NOT IN ('clients') AND has_table_privilege(quote_ident(c.table_name), 'UPDATE')`);   // append-only tables keep pointing at the old record, which stays in the recycle bin
     const results: any[] = [];
     for (const id of ids) {
       const dup = await this.db.one<any>(`SELECT * FROM clients WHERE id = $1 ${soft ? 'AND deleted_at IS NULL' : ''} FOR UPDATE`, [id]);

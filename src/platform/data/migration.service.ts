@@ -83,9 +83,9 @@ export class MigrationService {
             if (!estateName) { plan.err(s, n, `row ${n}`, 'Estate is missing (use an Estate column or one tab per estate)'); continue; }
             const plotNos = splitCell(plotCell);
             if (!plotNos.length) { plan.err(s, n, `${estateName}`, 'Plot number is missing'); continue; }
-            const sizeCell = pick(r, 'size_sqm', 'size', 'sqm', 'plot_size', 'area'); const sizes = splitCell(sizeCell);
-            const priceCell = pick(r, 'price_sold', 'sold_price', 'price_sold_', 'amount_sold'); const prices = splitCell(priceCell);
-            const listCell = pick(r, 'price_list', 'list_price', 'price'); const lists = splitCell(listCell);
+            const sizeCell = pick(r, 'size_sqm', 'size', 'sqm', 'plot_size', 'area'); const sizes = splitCell(sizeCell, false);
+            const priceCell = pick(r, 'price_sold', 'sold_price', 'price_sold_', 'amount_sold'); const prices = splitCell(priceCell, false);
+            const listCell = pick(r, 'price_list', 'list_price', 'price'); const lists = splitCell(listCell, false);
             const status = plotStatus(pick(r, 'status', 'plot_status'));
             if (!status) { plan.err(s, n, `${estateName} ${plotNos.join(' & ')}`, `Status "${pick(r, 'status', 'plot_status')}" is not Available, Reserved or Sold`); continue; }
             const owner = pick(r, 'owner', 'client', 'allocated_to', 'name', 'owner_name');
