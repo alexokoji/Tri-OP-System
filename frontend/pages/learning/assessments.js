@@ -9,9 +9,10 @@ function lndAssessments() {
     else { if (a.my) out.push(`<a href="#" data-act="asm.result" data-id="${a.my.id}">${spill('Scored ' + a.my.score + '%', a.my.passed ? 'ok' : 'bad')}</a>`); else if (a.waiting) out.push(`<a href="#" data-act="asm.result" data-id="${a.waiting.id}">${spill('Waiting for marking', 'warn')}</a>`);
       if (a.open && a.attemptsLeft > 0) out.push(`<button class="btn sm ${a.myAttempts.length ? '' : 'primary'}" data-act="asm.take" data-id="${a.id}">${a.myAttempts.length ? 'Try again' : 'Start test'}</button>`);
       else if (!a.myAttempts.length && a.status === 'closed') out.push(spill('Closed', 'bad')); }
+    if (a.paper && (lndW() || perm('learning', 'grade'))) out.push(`<button class="btn sm primary" data-act="asm.scores" data-id="${a.id}">${a.status === 'closed' ? 'View scores' : 'Enter scores'}</button>`);
     if (lndW() && a.status === 'published') out.push(`<button class="btn sm" data-act="asm.close" data-id="${a.id}">Close</button>`);
     return `<div class="row" style="gap:6px;justify-content:flex-end">${out.join('')}</div>`; };
-  return table({ id: 'asm', title: 'Assessments', rows, ph: 'Search assessments', tools: (perm('learning', 'grade') ? `<button class="btn sm" data-act="asm.queue">Mark short answers${q ? ' (' + q + ')' : ''}</button>` : '') + (lndW() ? `<button class="btn sm" data-act="asm.paper">Enter paper exam scores</button><button class="btn sm" data-act="asm.import">${icon('upload', 'sm')} Import past results</button><button class="btn sm primary" data-act="asm.new">${icon('plus', 'sm')} New test</button>` : ''), cols: [{ k: 'title', l: 'Assessment', r: a => `<div class="cellmain"><b>${esc(a.title)}</b><span>${esc(a.prog)} · ${esc(a.kind || 'Online')}${a.closes ? ' · closes ' + fmtDate(a.closes) : ''}</span></div>`, x: a => a.title }, { k: 'n', l: 'Question bank', num: true, r: a => a.n + ' (draw ' + (a.count || a.n) + ')' }, { k: 'minutes', l: 'Time', num: true, r: a => a.minutes + ' min' }, { k: 'pass', l: 'Pass mark', num: true, r: a => a.pass + '%' }, { k: 'taken', l: 'Taken', num: true }, { k: 'a', l: '', r: act, x: () => '' }] });
+  return table({ id: 'asm', title: 'Assessments', rows, ph: 'Search assessments', tools: (perm('learning', 'grade') ? `<button class="btn sm" data-act="asm.queue">Mark short answers${q ? ' (' + q + ')' : ''}</button>` : '') + (lndW() ? `<button class="btn sm" data-act="asm.paper">Enter paper exam scores</button><button class="btn sm" data-act="asm.import">${icon('upload', 'sm')} Import past results</button><button class="btn sm primary" data-act="asm.new">${icon('plus', 'sm')} New test</button>` : ''), cols: [{ k: 'title', l: 'Assessment', r: a => `<div class="cellmain"><b>${esc(a.title)}</b><span>${esc(a.prog)} · ${esc(a.kind || 'Online')}${a.closes ? ' · closes ' + fmtDate(a.closes) : ''}</span></div>`, x: a => a.title }, { k: 'n', l: 'Question bank', num: true, r: a => a.paper ? 'Paper · out of ' + a.maxScore : a.n + ' (draw ' + (a.count || a.n) + ')' }, { k: 'minutes', l: 'Time', num: true, r: a => a.paper ? '—' : a.minutes + ' min' }, { k: 'pass', l: 'Pass mark', num: true, r: a => a.pass + '%' }, { k: 'taken', l: 'Taken', num: true }, { k: 'a', l: '', r: act, x: () => '' }] });
 }
 /* The bank is written one question per line; it becomes a question bank on the server, and the test draws from it. */
 function parseBank(text) {
@@ -65,5 +66,59 @@ ACT['asm.result'] = el => API.get('/learning/attempts/' + el.dataset.id).then(t 
 /* Marking short answers: the queue of submitted attempts with answers a person must mark. */
 ACT['asm.queue'] = () => openDrawer(() => { const q = DB.q('lndQueue'); return { title: 'Mark short answers', body: q.length ? q.map(t => `<div class="tilebtn" style="margin-bottom:8px;cursor:default;align-items:flex-start"><span class="grow"><b style="font-weight:500">${esc(t.person)}</b> <span class="small muted">${esc(t.assessment)} · attempt ${t.attempt_no} · ${ago(ms(t.submitted_at))}</span>${t.to_mark.map(m => `<div class="small" style="margin-top:6px"><b style="font-weight:500">${esc(m.prompt)}</b> <span class="muted">(${m.points} points)</span><div style="white-space:pre-wrap">${esc(m.answer || '—')}</div></div>`).join('')}</span>${t.user_id === SESS.uid ? '' : `<button class="btn sm primary" data-act="asm.mark" data-id="${t.id}">Mark</button>`}</div>`).join('') : emptyState('Nothing waiting to be marked.', 'check'), foot: '<button class="btn" data-act="ov.close">Close</button>' }; }, { wide: true });
 ACT['asm.mark'] = el => { const t = DB.q('lndQueue').find(x => x.id === el.dataset.id); if (!t) return; openForm({ title: 'Mark · ' + esc(t.person), fields: t.to_mark.map((m, i) => ({ n: 'm' + i, l: m.prompt + ' (out of ' + m.points + ')', t: 'number', req: true, min: 0, max: m.points, hint: 'Answer: ' + (m.answer || '—') })), onSubmit: v => { const marks = Object.fromEntries(t.to_mark.map((m, i) => [m.question_id, +v['m' + i]])); apiAct(() => API.put('/learning/attempts/' + t.id + '/grade', { marks }), { reload: ['lndQueue', 'attempts', 'assessments', 'lndResults'], ok: r => r.status === 'graded' ? 'Marked: ' + r.percent + '% (' + (r.passed ? 'passed' : 'not passed') + '). ' + t.person + ' has been told.' : 'Marks saved' }); } }); };
-ACT['asm.paper'] = () => notYet('Entering paper exam scores');
-ACT['asm.import'] = () => notYet('Importing past results');
+/* Appended to the learning assessments screen: paper exam scores (LND-04) and importing past records (LND-10). */
+/* Paper exams (LND-04): the learning team enters each person's mark for an exam sat on paper, such as the quarterly CAVE exam. */
+ACT['asm.paper'] = () => {
+  const progs = DB.q('programmes').filter(p => p.status !== 'closed');
+  openForm({ title: 'Enter paper exam scores', fields: [
+    { n: 'programmeId', l: 'Programme', t: 'select', req: true, reform: true, o: progs.map(p => [p.id, p.name + ' · ' + p.quarter]) },
+    { n: 'exam', l: 'Exam', t: 'select', req: true, blank: false, reform: true, o: v => [['new', 'A new paper exam']].concat(DB.q('assessments').filter(a => a.paper && a.programmeId === v.programmeId && a.status !== 'closed').map(a => [a.id, a.title + ' (out of ' + a.maxScore + ')'])) },
+    { n: 'title', l: 'Exam title', req: true, show: v => v.exam === 'new', ph: 'e.g. CAVE exam Q4' },
+    { n: 'max', l: 'Total marks', t: 'number', req: true, min: 1, half: true, show: v => v.exam === 'new' }, { n: 'pass', l: 'Pass mark %', t: 'number', min: 1, max: 100, half: true, show: v => v.exam === 'new' },
+    { n: 'held', l: 'Date sat', t: 'date', show: v => v.exam === 'new' },
+  ], vals: { exam: 'new', max: 100, pass: 50, held: today() }, submit: 'Next: enter the marks', onSubmit: v => {
+    if (v.exam !== 'new') { lndPaperEntry(v.exam); return; }
+    apiAct(() => API.post('/learning/programmes/' + v.programmeId + '/paper-exams', { title: v.title, max_score: +v.max, pass_mark: v.pass ? +v.pass : undefined, held_on: v.held || undefined }), { reload: ['assessments'], ok: 'Paper exam created', render: false }).then(a => { if (a) lndPaperEntry(a.id); });
+  } });
+};
+ACT['asm.scores'] = el => lndPaperEntry(el.dataset.id);
+async function lndPaperEntry(id) {
+  let d; try { d = await API.get('/learning/assessments/' + id + '/paper-scores'); } catch (e) { return toast(e.message, 'bad'); }
+  await DB.ensure(['programmes', 'assessments']);
+  const a = DB.get('assessments', id); const prog = DB.get('programmes', a ? a.programmeId : ''); const have = Object.fromEntries(d.data.map(x => [x.user_id, x]));
+  const people = coUsers().filter(u => u.id !== SESS.uid && (have[u.id] || !prog || inTarget(prog, u.id)) && u.role !== 'auditor');
+  const closed = (a && a.status === 'closed') || (prog && prog.status === 'closed');
+  openForm({ title: esc(d.assessment.title) + ' · marks out of ' + d.assessment.max_score, wide: true, submit: closed ? 'Close' : 'Save marks',
+    fields: people.map(u => ({ n: 's_' + u.id, l: u.name, t: 'number', min: 0, max: d.assessment.max_score, half: true, ...(have[u.id] && have[u.id].entered_by ? { hint: 'Entered by ' + have[u.id].entered_by } : {}) })).concat([{ n: 'sat', l: 'Date sat', t: 'date' }]),
+    vals: { ...Object.fromEntries(d.data.map(x => ['s_' + x.user_id, x.score])), sat: day(d.assessment.held_on) || today() },
+    onSubmit: v => {
+      if (closed) return;
+      const scores = people.filter(u => v['s_' + u.id] !== '' && v['s_' + u.id] != null && (!have[u.id] || +v['s_' + u.id] !== have[u.id].score)).map(u => ({ user_id: u.id, score: +v['s_' + u.id] }));
+      if (!scores.length) { toast('Nothing new to save. Fill in a mark for at least one person.', 'warn'); return false; }
+      apiAct(() => API.put('/learning/assessments/' + id + '/paper-scores', { scores, sat_on: v.sat || undefined }), { reload: ['assessments', 'attempts', 'lndResults', 'lndMe'], ok: r => r.entered + ' entered, ' + r.corrected + ' corrected. People have been told their result.' });
+    } });
+}
+
+/* Importing past CAVE results and training records from a CSV file (LND-10): check first, then import. */
+let LNDIMP = null;
+ACT['asm.import'] = () => {
+  LNDIMP = { kind: 'results', text: '', name: '', ok: false };
+  openModal({ title: 'Import past results', wide: true, live: false, body: `<p class="muted" style="margin-bottom:12px">Bring in past CAVE exam results or training records from a CSV file. The file is checked first and nothing is saved until you import. A person and exam already recorded are skipped, so running it twice does no harm.</p><div class="fld"><label>What are you importing?</label><select id="imp-kind" data-on="imp.kind"><option value="results">Past CAVE exam results</option><option value="training">Past training records</option></select></div><div class="fld" style="margin-top:10px"><label>CSV file</label><input type="file" id="imp-file" accept=".csv,text/csv,text/plain" data-on="imp.file"></div><p class="small" style="margin:8px 0"><a href="#" data-act="imp.tpl">Download a sample file</a> for the columns to use. <span id="imp-cols" class="muted"></span></p><div id="imp-report"></div>`,
+    foot: `<button class="btn" data-act="ov.close">Close</button><button class="btn" data-act="imp.check">Check the file</button><button class="btn primary" id="imp-go" data-act="imp.go" disabled>Import</button>` });
+  impCols();
+};
+const impCols = () => { const el = $('#imp-cols'); if (el) el.textContent = LNDIMP.kind === 'results' ? 'Columns: Email (or Employee number or Name), Exam, Quarter, Score, Max score, Date.' : 'Columns: Email (or Employee number or Name), Training, Quarter, Completed on, Score, Hours, Provider.'; };
+ACT['imp.kind'] = el => { LNDIMP.kind = el.value; LNDIMP.ok = false; impCols(); const g = $('#imp-go'); if (g) g.disabled = true; const r = $('#imp-report'); if (r) r.innerHTML = ''; };
+ACT['imp.file'] = el => { const f = el.files && el.files[0]; LNDIMP.ok = false; const g = $('#imp-go'); if (g) g.disabled = true; if (!f) return; LNDIMP.name = f.name; const rd = new FileReader(); rd.onload = () => { LNDIMP.text = String(rd.result || ''); ACT['imp.check'](); }; rd.readAsText(f); };
+ACT['imp.tpl'] = async () => { try { const t = await API.get('/learning/import/template', { kind: LNDIMP.kind }); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t.content], { type: 'text/csv' })); a.download = t.filename; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(e.message, 'bad'); } };
+const impReport = r => `<div class="alert ${r.errors.length ? '' : 'ok'}" style="margin-top:8px">${icon(r.errors.length ? 'warn' : 'check', 'sm')}<span>${r.dry_run ? 'Checked' : 'Imported'} ${r.rows} rows: <b>${r.dry_run ? r.would_import : r.imported}</b> ${r.dry_run ? 'can be imported' : 'imported'}, ${r.duplicates} already recorded, ${r.errors.length} with problems.${r.created && (r.created.programmes || r.created.exams) ? ` ${r.dry_run ? 'Will create' : 'Created'} ${r.created.programmes} programme(s) and ${r.created.exams} exam(s).` : ''}${(r.unknown_columns || []).length ? ' Columns not used: ' + r.unknown_columns.map(esc).join(', ') + '.' : ''}</span></div>${r.errors.length ? `<div style="margin-top:8px;max-height:160px;overflow:auto"><table class="tbl"><tbody>${r.errors.slice(0, 50).map(e => `<tr><td>Row ${e.row}</td><td>${esc(e.message)}</td></tr>`).join('')}</tbody></table></div>` : ''}${r.preview.length ? `<div style="margin-top:8px;max-height:200px;overflow:auto"><table class="tbl"><tbody>${r.preview.slice(0, 40).map(p => `<tr><td>${esc(p.person)}</td><td>${esc(p.title)}</td><td>${esc(p.quarter || '')}</td><td>${esc(p.result)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+ACT['imp.check'] = async () => {
+  if (!LNDIMP.text) return toast('Choose a CSV file first.', 'warn');
+  try { const r = await API.post('/learning/import', { kind: LNDIMP.kind, csv: LNDIMP.text, dry_run: true, filename: LNDIMP.name }); $('#imp-report').innerHTML = impReport(r); LNDIMP.ok = r.would_import > 0; const g = $('#imp-go'); if (g) g.disabled = !LNDIMP.ok; if (!r.would_import) toast(r.errors.length ? 'Nothing can be imported yet. Fix the rows listed.' : 'Everything in this file is already recorded.', 'warn'); }
+  catch (e) { toast(e.message, 'bad'); }
+};
+ACT['imp.go'] = async () => {
+  if (!LNDIMP.ok) return;
+  try { const r = await API.post('/learning/import', { kind: LNDIMP.kind, csv: LNDIMP.text, dry_run: false, filename: LNDIMP.name }); $('#imp-report').innerHTML = impReport(r); LNDIMP.ok = false; const g = $('#imp-go'); if (g) g.disabled = true; toast(r.imported + ' records imported'); DB.invalidate(['programmes', 'assessments', 'attempts', 'lndResults', 'lndMe']); }
+  catch (e) { toast(e.message, 'bad'); }
+};
