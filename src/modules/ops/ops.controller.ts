@@ -17,6 +17,7 @@ const recurrence = z.object({
 class RecurringDto extends createZodDto(z.object({
   title: z.string().min(2).max(300), description: z.string().max(5000).optional(), assignee_id: z.string().uuid().optional(), project_id: z.string().uuid().optional(),
   priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(), recurrence, due_after_hours: z.number().int().min(1).max(720).optional(), checklist: z.array(z.string().min(1)).max(30).optional(),
+  task_id: z.string().uuid().optional(),
 })) {}
 class RecurringPatchDto extends createZodDto(z.object({ active: z.boolean(), title: z.string().min(2), assignee_id: z.string().uuid(), recurrence, due_after_hours: z.number().int().min(1).max(720) }).partial()) {}
 class ZohoDto extends createZodDto(z.object({ tasks_csv: z.string().min(10), comments_csv: z.string().optional(), dry_run: z.boolean().default(false) })) {}
@@ -77,6 +78,9 @@ export class OpsController {
 
   @Get('time/timesheet') @Can('time', 'log')
   timesheet(@CurrentUser() u: AuthUser, @Query('week') week = today(), @Query('user_id') userId?: string) { return this.time.timesheet(u, userId ?? u.id, week); }
+
+  @Get('time/timesheets') @Can('time', 'log')
+  async timesheets(@CurrentUser() u: AuthUser) { return { data: await this.time.timesheets(u) }; }
 
   @Post('time/timesheet/submit') @Can('time', 'log')
   submit(@Body() dto: SubmitDto, @CurrentUser() u: AuthUser) { return this.time.submit(u, dto.week ?? today()); }

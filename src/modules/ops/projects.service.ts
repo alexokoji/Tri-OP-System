@@ -89,6 +89,8 @@ export class ProjectsService {
     if (q.q) { p.push(`%${q.q}%`); w.push(`(p.name ILIKE $${p.length} OR p.code ILIKE $${p.length})`); }
     return this.db.rows(
       `SELECT p.id, p.code, p.name, p.status, p.start_date, p.due_date, p.owner_id, u.full_name AS owner, d.name AS department, p.budget_kobo,
+              p.description, p.department_id, p.linked_type, p.linked_id, p.created_by, p.created_at,
+              coalesce((SELECT array_agg(m.user_id) FROM project_members m WHERE m.project_id = p.id), '{}') AS member_ids,
               count(t.id) FILTER (WHERE t.status <> 'cancelled')::int AS tasks, count(t.id) FILTER (WHERE t.status = 'done')::int AS done,
               count(t.id) FILTER (WHERE t.status IN ('open','in_progress','in_review','blocked') AND t.due_at < now())::int AS overdue
          FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN departments d ON d.id = p.department_id LEFT JOIN tasks t ON t.project_id = p.id
@@ -114,7 +116,7 @@ export class ProjectsService {
 
   async update(id: string, patch: Record<string, any>, user: AuthUser) {
     const before = await this.requireEditor(user, id);
-    const allowed = ['name', 'description', 'owner_id', 'department_id', 'start_date', 'due_date', 'budget_kobo', 'enforce_dependencies'];
+    const allowed = ['name', 'description', 'owner_id', 'department_id', 'start_date', 'due_date', 'budget_kobo', 'enforce_dependencies', 'linked_type'];
     const sets: string[] = []; const p: any[] = [id];
     for (const k of allowed) if (patch[k] !== undefined) { p.push(patch[k]); sets.push(`${k} = $${p.length}`); }
     if (patch.start_date && patch.due_date && patch.due_date < patch.start_date) throw new BadRequestException('Due date is before the start date');
@@ -214,10 +216,10 @@ export class ProjectsService {
 
   // ───────── Discussion and activity (OPS-11) ─────────
 
-  async comment(id: string, body: string, parentId: string | undefined, user: AuthUser) {
+  async comment(id: string, body: string, parentId: string | undefined, user: AuthUser, explicitMentions: string[] = []) {
     const p = await this.requireProject(user, id);
     if (parentId && !(await this.db.one(`SELECT 1 FROM project_comments WHERE id = $1 AND project_id = $2`, [parentId, id]))) throw new BadRequestException('That comment is not in this project');
-    const mentions = await this.tasks.parseMentions(body);
+    const mentions = await this.tasks.parseMentions(body, explicitMentions);
     const c = await this.db.one(`INSERT INTO project_comments (company_id, project_id, parent_id, author_id, body, mentions) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [this.db.companyId, id, parentId ?? null, user.id, body, mentions]);
     const members = await this.db.rows<{ user_id: string }>(`SELECT user_id FROM project_members WHERE project_id = $1`, [id]);
     await this.notifications.notify(mentions.filter((m) => m !== user.id), { type: 'project.mentioned', title: `${user.fullName} mentioned you in ${p.code}`, body: body.slice(0, 140), link: { project_id: id } });
@@ -227,7 +229,7 @@ export class ProjectsService {
 
   async discussion(id: string, user: AuthUser) {
     await this.requireProject(user, id);
-    const rows = await this.db.rows(`SELECT c.id, c.parent_id, c.body, c.mentions, c.created_at, u.full_name AS author FROM project_comments c JOIN users u ON u.id = c.author_id WHERE c.project_id = $1 ORDER BY c.created_at`, [id]);
+    const rows = await this.db.rows(`SELECT c.id, c.parent_id, c.body, c.mentions, c.created_at, c.author_id, u.full_name AS author FROM project_comments c JOIN users u ON u.id = c.author_id WHERE c.project_id = $1 ORDER BY c.created_at`, [id]);
     return rows.filter((r: any) => !r.parent_id).map((r: any) => ({ ...r, replies: rows.filter((x: any) => x.parent_id === r.id) }));
   }
 
@@ -260,6 +262,14 @@ export class ProjectsService {
     await this.audit.record({ action: 'issue.updated', entity: 'issue', entityId: issueId, before: { status: cur.status, owner_id: cur.owner_id, severity: cur.severity }, after: { status: row.status, owner_id: row.owner_id, severity: row.severity } });
     if (patch.owner_id && patch.owner_id !== cur.owner_id) await this.notifications.notify([patch.owner_id], { type: 'issue.assigned', title: `Issue assigned to you: ${row.title}`, link: { project_id: id, issue_id: issueId } });
     return row;
+  }
+
+  /** Issues across every project the caller can see. */
+  async allIssues(user: AuthUser, status?: string) {
+    const v = this.tasks.projectVisibility(user, 'p', 2);
+    return this.db.rows(`SELECT i.*, o.full_name AS owner, r.full_name AS reported_by_name, p.code AS project_code, p.name AS project_name FROM issues i JOIN projects p ON p.id = i.project_id
+      LEFT JOIN users o ON o.id = i.owner_id LEFT JOIN users r ON r.id = i.reported_by
+      WHERE ($1::text IS NULL OR i.status = ANY(string_to_array($1, ','))) AND ${v.sql} ORDER BY i.created_at DESC LIMIT 500`, [status ?? null, ...v.params]);
   }
 
   async listIssues(id: string, user: AuthUser, status?: string) {

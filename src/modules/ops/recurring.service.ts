@@ -5,18 +5,20 @@ import { AuthUser } from '../../platform/auth/auth.types';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { nextOccurrence, Recurrence, validateRecurrence } from './recurrence';
+import { TasksService } from './tasks.service';
 
 /** Recurring tasks and checklists (OPS-05): daily site checks, month-end close, weekly reviews. */
 @Injectable()
 export class RecurringService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private tasks: TasksService) {}
 
   private async offset(): Promise<number> {
     return Number(((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings as any)?.utc_offset_minutes ?? 60);
   }
 
-  async create(i: { title: string; description?: string; assignee_id?: string; project_id?: string; priority?: string; recurrence: Recurrence; due_after_hours?: number; checklist?: string[] }, user: AuthUser) {
+  async create(i: { title: string; description?: string; assignee_id?: string; project_id?: string; priority?: string; recurrence: Recurrence; due_after_hours?: number; checklist?: string[]; task_id?: string }, user: AuthUser) {
     const problem = validateRecurrence(i.recurrence);
+    if (i.task_id) await this.tasks.requireTask(user, i.task_id);
     if (problem) throw new BadRequestException(problem);
     const assignee = i.assignee_id ?? user.id;
     if (assignee !== user.id) this.policy.require(user, 'tasks', 'assign');
@@ -27,6 +29,7 @@ export class RecurringService {
       `INSERT INTO recurring_rules (company_id, title, description, assignee_id, project_id, priority, recurrence, due_after_hours, checklist, next_run_at, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [this.db.companyId, i.title, i.description ?? null, assignee, i.project_id ?? null, i.priority ?? 'normal', JSON.stringify(rule), i.due_after_hours ?? 24, JSON.stringify(i.checklist ?? []), next.toISOString(), user.id]);
+    if (i.task_id) await this.db.query(`UPDATE tasks SET recurring_rule_id = $2 WHERE id = $1`, [i.task_id, row.id]);     // the task it was made from shows that it repeats
     await this.audit.record({ action: 'recurring_task.created', entity: 'recurring_rule', entityId: row.id, after: { title: i.title, recurrence: rule } });
     return row;
   }
