@@ -114,13 +114,13 @@ COLL.exitslips = async () => !perm('exit_access', 'view') ? [] : (await API.list
   id: s.id, no: s.slip_no, empId: s.employee_id, empName: s.employee_name, dept: s.department || '', lastDay: day(s.last_day), cards: CARDS_IN[s.cards] || capWords(s.cards), access: s.access === 'revoked' ? 'Revoked' : 'Active',
   status: EXIT_ST[s.status] || capWords(s.status), clearance: s.clearance_done || [], reason: s.reason || '', created: ms(s.created_at), completedAt: ms(s.completed_at), openExc: s.open_exceptions || 0,
 }));
-COLL.exceptions = async () => !perm('exit_access', 'view') ? [] : (await API.list('/hr/exit-exceptions')).map(x => ({
+COLL.exitexceptions = async () => !perm('exit_access', 'view') ? [] : (await API.list('/hr/exit-exceptions')).map(x => ({
   id: x.id, empName: x.who, reason: x.reason, date: day(x.occurred_on), status: x.status === 'open' ? 'Open' : 'Closed', slipNo: x.slip_no || '', auto: x.auto, note: x.closing_note || '', closedAt: ms(x.closed_at), by: x.logged_by_name || '',
 }));
 async function loadExitDetail(id) { EXITX[id] = await API.get('/hr/exit-slips/' + id); return EXITX[id]; }
 /* Runs a change to one slip, then reloads its detail and the lists so an open drawer shows the result. */
 function exitAct(id, fn, ok) {
-  return apiAct(async () => { try { await fn(); } finally { await loadExitDetail(id).catch(() => null); } return true; }, { reload: ['exitslips', 'exceptions', 'employees', 'tasks'], ok })
+  return apiAct(async () => { try { await fn(); } finally { await loadExitDetail(id).catch(() => null); } return true; }, { reload: ['exitslips', 'exitexceptions', 'employees', 'tasks'], ok })
     .then(r => { refreshOverlays(); return r; });
 }
 
@@ -145,6 +145,6 @@ async function hrDownload(path, name, query) {
 NEEDS.hr = (parts) => {
   const tab = parts[0] || 'directory'; const base = ['employees', 'leaves'];
   const more = { directory: ['vault', 'appraisals'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
-    announcements: ['announcements', 'acks'], exit: ['exitslips', 'exceptions'] }[tab] || [];
+    announcements: ['announcements', 'acks'], exit: ['exitslips', 'exitexceptions'] }[tab] || [];
   return base.concat(more);
 };
