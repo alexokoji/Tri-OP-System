@@ -106,19 +106,38 @@ export class CrmService {
       `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
 
+    const sale = await this.book(client, plot, hold, { ...input, realtor_ref: input.realtor_ref ?? lead.realtor_ref ?? undefined }, lead.id, lead.assigned_to ?? actorId);
+    await this.db.query(`UPDATE leads SET stage_key = 'won', client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
+    await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,$3,'won',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
+    return { sale, client };
+  }
+
+  /** A sale for an existing client (no lead to convert): same booking as a conversion. */
+  async saleForClient(clientId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, officerId: string) {
+    const client = await this.db.one(`SELECT * FROM clients WHERE id = $1`, [clientId]);
+    if (!client) throw new NotFoundException('Client not found');
+    const plot = await this.db.one(`SELECT p.*, e.tripay_estate_ref, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1 FOR UPDATE OF p`, [input.plot_id]);
+    if (!plot) throw new NotFoundException('Plot not found');
+    const hold = await this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [plot.id]);
+    if (plot.status === 'reserved' && hold?.client_id !== client.id) throw new ConflictException('This plot is reserved for someone else');
+    if (plot.status !== 'available' && plot.status !== 'reserved') throw new ConflictException(`Plot ${plot.plot_number} is ${plot.status} and cannot be sold`);
+    const sale = await this.book(client, plot, hold, input, null, officerId);
+    return { sale, client };
+  }
+
+  /** CRM-07: links client, plot, plan and realtor, allocates the plot, posts the receivable and queues the sale for Tri-Pay. */
+  private async book(client: any, plot: any, hold: any, input: { plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, leadId: string | null, officerId: string) {
     const price = input.price_kobo ?? plot.price_kobo;
     const saleNo = await this.numbering.next('sale', 'SAL');
-    const realtor = input.realtor_ref ?? lead.realtor_ref ?? null;
+    const realtor = input.realtor_ref ?? null;
     const sale = await this.db.attempt(() => this.db.one(
       `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_ref, plan_name, price_kobo, deposit_kobo, realtor_ref, officer_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [this.db.companyId, saleNo, client.id, plot.id, lead.id, input.plan_ref ?? null, input.plan_name ?? null, price, input.deposit_kobo ?? 0, realtor, lead.assigned_to ?? actorId]));
+      [this.db.companyId, saleNo, client.id, plot.id, leadId, input.plan_ref ?? null, input.plan_name ?? null, price, input.deposit_kobo ?? 0, realtor, officerId]));
     if (!sale.ok) throw new ConflictException('This plot already belongs to an active sale');
 
     if (hold) await this.db.query(`UPDATE reservations SET status = 'converted', client_id = $2 WHERE id = $1`, [hold.id, client.id]);
     await this.inventory.transition(plot.id, 'allocated', `Sold under ${saleNo}`);
-    await this.db.query(`UPDATE leads SET stage_key = 'won', client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
-    await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,$3,'won',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
     await this.ledger.postEvent('sale.created', { amountKobo: price, sourceType: 'sale', sourceId: sale.value.id, memo: `Sale ${saleNo}: plot ${plot.plot_number}, ${plot.estate_name}` });
     await this.outbox.enqueue('sale.created', {
       sale_ref: saleNo, client: { name: client.name, phone: client.phone_norm, email: client.email },
@@ -127,7 +146,7 @@ export class CrmService {
     }, `sale.created:${sale.value.id}`);
     await this.audit.record({ action: 'sale.created', entity: 'sale', entityId: sale.value.id, after: { sale_no: saleNo, client_id: client.id, plot_id: plot.id, price_kobo: price, price_overridden: input.price_kobo !== undefined && input.price_kobo !== plot.price_kobo } });
     await this.notifications.notifyRole('finance_officer', { type: 'sale.created', title: `New sale ${saleNo}: ${client.name}`, link: { sale_id: sale.value.id } });
-    return { sale: sale.value, client };
+    return sale.value;
   }
 
   /** CRM-06: untouched leads are reassigned after N hours. */

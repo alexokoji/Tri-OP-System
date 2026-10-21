@@ -1,2 +1,92 @@
 'use strict';
 /* crm: loaders for this module's data (COLL), what each route needs (NEEDS) and API-backed actions. */
+
+/* Pipeline stages come from GET /pipeline (key <-> name). */
+let CRM_STAGES = [];
+const stageName = k => (CRM_STAGES.find(s => s.key === k) || {}).name || capWords(k);
+const stageKey = n => (CRM_STAGES.find(s => s.name === n) || {}).key || String(n || '').toLowerCase();
+async function loadStages() { if (CRM_STAGES.length) return; const r = await API.maybe('/pipeline'); CRM_STAGES = ((r && r.stages) || []).map(s => ({ key: s.key, name: s.name, won: s.is_won, lost: s.is_lost })); }
+
+/* Lead sources: API keys <-> the names the screens use. */
+const LEAD_SRC = [['website', 'Website form'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['walk_in', 'Walk-in'], ['referral', 'Referral'], ['radio', 'Radio'], ['realtor', 'Realtor (Tri-Pay)'], ['csv_import', 'CSV import'], ['other', 'Other'], ['whatsapp', 'WhatsApp'], ['manual', 'Other']];
+const srcIn = k => (LEAD_SRC.find(x => x[0] === k) || [])[1] || capWords(k || 'other');
+const srcOut = n => (LEAD_SRC.find(x => x[1] === n) || [])[0] || String(n || 'other').toLowerCase().replace(/\W+/g, '_').slice(0, 40);
+/* Interaction types: the API has no SMS type, so an SMS is logged as a note. */
+const INT_OUT = { Call: 'call', Visit: 'visit', Email: 'email', WhatsApp: 'whatsapp', SMS: 'note', Note: 'note' };
+const INT_IN = { call: 'Call', visit: 'Visit', email: 'Email', whatsapp: 'WhatsApp', note: 'Note', inspection: 'Inspection' };
+const KYC_DOCS = ['ID card', 'Proof of address', 'Passport photo'];
+const isoAt = d => d ? new Date(d + 'T09:00:00').toISOString() : undefined;   // YYYY-MM-DD -> datetime for follow-ups
+let LEAD_FORM_KEY = null;   // company web form key, for the shareable lead form link
+
+/* Leads name their estate of interest as text; the screens use an estate id. */
+const estateByName = n => n ? DB.q('estates').find(e => e.name.toLowerCase() === String(n).toLowerCase()) : null;
+COLL.leads = async () => {
+  const [rows] = await Promise.all([API.all('/leads'), loadStages(), DB.ensure(['estates']), LEAD_FORM_KEY ? null : API.maybe('/crm/lead-form').then(r => { LEAD_FORM_KEY = r && r.key; }).catch(() => null)]);
+  return rows.map(l => ({
+    id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', budget: naira(l.budget_kobo),
+    estateId: estateByName(l.property_interest)?.id || '', interest: l.property_interest || '', stage: stageName(l.stage_key), stageKey: l.stage_key,
+    officer: l.assigned_to || '', created: ms(l.created_at), lastTouch: ms(l.last_activity_at), nextFollow: day(l.next_followup_at), lostReason: l.lost_reason || '',
+    realtorId: l.realtor_ref || '', protectedUntil: day(l.protection_until), clientId: l.client_id || '', dupOf: l.duplicate_of || '', notes: '',
+  }));
+};
+COLL.clients = async () => (await API.list('/clients')).map(c => ({
+  id: c.id, name: c.name, phone: c.phone || '', email: c.email || '', address: c.address || '', officer: c.assigned_officer_id || '',
+  kyc: KYC_DOCS.map(n => ({ name: n, ok: !!(c.kyc || {})[n] })), source: '', created: ms(c.created_at), purchases: c.purchases || 0,
+}));
+/* Interactions are fetched with a lead's or client's detail (there is no list of all of them) and kept here. */
+COLL.interactions = async () => DB.d.interactions || [];
+const mapInt = i => ({ id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', type: INT_IN[i.type] || capWords(i.type), note: i.summary, ts: ms(i.at), by: i.actor_id || 'system' });
+function intsColl(kind, id) {
+  const name = 'ints:' + kind + ':' + id;
+  COLL[name] = COLL[name] || (async () => {
+    const d = await API.get((kind === 'lead' ? '/leads/' : '/clients/') + id); const rows = (d.interactions || []).map(mapInt); const ids = new Set(rows.map(r => r.id));
+    DB.d.interactions = (DB.d.interactions || []).filter(i => !ids.has(i.id) && i[kind + 'Id'] !== id).concat(rows);
+    return [];
+  });
+  return name;
+}
+const reloadInts = (kind, id) => DB.reload(intsColl(kind, id));
+
+/* Sales: one plot per sale in the API; the screens use plotIds. The schedule is the instalment plan published from Tri-Pay. */
+const SALE_STATUS_IN = { cancelled: 'expired' };
+COLL.sales = async () => (await API.list('/sales')).map(s => {
+  const inst = s.installments || []; const dep = s.deposit_kobo > 0 && inst[0] && Number(inst[0].amount_kobo) === Number(s.deposit_kobo); const n = dep ? inst.length - 1 : inst.length;
+  const schedule = inst.map((r, i) => { const k = dep ? i : i + 1; return { no: k, label: inst.length === 1 ? 'Outright payment' : dep && i === 0 ? 'Initial deposit' : 'Instalment ' + k + ' of ' + n, due: day(r.due_date), amount: naira(r.amount_kobo), paid: naira(r.paid_kobo) }; });
+  return {
+    id: s.id, no: s.sale_no, clientId: s.client_id, clientName: s.client_name, estateId: s.estate_id, plotIds: [s.plot_id], plotNumber: s.plot_number, planId: s.plan_ref || '', planName: s.plan_name || '—',
+    months: inst.length > 1 ? n : 0, base: naira(s.price_kobo), total: naira(s.price_kobo), deposit: naira(s.deposit_kobo) || (schedule[0] ? schedule[0].amount : 0), schedule, paid: naira(s.paid_kobo),
+    officer: s.officer_id || '', realtorId: s.realtor_ref || '', date: day(s.created_at), status: SALE_STATUS_IN[s.status] || s.status, leadId: s.lead_id || '', tripayRef: s.tripay_ref || '', history: [], created: ms(s.created_at),
+  };
+});
+/* Sales targets for the month picked on the Targets tab: value from GET /crm/targets, count from the sales_count KPI. */
+COLL.crmTargets = async () => {
+  const m = UI.tgtMonth || monthKey(today());
+  const [t, cnt] = await Promise.all([API.maybe('/crm/targets', { period: m }), perm('performance', 'view') ? API.list('/performance/targets', { period: m, kpi_key: 'sales_count' }) : []]);
+  if (!t) return [];
+  const count = id => Number((cnt.find(x => x.user_id === id && x.kpi_key === 'sales_count') || {}).target_value || 0);
+  const rows = t.officers.map(o => ({ id: o.user_id + ':' + m, userId: o.user_id, month: m, value: naira(o.target_kobo || 0), count: count(o.user_id), hasTarget: o.target_kobo !== null }));
+  return rows.concat([{ id: 'team:' + m, userId: 'team', month: m, value: naira(t.team.target_kobo || 0), count: sum(rows, r => r.count) }]);
+};
+
+NEEDS.crm = (parts) => {
+  const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments'];
+  if (tab === 'client') return base.concat(['tickets', 'commissions', 'approvals', 'docsLog', intsColl('client', parts[1])]);
+  if (tab === 'sales') return base.concat(['commissions', 'approvals', 'docsLog']);
+  if (tab === 'targets') return base.concat(['crmTargets']);
+  return base;
+};
+
+/* Engine overrides (engine/sales.js). A sale is created on the server: a lead is converted (its first plot), and any
+   further plots become sales for the same client, since the API records one plot per sale. Returns the new sales. */
+async function createSale({ clientId, plotIds, planId, officer, realtorId, leadId, estateId }) {
+  const e = estateOf(estateId); const plan = e && (e.plans || []).find(p => p.id === planId);
+  const body = { plan_ref: plan ? plan.id : undefined, plan_name: plan ? plan.name : undefined, realtor_ref: realtorId || undefined };
+  const ps = plotIds.slice(); const out = []; let cid = clientId;
+  if (leadId) { const r = await API.post('/leads/' + leadId + '/convert', { ...body, plot_id: ps.shift() }); cid = r.client.id; out.push(r.sale); }
+  for (const p of ps) out.push((await API.post('/sales', { ...body, client_id: cid, plot_id: p, officer_id: officer || undefined })).sale);
+  return out;
+}
+/* Paid amounts and status are kept by the server; the cached sale is just reloaded. */
+function refreshSale(s) { DB.invalidate(['sales']); return s; }
+/* Leads and sales keep the Tri-Pay realtor_ref as realtorId; rltOf (realtors module) resolves it to a realtor. */
+const crmRealtor = ref => !ref ? null : typeof rltOf === 'function' ? rltOf(ref) : DB.get('realtors', ref);
