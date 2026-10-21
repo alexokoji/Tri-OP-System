@@ -63,13 +63,21 @@ import { PolicyService } from './platform/rbac/policy.service';
 import { PreviewController } from './platform/preview.controller';
 import { PublicController } from './platform/public.controller';
 import { DirectoryController } from './platform/directory.controller';
+import * as extFinance from './ext/finance';
+import * as extAccounting from './ext/accounting';
+import * as extInventory from './ext/inventory';
+import * as extPlatform from './ext/platform';
+import * as extPeople from './ext/people';
+import * as extGrowth from './ext/growth';
 
 @Module({
   controllers: [
+    ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers,
     PreviewController, PublicController, DirectoryController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
     InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
   ],
   providers: [
+    ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers,
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
     ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
