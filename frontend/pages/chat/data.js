@@ -3,7 +3,7 @@
    Messages are fetched per channel (the open one, plus the open thread). There is no push: while the chat page is open
    it polls for messages after the last sequence number and refreshes the channel list's unread counts. */
 
-const CHAT = { pres: {}, blobs: {}, timer: null, tick: 0, busy: false };
+const CHAT = { pres: {}, blobs: {}, timer: null, tick: 0, busy: false, dnd: null };
 const chatType = c => c.system_key === 'announcements' ? 'announce' : c.kind === 'group' ? 'dm' : c.kind;
 function mapChannel(c, member) {
   return {
@@ -13,15 +13,16 @@ function mapChannel(c, member) {
   };
 }
 COLL.channels = async () => {
-  const [mine, more] = await Promise.all([API.list('/chat/channels'), API.list('/chat/channels/discover')]);
+  const [mine, more, dnd] = await Promise.all([API.list('/chat/channels'), API.list('/chat/channels/discover'), API.maybe('/chat/dnd')]);
+  CHAT.dnd = dnd;
   const rows = mine.map(c => mapChannel(c, true)).concat(more.map(c => mapChannel({ ...c, kind: 'public' }, false)));
   loadPresence(rows); return rows;
 };
-const RX_TYPES = { task: 'task', project: 'project', ticket: 'ticket', lead: 'lead' };
+const RX_TYPES = { task: 'task', project: 'project', ticket: 'ticket', lead: 'lead', client: 'client', sale: 'sale' };
 function mapMessage(m) {
   const l = (m.links || [])[0];
   return {
-    id: m.id, seq: m.seq, ch: m.channel_id, thread: m.parent_id || null, by: m.author.id, byName: m.author.name, kind: m.kind, ts: ms(m.created_at), edited: !!m.edited_at,
+    id: m.id, seq: m.seq, ch: m.channel_id, thread: m.parent_id || null, by: m.imported_author ? '' : m.author.id, byName: m.author.name, imported: m.imported || '', kind: m.kind, ts: ms(m.created_at), edited: !!m.edited_at,
     text: m.deleted ? 'This message was deleted.' : m.body, deleted: m.deleted, del: m.deleted && !m.reply_count, pinned: m.pinned, replies: m.reply_count || 0,
     rx: m.reactions || [], files: (m.attachments || []).map(a => ({ id: a.id, name: a.name, url: a.download_url, type: a.content_type || '' })),
     rec: l && RX_TYPES[l.entity_type] ? { type: l.entity_type, id: l.entity_id, label: l.label } : null,
