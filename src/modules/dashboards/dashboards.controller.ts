@@ -68,11 +68,13 @@ export class DashboardsController {
 
   @Get('me') @Can('dashboards', 'view')
   async me(@CurrentUser() u: AuthUser) {
-    const [tasks, unread, approvals] = await Promise.all([
+    const [tasks, unread, approvals, account] = await Promise.all([
       this.db.one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks WHERE assignee_id = $1`, [u.id]) as any,
       this.db.one(`SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL`, [u.id]) as any,
       this.policy.can(u, 'approvals', 'view') ? this.approvals.inbox(u) : [],
+      this.db.one(`SELECT u.totp_enabled, u.phone, u.expires_at, coalesce(bool_or(r.requires_mfa), false) AS mfa_required
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id WHERE u.id = $1 GROUP BY u.id`, [u.id]) as any,
     ]);
-    return { user: { id: u.id, name: u.fullName, roles: u.roles }, tasks, unread_notifications: unread.n, approvals_waiting: approvals.length };
+    return { user: { id: u.id, name: u.fullName, roles: u.roles, totp_enabled: !!account?.totp_enabled, mfa_required: !!account?.mfa_required, phone: account?.phone ?? null, expires_at: account?.expires_at ?? null }, tasks, unread_notifications: unread.n, approvals_waiting: approvals.length };
   }
 }

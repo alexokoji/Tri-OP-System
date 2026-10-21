@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -17,6 +17,13 @@ class ChainDto extends createZodDto(z.object({
     .refine((s) => s.role || s.line_manager, 'Each step needs a role or line_manager')).min(1),
   active: z.boolean().default(true),
 })) {}
+class ChainPatchDto extends createZodDto(z.object({
+  min_amount_kobo: z.number().int().min(0),
+  max_amount_kobo: z.number().int().positive().nullable(),
+  steps: z.array(z.object({ name: z.string().min(1), role: z.string().min(1).optional(), line_manager: z.boolean().optional() })
+    .refine((s) => s.role || s.line_manager, 'Each step needs a role or line_manager')).min(1),
+  active: z.boolean(),
+}).partial()) {}
 class DelegationDto extends createZodDto(z.object({
   delegate_id: z.string().uuid(), from_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 })) {}
@@ -48,6 +55,27 @@ export class ApprovalsController {
       [this.db.companyId, dto.doc_type, dto.min_amount_kobo, dto.max_amount_kobo, JSON.stringify(dto.steps), dto.active]);
     await this.audit.record({ action: 'approval_chain.created', entity: 'approval_chain', entityId: row.id, after: row });
     return row;
+  }
+
+  /** Changes one band of a chain in place (requests already raised keep the chain they were raised with). */
+  @Patch('chains/:id') @Can('admin', 'manage_approvals')
+  async patchChain(@Param('id') id: string, @Body() dto: ChainPatchDto) {
+    const before = await this.db.one(`SELECT * FROM approval_chains WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Approval chain not found');
+    const row = await this.db.one(
+      `UPDATE approval_chains SET min_amount_kobo = coalesce($2, min_amount_kobo), max_amount_kobo = CASE WHEN $3::boolean THEN $4::bigint ELSE max_amount_kobo END,
+              steps = coalesce($5::jsonb, steps), active = coalesce($6, active) WHERE id = $1 RETURNING *`,
+      [id, dto.min_amount_kobo ?? null, dto.max_amount_kobo !== undefined, dto.max_amount_kobo ?? null, dto.steps ? JSON.stringify(dto.steps) : null, dto.active ?? null]);
+    await this.audit.record({ action: 'approval_chain.updated', entity: 'approval_chain', entityId: id, before, after: row });
+    return row;
+  }
+
+  /** Delegations the caller gave or received that have not ended yet. */
+  @Get('delegations') @Can('approvals', 'view')
+  async delegations(@CurrentUser() u: AuthUser) {
+    return { data: await this.db.rows(
+      `SELECT d.*, a.full_name AS delegator_name, b.full_name AS delegate_name FROM delegations d JOIN users a ON a.id = d.delegator_id JOIN users b ON b.id = d.delegate_id
+        WHERE (d.delegator_id = $1 OR d.delegate_id = $1) AND d.to_date >= current_date ORDER BY d.from_date`, [u.id]) };
   }
 
   @Post('delegations') @Can('approvals', 'view')

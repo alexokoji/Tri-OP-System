@@ -26,6 +26,6 @@ ACT['forma.submit'] = el => {
     .catch(e => { el.disabled = false; toast(e.message, 'bad'); });
 };
 function publicVerify(code) {
-  const d = DB.d.docsLog.find(x => x.code === code);
-  return publicShell(d ? `<div class="card white"><div class="alert ok" style="margin-bottom:14px">${icon('check', 'sm')}<span><b>Valid document.</b> This was issued by Triconna Real Estate.</span></div>${kv([['Document', esc(d.title)], ['Reference', esc(d.code)], ['Issued', fmtDT(d.ts)], ['Client', esc(d.client || '—')], ['Sale', esc(d.saleNo || '—')]])}</div>` : `<div class="card white"><div class="alert bad">${icon('warn', 'sm')}<span><b>We could not verify this code.</b> Check the code on the document, or contact Triconna.</span></div></div>`);
+  /* There is no register of issued documents on the server yet, so a code cannot be checked here. */
+  return publicShell(`<div class="card white">${notYetNote('Online verification of document codes')}<div class="alert info">${icon('help', 'sm')}<span>To confirm that a document with the code <b>${esc(code || '')}</b> is genuine, contact Triconna Real Estate with the code.</span></div></div>`);
 }
