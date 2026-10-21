@@ -52,7 +52,7 @@ export class StatementsService {
       [from, to, codes]);
     const byJournal = new Map<string, { source: string; cash: number; others: { code: string; type: string }[] }>();
     for (const r of rows) {
-      const j = byJournal.get(r.id) ?? { source: r.source_type, cash: 0, others: [] };
+      const j = byJournal.get(r.id) ?? { source: r.source_type as string, cash: 0, others: [] as { code: string; type: string }[] };
       if (codes.includes(r.code)) j.cash += r.debit_kobo - r.credit_kobo; else j.others.push({ code: r.code, type: r.type });
       byJournal.set(r.id, j);
     }
@@ -103,7 +103,7 @@ export class StatementsService {
     const earningsBy = per.map((p) => p.bs.current_year_earnings_kobo as number);
     const flow = (sec: Section) => {
       const m = new Map<string, FlowLine>();
-      per.forEach((p) => p.cf[sec].lines.forEach((l: FlowLine) => { const x = m.get(l.label) ?? { label: l.label, inflow_kobo: 0, outflow_kobo: 0, net_kobo: 0 }; x.inflow_kobo += l.inflow_kobo; x.outflow_kobo += l.outflow_kobo; x.net_kobo += l.net_kobo; m.set(l.label, x); });
+      per.forEach((p) => p.cf[sec].lines.forEach((l: FlowLine) => { const x = m.get(l.label) ?? { label: l.label, inflow_kobo: 0, outflow_kobo: 0, net_kobo: 0 }; x.inflow_kobo += l.inflow_kobo; x.outflow_kobo += l.outflow_kobo; x.net_kobo += l.net_kobo; m.set(l.label, x); }));
       const lines = [...m.values()];
       return { lines, net_kobo: lines.reduce((s, l) => s + l.net_kobo, 0), by_company: per.map((p) => p.cf[sec].net_kobo as number) };
     };
