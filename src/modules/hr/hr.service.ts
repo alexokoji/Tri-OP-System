@@ -209,7 +209,7 @@ export class HrService implements OnModuleInit {
     const role = ({ hr: 'hr_officer', it: 'super_admin', finance: 'finance_officer' } as Record<string, string>)[owner] ?? 'hr_officer';
     const r = await this.db.one<{ id: string }>(
       `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.key = $1 AND u.status = 'active'
-        ORDER BY (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.status IN ('open','in_progress')), u.id LIMIT 1`, [role]);
+        ORDER BY (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.deleted_at IS NULL AND t.status IN ('open','in_progress')), u.id LIMIT 1`, [role]);
     return r?.id ?? null;
   }
 
@@ -217,7 +217,7 @@ export class HrService implements OnModuleInit {
     const e = await this.db.one(`SELECT * FROM employees WHERE id = $1`, [employeeId]);
     if (!e) throw new NotFoundException('Employee not found');
     const prefix = kind === 'onboarding' ? '[Onboarding]' : '[Offboarding]';
-    const started = await this.db.one(`SELECT 1 FROM tasks WHERE linked_type = 'employee' AND linked_id = $1 AND title LIKE $2`, [employeeId, `${prefix}%`]);
+    const started = await this.db.one(`SELECT 1 FROM tasks WHERE deleted_at IS NULL AND linked_type = 'employee' AND linked_id = $1 AND title LIKE $2`, [employeeId, `${prefix}%`]);
     if (started) throw new ConflictException(`The ${kind} checklist has already been started for this employee`);
     const tpl = await this.db.one(`SELECT items FROM hr_checklist_templates WHERE kind = $1`, [kind]);
     if (!tpl) throw new BadRequestException(`No ${kind} template is configured`);
@@ -236,7 +236,7 @@ export class HrService implements OnModuleInit {
   async checklistProgress(employeeId: string) {
     const tasks = await this.db.rows(
       `SELECT t.id, t.title, t.status, t.due_at, u.full_name AS assignee FROM tasks t LEFT JOIN users u ON u.id = t.assignee_id
-        WHERE t.linked_type = 'employee' AND t.linked_id = $1 AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%') ORDER BY t.due_at, t.title`, [employeeId]);
+        WHERE t.deleted_at IS NULL AND t.linked_type = 'employee' AND t.linked_id = $1 AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%') ORDER BY t.due_at, t.title`, [employeeId]);
     const of = (p: string) => { const l = tasks.filter((t: any) => t.title.startsWith(p)); return { total: l.length, done: l.filter((t: any) => t.status === 'done').length, tasks: l }; };
     return { onboarding: of('[Onboarding]'), offboarding: of('[Offboarding]') };
   }

@@ -52,7 +52,7 @@ const ANNUAL_LEAVE_SQL = `(SELECT t.days_per_year + coalesce((SELECT sum(a.days)
 /** Onboarding / offboarding checklist progress (tasks linked to the employee). */
 const CHECKLIST_SQL = `(SELECT json_build_object('onboarding_total', count(*) FILTER (WHERE t.title LIKE '[Onboarding]%'), 'onboarding_done', count(*) FILTER (WHERE t.title LIKE '[Onboarding]%' AND t.status = 'done'),
       'offboarding_total', count(*) FILTER (WHERE t.title LIKE '[Offboarding]%'), 'offboarding_done', count(*) FILTER (WHERE t.title LIKE '[Offboarding]%' AND t.status = 'done'), 'first_due', min(t.due_at))
-      FROM tasks t WHERE t.linked_type = 'employee' AND t.linked_id = e.id::text AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%')) AS checklist`;
+      FROM tasks t WHERE t.deleted_at IS NULL AND t.linked_type = 'employee' AND t.linked_id = e.id::text AND (t.title LIKE '[Onboarding]%' OR t.title LIKE '[Offboarding]%')) AS checklist`;
 
 @ApiTags('HR') @ApiBearerAuth() @Controller('hr')
 export class HrController {

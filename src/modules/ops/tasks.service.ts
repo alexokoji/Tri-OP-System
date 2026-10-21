@@ -46,7 +46,7 @@ export class TasksService implements OnModuleInit {
 
   async requireTask(user: AuthUser, id: string) {
     const v = this.visibility(user, 't', 2);
-    const t = await this.db.one(`SELECT t.* FROM tasks t WHERE t.id = $1 AND ${v.sql}`, [id, ...v.params]);
+    const t = await this.db.one(`SELECT t.* FROM tasks t WHERE t.id = $1 AND t.deleted_at IS NULL AND ${v.sql}`, [id, ...v.params]);
     if (!t) throw new NotFoundException('Task not found');
     return t;
   }
@@ -103,7 +103,7 @@ export class TasksService implements OnModuleInit {
       input.project_id ??= parent.project_id ?? undefined;
       if (parent.project_id !== (input.project_id ?? null)) throw new BadRequestException('A subtask must be in the same project as its parent');
     }
-    if (input.start_date && input.due_at && input.start_date > input.due_at.slice(0, 10)) throw new BadRequestException('Start date is after the due date');
+    if (input.start_date && input.due_at && input.start_date > this.lagosDay(input.due_at)) throw new BadRequestException('Start date is after the due date');
     const order = (await this.db.one<{ n: number }>(`SELECT coalesce(max(sort_order), 0) + 1 AS n FROM tasks WHERE project_id IS NOT DISTINCT FROM $1`, [input.project_id ?? null]))!.n;
     const t = await this.db.one(
       `INSERT INTO tasks (company_id, title, description, assignee_id, created_by, due_at, start_date, priority, project_id, milestone_id, parent_task_id, estimated_minutes, linked_type, linked_id, sort_order)
@@ -119,11 +119,14 @@ export class TasksService implements OnModuleInit {
     return t;
   }
 
+  /** The calendar day an instant falls on in Lagos (UTC+1), which is the day people mean by a due date. */
+  private lagosDay(iso: string | Date) { return new Date(new Date(iso).getTime() + 3600e3).toISOString().slice(0, 10); }
+
   private async predecessorsOpen(taskId: string): Promise<{ id: string; title: string }[]> {
-    return this.db.rows(`SELECT p.id, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1 AND p.status NOT IN ('done', 'cancelled')`, [taskId]);
+    return this.db.rows(`SELECT p.id, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1 AND p.deleted_at IS NULL AND p.status NOT IN ('done', 'cancelled')`, [taskId]);
   }
 
-  async update(id: string, patch: Partial<Omit<TaskInput, 'project_id'>> & { status?: string; project_id?: string | null }, user: AuthUser) {
+  async update(id: string, patch: Partial<Omit<TaskInput, 'project_id' | 'due_at' | 'start_date' | 'description' | 'estimated_minutes' | 'milestone_id'>> & { due_at?: string | null; start_date?: string | null; description?: string | null; estimated_minutes?: number | null; milestone_id?: string | null; status?: string; project_id?: string | null }, user: AuthUser) {
     const before = await this.requireTask(user, id);
     if (patch.assignee_id && patch.assignee_id !== before.assignee_id) this.policy.require(user, 'tasks', 'assign');
     if (patch.status && !ALL_STATUSES.includes(patch.status)) throw new BadRequestException(`Unknown status ${patch.status}`);
@@ -131,15 +134,18 @@ export class TasksService implements OnModuleInit {
       const m = await this.db.one(`SELECT project_id FROM milestones WHERE id = $1`, [patch.milestone_id]);
       if (!m || m.project_id !== before.project_id) throw new BadRequestException('That milestone belongs to a different project');
     }
+    // Start and due dates can be cleared (null) as well as changed; what remains must still be in order.
+    const nextStart = patch.start_date !== undefined ? patch.start_date : before.start_date, nextDue = patch.due_at !== undefined ? patch.due_at : before.due_at;
+    if (nextStart && nextDue && String(nextStart).slice(0, 10) > this.lagosDay(nextDue)) throw new BadRequestException('Start date is after the due date');
     const sets: string[] = []; const p: any[] = [id]; const changes: Record<string, { from: unknown; to: unknown }> = {};
-    const set = (col: string, v: unknown) => { p.push(v); sets.push(`${col} = $${p.length}`); changes[col] = { from: before[col], to: v }; };
+    const set =(col: string, v: unknown) => { p.push(v); sets.push(`${col} = $${p.length}`); changes[col] = { from: before[col], to: v }; };
     for (const k of ['title', 'description', 'assignee_id', 'due_at', 'start_date', 'priority', 'milestone_id', 'estimated_minutes'] as const) {
       const v = (patch as any)[k];
       if (v !== undefined && String(v ?? '') !== String(before[k] instanceof Date ? before[k].toISOString() : before[k] ?? '')) set(k, v);
     }
     if (patch.project_id !== undefined && (patch.project_id ?? null) !== before.project_id) {
       if (before.parent_task_id) throw new BadRequestException('A subtask stays in its parent task\'s project');
-      const links = await this.db.one<{ n: number }>(`SELECT (SELECT count(*) FROM task_dependencies WHERE task_id = $1 OR depends_on_id = $1) + (SELECT count(*) FROM tasks WHERE parent_task_id = $1) AS n`, [id]);
+      const links = await this.db.one<{ n: number }>(`SELECT (SELECT count(*) FROM task_dependencies WHERE task_id = $1 OR depends_on_id = $1) + (SELECT count(*) FROM tasks WHERE parent_task_id = $1 AND deleted_at IS NULL) AS n`, [id]);
       if (Number(links!.n)) throw new ConflictException('Remove its dependencies and subtasks before moving it to another project');
       if (patch.project_id) {
         const project = await this.db.one(`SELECT * FROM projects WHERE id = $1`, [patch.project_id]);
@@ -158,7 +164,7 @@ export class TasksService implements OnModuleInit {
         if (open.length) throw new ConflictException({ statusCode: 409, message: `Finish these first: ${open.map((o) => o.title).join(', ')}`, blocked_by: open });
       }
       if (patch.status === 'done') {
-        const subs = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE parent_task_id = $1 AND status NOT IN ('done', 'cancelled')`, [id]);
+        const subs = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE parent_task_id = $1 AND deleted_at IS NULL AND status NOT IN ('done', 'cancelled')`, [id]);
         if (subs!.n > 0) throw new ConflictException(`Finish or cancel the ${subs!.n} open subtask(s) first`);
       }
       set('status', patch.status);
@@ -185,7 +191,7 @@ export class TasksService implements OnModuleInit {
     if (status !== t.status) await this.update(id, { status }, user);
     let order: number;
     if (beforeTaskId) {
-      const b = await this.db.one(`SELECT sort_order, project_id, status FROM tasks WHERE id = $1`, [beforeTaskId]);
+      const b = await this.db.one(`SELECT sort_order, project_id, status FROM tasks WHERE id = $1 AND deleted_at IS NULL`, [beforeTaskId]);
       if (!b || b.project_id !== t.project_id || b.status !== status) throw new BadRequestException('That card is not in the target column');
       const prev = await this.db.one<{ o: number }>(`SELECT max(sort_order) AS o FROM tasks WHERE project_id IS NOT DISTINCT FROM $1 AND status = $2 AND sort_order < $3 AND id <> $4`, [t.project_id, status, b.sort_order, id]);
       order = prev?.o === null || prev?.o === undefined ? b.sort_order - 1 : (prev.o + b.sort_order) / 2;
@@ -201,13 +207,13 @@ export class TasksService implements OnModuleInit {
   async detail(id: string, user: AuthUser) {
     const t = await this.requireTask(user, id);
     const [subtasks, checklist, followers, comments, attachments, blockedBy, blocking, activity, logged, project, milestone, assignee] = await Promise.all([
-      this.db.rows(`SELECT s.id, s.title, s.status, s.due_at, s.assignee_id FROM tasks s WHERE s.parent_task_id = $1 ORDER BY s.sort_order, s.created_at`, [id]),
+      this.db.rows(`SELECT s.id, s.title, s.status, s.due_at, s.assignee_id FROM tasks s WHERE s.parent_task_id = $1 AND s.deleted_at IS NULL ORDER BY s.sort_order, s.created_at`, [id]),
       this.db.rows(`SELECT id, text, done, done_at, sort_order FROM task_checklist_items WHERE task_id = $1 ORDER BY sort_order, id`, [id]),
       this.db.rows(`SELECT u.id, u.full_name FROM task_followers f JOIN users u ON u.id = f.user_id WHERE f.task_id = $1 ORDER BY u.full_name`, [id]),
       this.db.rows(`SELECT c.id, c.body, c.mentions, c.created_at, c.author_id, u.full_name AS author FROM task_comments c JOIN users u ON u.id = c.author_id WHERE c.task_id = $1 ORDER BY c.created_at`, [id]),
       this.db.rows(`SELECT id, file_name, file_ref, mime_type, size_bytes, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at`, [id]).then((r) => r.map((a: any) => ({ ...a, download_url: this.files.link(a.file_ref) }))),
-      this.db.rows(`SELECT p.id, p.title, p.status FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1`, [id]),
-      this.db.rows(`SELECT s.id, s.title, s.status FROM task_dependencies d JOIN tasks s ON s.id = d.task_id WHERE d.depends_on_id = $1`, [id]),
+      this.db.rows(`SELECT p.id, p.title, p.status FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1 AND p.deleted_at IS NULL`, [id]),
+      this.db.rows(`SELECT s.id, s.title, s.status FROM task_dependencies d JOIN tasks s ON s.id = d.task_id WHERE d.depends_on_id = $1 AND s.deleted_at IS NULL`, [id]),
       this.db.rows(`SELECT a.id, a.action, a.detail, a.at, a.actor_id, u.full_name AS actor FROM task_activity a LEFT JOIN users u ON u.id = a.actor_id WHERE a.task_id = $1 ORDER BY a.id`, [id]),
       this.db.one<{ m: number }>(`SELECT coalesce(sum(minutes), 0)::int AS m FROM time_entries WHERE task_id = $1`, [id]),
       t.project_id ? this.db.one(`SELECT id, code, name, status FROM projects WHERE id = $1`, [t.project_id]) : null,
@@ -292,15 +298,30 @@ export class TasksService implements OnModuleInit {
     return { removed: true };
   }
 
+  /**
+   * Soft delete: the task and its subtasks are hidden from every list and kept (deleted_at, deleted_by) so the recycle bin can restore
+   * or purge them. Whoever created the task, or holds tasks.delete, may delete it; time already logged against it stays on the timesheets.
+   */
   async remove(id: string, user: AuthUser) {
     const t = await this.requireTask(user, id);
-    const subs = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE parent_task_id = $1`, [id]);
-    if (subs!.n) throw new ConflictException('Delete or move the subtasks first');
-    const time = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM time_entries WHERE task_id = $1`, [id]);
-    if (time!.n) throw new ConflictException('This task has time logged against it. Cancel it instead.');
-    await this.audit.record({ action: 'task.deleted', entity: 'task', entityId: id, before: { title: t.title, project_id: t.project_id, status: t.status } });
-    await this.db.query(`DELETE FROM tasks WHERE id = $1`, [id]);
-    return { deleted: true };
+    if (t.created_by !== user.id && !this.policy.can(user, 'tasks', 'delete')) throw new ForbiddenException('Only the person who created this task, or someone allowed to delete tasks, can delete it');
+    const subs = await this.db.rows<{ id: string }>(`SELECT id FROM tasks WHERE parent_task_id = $1 AND deleted_at IS NULL`, [id]);
+    const ids = [id, ...subs.map((x) => x.id)];
+    await this.db.query(`UPDATE tasks SET deleted_at = now(), deleted_by = $2 WHERE id = ANY($1::uuid[])`, [ids, user.id]);
+    for (const x of ids) await this.log(x, t.project_id, user.id, 'deleted', x === id ? { with_subtasks: subs.length } : { parent: id });
+    await this.audit.record({ action: 'task.deleted', entity: 'task', entityId: id, before: { title: t.title, project_id: t.project_id, status: t.status }, meta: { subtasks: subs.length, soft: true } });
+    return { deleted: true, subtasks: subs.length };
+  }
+
+  /** Brings a deleted task (and the subtasks deleted with it) back. */
+  async restore(id: string, user: AuthUser) {
+    const t = await this.db.one(`SELECT * FROM tasks WHERE id = $1 AND deleted_at IS NOT NULL`, [id]);
+    if (!t) throw new NotFoundException('That task is not in the recycle bin');
+    if (t.deleted_by !== user.id && t.created_by !== user.id && !this.policy.can(user, 'tasks', 'delete')) throw new ForbiddenException('You cannot restore this task');
+    await this.db.query(`UPDATE tasks SET deleted_at = NULL, deleted_by = NULL WHERE id = $1 OR (parent_task_id = $1 AND deleted_at >= $2::timestamptz - interval '1 second')`, [id, t.deleted_at]);
+    await this.log(id, t.project_id, user.id, 'restored');
+    await this.audit.record({ action: 'task.restored', entity: 'task', entityId: id, after: { title: t.title } });
+    return { restored: true };
   }
 
   // ───────── Lists, views ─────────
@@ -309,6 +330,7 @@ export class TasksService implements OnModuleInit {
     const v = this.visibility(user, 't', startIdx);
     const p: any[] = [...v.params]; const w = [v.sql];
     const add = (sql: string, val: any) => { p.push(val); w.push(sql.replace(/\?/g, `$${startIdx + p.length - 1}`)); };
+    w.push('t.deleted_at IS NULL');
     if (q.status) add(`t.status = ANY(string_to_array(?, ','))`, String(q.status));
     if (q.open === 'true' || q.open === true) w.push(`t.status IN ('open','in_progress','in_review','blocked')`);
     if (q.assignee_id) add('t.assignee_id = ?', q.assignee_id);
@@ -342,8 +364,8 @@ export class TasksService implements OnModuleInit {
       (SELECT rr.next_run_at FROM recurring_rules rr WHERE rr.id = t.recurring_rule_id AND rr.active) AS recur_next,
       coalesce((SELECT array_agg(f.user_id) FROM task_followers f WHERE f.task_id = t.id), '{}') AS follower_ids,
       coalesce((SELECT array_agg(d.depends_on_id) FROM task_dependencies d WHERE d.task_id = t.id), '{}') AS depends_on_ids,
-      (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id) AS subtasks,
-      (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id AND s.status = 'done') AS subtasks_done,
+      (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id AND s.deleted_at IS NULL) AS subtasks,
+      (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id AND s.deleted_at IS NULL AND s.status = 'done') AS subtasks_done,
       (SELECT count(*)::int FROM task_checklist_items c WHERE c.task_id = t.id) AS checklist_total,
       (SELECT count(*)::int FROM task_checklist_items c WHERE c.task_id = t.id AND c.done) AS checklist_done`;
 
@@ -390,14 +412,16 @@ export class TasksService implements OnModuleInit {
   async gantt(projectId: string, user: AuthUser) {
     const tasks = await this.db.rows(
       `SELECT t.id, t.title, t.status, t.start_date, t.due_at, t.assignee_id, a.full_name AS assignee_name, t.milestone_id, t.parent_task_id
-         FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id WHERE t.project_id = $1 AND t.status <> 'cancelled' ORDER BY coalesce(t.start_date, t.due_at::date), t.sort_order`, [projectId]);
-    const deps = await this.db.rows(`SELECT d.task_id, d.depends_on_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id WHERE t.project_id = $1`, [projectId]);
+         FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id WHERE t.project_id = $1 AND t.deleted_at IS NULL AND t.status <> 'cancelled' ORDER BY coalesce(t.start_date, t.due_at::date), t.sort_order`, [projectId]);
+    const deps = await this.db.rows(`SELECT d.task_id, d.depends_on_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id WHERE t.project_id = $1 AND t.deleted_at IS NULL`, [projectId]);
     const milestones = await this.db.rows(`SELECT id, name, due_date, status FROM milestones WHERE project_id = $1 ORDER BY sort_order, due_date`, [projectId]);
     const asDate = (t: any) => ({ start: t.start_date ?? (t.due_at ? new Date(t.due_at).toISOString().slice(0, 10) : null), end: t.due_at ? new Date(t.due_at).toISOString().slice(0, 10) : t.start_date ?? null });
     const a = analyse(tasks.map((t: any) => ({ id: t.id, ...asDate(t), deps: deps.filter((d: any) => d.task_id === t.id).map((d: any) => d.depends_on_id), done: t.status === 'done' })));
     const byId = new Map(a.rows.map((r) => [r.id, r]));
     return {
       project_days: a.project_days,
+      critical_path: a.rows.filter((r) => r.critical).map((r) => r.id),
+      conflicts: a.rows.filter((r) => r.conflict).map((r) => r.id),
       tasks: tasks.map((t: any) => ({ ...t, start: asDate(t).start, end: asDate(t).end, ...byId.get(t.id) })),
       dependencies: deps.map((d: any) => ({ task_id: d.task_id, depends_on_id: d.depends_on_id })),
       milestones,
@@ -406,7 +430,7 @@ export class TasksService implements OnModuleInit {
 
   /** OPS-04: today's and overdue work, what I follow, approvals waiting for me, and my personal to-dos. */
   async myWork(user: AuthUser) {
-    const open = `t.status IN ('open','in_progress','in_review','blocked')`;
+    const open = `t.deleted_at IS NULL AND t.status IN ('open','in_progress','in_review','blocked')`;
     const [mine, overdue, today, following, personal, approvals, running] = await Promise.all([
       this.db.rows(`SELECT ${TasksService.SELECT} FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN projects pr ON pr.id = t.project_id WHERE t.assignee_id = $1 AND ${open} ORDER BY t.due_at NULLS LAST LIMIT 200`, [user.id]),
       this.db.rows(`SELECT ${TasksService.SELECT} FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN projects pr ON pr.id = t.project_id WHERE t.assignee_id = $1 AND ${open} AND t.due_at < now() ORDER BY t.due_at LIMIT 100`, [user.id]),
@@ -444,7 +468,7 @@ export class TasksService implements OnModuleInit {
     const s = ((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings ?? {}) as any;
     const managerAfter = Number(s.ops_escalate_manager_hours ?? 24), hodAfter = Number(s.ops_escalate_hod_hours ?? 72);
     let reminders = 0, escalated = 0;
-    const open = `status IN ('open','in_progress','in_review','blocked') AND (linked_type IS DISTINCT FROM 'installment')`;
+    const open = `deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked') AND (linked_type IS DISTINCT FROM 'installment')`;
     const due = await this.db.rows(`SELECT * FROM tasks WHERE ${open} AND reminder_sent_at IS NULL AND due_at > now() AND due_at < now() + interval '24 hours' AND assignee_id IS NOT NULL FOR UPDATE`);
     for (const t of due) {
       await this.notifications.notify([t.assignee_id], { type: 'task.due_soon', title: `Due soon: ${t.title}`, body: `Due ${new Date(t.due_at).toUTCString()}`, link: { task_id: t.id, project_id: t.project_id } });

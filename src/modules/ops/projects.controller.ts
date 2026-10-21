@@ -20,7 +20,7 @@ class ProjectDto extends createZodDto(z.object({
   template_id: z.string().uuid().optional(), status: z.enum(['planning', 'active']).optional(),
 })) {}
 class ProjectPatchDto extends createZodDto(z.object({
-  name: z.string().min(2).max(200), description: z.string().max(10000), owner_id: z.string().uuid(), department_id: z.string().uuid(), start_date: date, due_date: date, budget_kobo: z.number().int().min(0), enforce_dependencies: z.boolean(), linked_type: z.string().max(40).nullable(),
+  name: z.string().min(2).max(200), description: z.string().max(10000), owner_id: z.string().uuid(), department_id: z.string().uuid().nullable(), start_date: date.nullable(), due_date: date.nullable(), budget_kobo: z.number().int().min(0), enforce_dependencies: z.boolean(), linked_type: z.string().max(40).nullable(), linked_id: z.string().max(100).nullable(),
 }).partial()) {}
 class StatusDto extends createZodDto(z.object({ status: z.enum(['planning', 'active', 'on_hold', 'completed', 'cancelled']), force: z.boolean().default(false) })) {}
 class MemberDto extends createZodDto(z.object({ user_id: z.string().uuid() })) {}
