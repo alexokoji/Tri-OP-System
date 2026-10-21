@@ -10,6 +10,6 @@ function crmCalls() {
 ACT['crm.callwho'] = el => { UI.callOfficer = el.value; render(); };
 ACT['call.log'] = el => { const [k, ...rest] = el.dataset.id.split(':'); const ref = rest.join(':'); openForm({ title: 'Log call result', fields: [{ n: 'outcome', l: 'Outcome', t: 'select', req: true, o: k === 'l' ? ['Spoke to client', 'No answer', 'Booked inspection', 'Not interested', 'Call back later'] : ['Promise to pay', 'No answer', 'Paid', 'Dispute', 'Requested restructure'], blank: false }, { n: 'note', l: 'Notes', t: 'textarea' }, { n: 'next', l: 'Next follow-up', t: 'date', min: today(), v: addDays(today(), 2) }], onSubmit: v => {
   const summary = v.outcome + (v.note ? ' · ' + v.note : '');
-  if (k === 'l') logInteraction('lead', ref, { type: 'call', summary, next_followup_at: isoAt(v.next) }).then(() => { if (v.outcome === 'Not interested') moveLead(ref, 'Lost'); });
-  else { const s = DB.get('sales', ref.split(':')[0]); logInteraction('client', s.clientId, { type: 'call', summary: 'Collection call · ' + s.no + ' · ' + summary }); }   // kept on the client's record
+  if (k === 'l') logInteraction('lead', ref, { type: 'call', direction: 'outbound', outcome: v.outcome, summary, next_followup_at: isoAt(v.next) }).then(() => { if (v.outcome === 'Not interested') moveLead(ref, 'Lost'); });
+  else { const s = DB.get('sales', ref.split(':')[0]); logInteraction('client', s.clientId, { type: 'call', direction: 'outbound', outcome: v.outcome, summary: 'Collection call · ' + s.no + ' · ' + summary }); }   // kept on the client's record
 } }); };
