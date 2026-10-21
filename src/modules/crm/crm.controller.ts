@@ -1,12 +1,12 @@
-import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Query, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Headers, NotFoundException, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service';
-import { pageOf } from '../../common/util';
+import { normalizePhone, pageOf } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
-import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { CrmService } from './crm.service';
 
@@ -25,6 +25,20 @@ class ConvertDto extends createZodDto(z.object({
   price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
 })) {}
 class ImportDto extends createZodDto(z.object({ csv: z.string().min(5) })) {}
+const saleShape = z.object({
+  plot_id: z.string().uuid(), plan_ref: z.string().optional(), plan_name: z.string().optional(),
+  price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
+});
+class SaleDto extends createZodDto(saleShape.extend({ client_id: z.string().uuid(), officer_id: z.string().uuid().optional() })) {}
+const clientShape = z.object({
+  name: z.string().min(2), phone: z.string().min(5), email: z.string().email().optional().or(z.literal('')), address: z.string().max(500).optional(),
+  assigned_officer_id: z.string().uuid().optional(),
+});
+class ClientDto extends createZodDto(clientShape) {}
+/** kyc: document name -> verified */
+class ClientPatchDto extends createZodDto(clientShape.partial().extend({ kyc: z.record(z.string(), z.boolean()).optional() })) {}
+/** Clients carry their address and KYC checklist in the kyc document ({ address, docs }); there is no separate column. */
+const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address`;
 
 @ApiTags('CRM') @ApiBearerAuth() @Controller()
 export class CrmController {
@@ -131,7 +145,7 @@ export class CrmController {
     const row = await this.db.one(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, id, lead.client_id, dto.type, dto.summary, u.id]);
     await this.db.query(`UPDATE leads SET last_activity_at = now(), next_followup_at = coalesce($2::timestamptz, now() + interval '48 hours'),
-      stage_key = CASE WHEN stage_key = 'new' THEN 'contacted' ELSE stage_key END WHERE id = $1`, [id, dto.next_followup_at ?? null]);
+      stage_key = CASE WHEN stage_key = 'new' AND $3 <> 'note' THEN 'contacted' ELSE stage_key END WHERE id = $1`, [id, dto.next_followup_at ?? null, dto.type]);
     return row;
   }
 
@@ -148,13 +162,50 @@ export class CrmController {
     const p: any[] = []; let w = 'TRUE';
     if (q) { p.push(`%${q}%`); w = `(c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1)`; }
     return { data: await this.db.rows(
-      `SELECT c.*, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 100`, p) };
+      `SELECT ${CLIENT_COLS}, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 500`, p) };
+  }
+
+  @Post('clients') @Can('crm', 'create')
+  async createClient(@Body() dto: ClientDto, @CurrentUser() u: AuthUser) {
+    const phone = normalizePhone(dto.phone);
+    if (!phone) throw new BadRequestException('Phone number is not valid');
+    if (dto.assigned_officer_id && dto.assigned_officer_id !== u.id) this.policy.require(u, 'crm', 'assign');
+    const r = await this.db.attempt(() => this.db.one(
+      `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id, kyc) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, dto.assigned_officer_id ?? u.id, JSON.stringify({ address: dto.address ?? null, docs: {} })]));
+    if (!r.ok) throw new ConflictException('A client with this phone number already exists');
+    await this.audit.record({ action: 'client.created', entity: 'client', entityId: r.value.id, after: { name: dto.name } });
+    return this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [r.value.id]);
+  }
+
+  @Patch('clients/:id') @Can('crm', 'edit')
+  async patchClient(@Param('id') id: string, @Body() dto: ClientPatchDto, @CurrentUser() u: AuthUser) {
+    const before = await this.db.one(`SELECT * FROM clients WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Client not found');
+    if (dto.assigned_officer_id && dto.assigned_officer_id !== before.assigned_officer_id) this.policy.require(u, 'crm', 'assign');
+    const sets: string[] = []; const p: any[] = [id];
+    const set = (col: string, v: any) => { p.push(v); sets.push(`${col} = $${p.length}`); };
+    if (dto.name !== undefined) set('name', dto.name);
+    if (dto.phone !== undefined) { const n = normalizePhone(dto.phone); if (!n) throw new BadRequestException('Phone number is not valid'); set('phone', dto.phone); set('phone_norm', n); }
+    if (dto.email !== undefined) set('email', dto.email || null);
+    if (dto.assigned_officer_id !== undefined) set('assigned_officer_id', dto.assigned_officer_id);
+    const kyc = { ...(before.kyc ?? {}) };
+    if (dto.address !== undefined) kyc.address = dto.address;
+    if (dto.kyc !== undefined) kyc.docs = { ...(kyc.docs ?? {}), ...dto.kyc };
+    if (dto.address !== undefined || dto.kyc !== undefined) set('kyc', JSON.stringify(kyc));
+    if (sets.length) {
+      const r = await this.db.attempt(() => this.db.query(`UPDATE clients SET ${sets.join(', ')} WHERE id = $1`, p));
+      if (!r.ok) throw new ConflictException('A client with this phone number already exists');
+    }
+    const after = await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]);
+    await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, before, after });
+    return after;
   }
 
   /** CRM-04: client 360 — contacts, interactions, purchases, payments and tasks in one response. */
   @Get('clients/:id') @Can('crm', 'view')
   async client(@Param('id') id: string) {
-    const c = await this.db.one(`SELECT * FROM clients WHERE id = $1`, [id]);
+    const c = await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]);
     if (!c) throw new NotFoundException('Client not found');
     const [sales, interactions, payments, tasks, tickets] = await Promise.all([
       this.db.rows(`SELECT s.*, p.plot_number, e.name AS estate_name FROM sales s JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE s.client_id = $1 ORDER BY s.created_at DESC`, [id]),
@@ -178,8 +229,36 @@ export class CrmController {
     const p = [...sc.params]; const w = [sc.sql];
     if (status) { p.push(status); w.push(`s.status = $${p.length}`); }
     return { data: await this.db.rows(
-      `SELECT s.*, c.name AS client_name, p.plot_number, e.name AS estate_name FROM sales s JOIN clients c ON c.id = s.client_id
-         JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE ${w.join(' AND ')} ORDER BY s.created_at DESC LIMIT 200`, p) };
+      `SELECT s.*, c.name AS client_name, p.plot_number, p.estate_id, e.name AS estate_name,
+              coalesce((SELECT json_agg(json_build_object('seq', i.seq, 'due_date', i.due_date, 'amount_kobo', i.amount_kobo, 'paid_kobo', i.paid_kobo) ORDER BY i.seq)
+                          FROM sale_installments i WHERE i.sale_id = s.id), '[]') AS installments
+         FROM sales s JOIN clients c ON c.id = s.client_id
+         JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE ${w.join(' AND ')} ORDER BY s.created_at DESC LIMIT 500`, p) };
+  }
+
+  /** A sale for an existing client (one plot per sale). Leads are converted with POST /leads/:id/convert instead. */
+  @Post('sales') @Can('crm', 'convert')
+  createSale(@Body() dto: SaleDto, @CurrentUser() u: AuthUser) {
+    if (dto.price_kobo !== undefined) this.policy.require(u, 'crm', 'edit');
+    if (dto.officer_id && dto.officer_id !== u.id) this.policy.require(u, 'crm', 'assign');
+    const { client_id, officer_id, ...input } = dto;
+    return this.svc.saleForClient(client_id, input, officer_id ?? u.id);
+  }
+
+  /** CRM-01: the company's website form key, so staff can share the lead form link. */
+  @Get('crm/lead-form') @Can('crm', 'view')
+  async leadForm() {
+    const co = await this.db.one(`SELECT settings->>'web_form_key' AS key FROM companies WHERE id = $1`, [this.db.companyId]);
+    return { key: co?.key ?? null };
+  }
+
+  /** What the public lead form shows: the company name and its estates. Authenticated by the form key. */
+  @Public() @NoTx() @Get('public/lead-form')
+  async publicLeadForm(@Headers('x-form-key') key: string) {
+    const co = key ? (await this.db.system(`SELECT id, name FROM companies WHERE settings->>'web_form_key' = $1`, [key])).rows[0] : null;
+    if (!co) throw new UnauthorizedException('Invalid form key');
+    const estates = (await this.db.system(`SELECT id, name FROM estates WHERE company_id = $1 AND status = 'active' ORDER BY name`, [co.id])).rows;
+    return { company: co.name, estates };
   }
 
   @Get('sales/:id') @Can('crm', 'view')
