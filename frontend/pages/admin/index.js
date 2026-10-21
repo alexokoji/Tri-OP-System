@@ -10,5 +10,5 @@ const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l:
 PAGES.admin = (parts, q) => {
   const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; let body = '';
   if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
-  return pageHead({ title: `Admin${pi('settings', true)}console`, sub: ROLES[me().role].label + ' · configuration is changed here, without code changes' }) + tabs('admin', tl, tab) + body;
+  return pageHead({ title: `Admin${pi('settings', true)}console`, sub: esc(me().roleLabel) + ' · configuration is changed here, without code changes' }) + tabs('admin', tl, tab) + body;
 };

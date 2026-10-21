@@ -29,6 +29,7 @@ class RoleDto extends createZodDto(z.object({
 })) {}
 class PermissionsDto extends createZodDto(z.object({ permissions: z.array(permission) })) {}
 class DeptDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
+class DeptPatchDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().nullable(), head_user_id: z.string().uuid().nullable() }).partial()) {}
 class SettingsDto extends createZodDto(z.object({
   reservation_days: z.number().int().min(1).max(90), assignment_mode: z.enum(['round_robin', 'manual']), stale_lead_hours: z.number().int().min(1),
   realtor_protection_days: z.number().int().min(0), realtor_stall_days: z.number().int().min(1),
@@ -143,6 +144,17 @@ export class AdminController {
   async addDepartment(@Body() dto: DeptDto) {
     const d = await this.db.one(`INSERT INTO departments (company_id, name, parent_id, head_user_id) VALUES ($1,$2,$3,$4) RETURNING *`, [this.db.companyId, dto.name, dto.parent_id ?? null, dto.head_user_id ?? null]);
     await this.audit.record({ action: 'department.created', entity: 'department', entityId: d.id, after: d });
+    return d;
+  }
+
+  @Patch('departments/:id') @Can('admin', 'manage_users')
+  async patchDepartment(@Param('id') id: string, @Body() dto: DeptPatchDto) {
+    const before = await this.db.one(`SELECT * FROM departments WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Department not found');
+    const sets: string[] = []; const p: any[] = [id];
+    for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
+    const d = sets.length ? await this.db.one(`UPDATE departments SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p) : before;
+    await this.audit.record({ action: 'department.updated', entity: 'department', entityId: id, before, after: d });
     return d;
   }
 
