@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { cfg as appCfg } from '../../config';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -29,7 +31,7 @@ export const levelFor = (days: number, t: { manager: number; hod: number; defaul
  */
 @Injectable()
 export class CollectionsService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private messaging: MessagingService, private outbox: OutboxService, private policy: PolicyService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private messaging: MessagingService, private outbox: OutboxService, private policy: PolicyService, private moduleRef: ModuleRef) {}
 
   // ───────── Reading ─────────
 
@@ -227,6 +229,20 @@ export class CollectionsService {
         escalated++;
       }
     }
+    await this.demoContent();
     return { created, escalated, default_reviews: defaults, broken_promises: broken };
+  }
+
+  /**
+   * Demo mode only (never under test): fills the finance screens with realistic content the first time the sweep runs after the
+   * base demo data exists. The same function can be called from the demo seed directly (src/seed/finance.seed.ts).
+   */
+  private async demoContent() {
+    if (!appCfg.demoMode || process.env.NODE_ENV === 'test') return;
+    const marker = await this.db.one(`SELECT settings->>'demo_finance_seeded' AS done FROM companies WHERE id = $1`, [this.db.companyId]);
+    if (marker?.done) return;
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { seedFinanceDemo } = require('../../seed/finance.seed');
+    await seedFinanceDemo((t: any) => this.moduleRef.get(t, { strict: false }));
   }
 }
