@@ -251,7 +251,7 @@ describe('Growth: appraisals, digest, learning, chat and realtors', () => {
   // ───────────────────────── Learning ─────────────────────────
   describe('Learning (LND-02, 04, 07, 10) and super admin visibility', () => {
     let programme: any; let paper: any;
-    it('lets the super admin (IT, who manages learning) open learning, without reading people's results', async () => {
+    it('lets the super admin (IT, who manages learning) open learning, without reading individual results', async () => {
       expect((await c.get(ADMIN, '/learning/programmes')).status).toBe(200);
       expect((await c.get(ADMIN, '/learning/me')).status).toBe(200);
       expect((await c.get(ADMIN, '/learning/reading-assignments')).status).toBe(200);
