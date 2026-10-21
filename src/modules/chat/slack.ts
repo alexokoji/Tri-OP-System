@@ -73,6 +73,7 @@ export function slackText(raw: string, users: Map<string, SlackUser>): string {
     .replace(/<!(here|channel|everyone)(?:\|[^>]*)?>/g, (_m, w) => `@${w}`)
     .replace(/<!subteam\^[A-Z0-9]+\|([^>]*)>/g, '$1')
     .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, (_m, url, label) => (label === url ? url : `${label} (${url})`))
+    .replace(/<mailto:([^|>]+)\|[^>]*>/g, '$1')
     .replace(/<((?:https?|mailto):[^>]+)>/g, (_m, url) => url.replace(/^mailto:/, ''))
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }

@@ -1,16 +1,28 @@
-import { AppraisalsController } from '../modules/performance/appraisals.controller';
-import { AppraisalsService } from '../modules/performance/appraisals.service';
-import { DigestController } from '../modules/reporting/digest.controller';
-import { DigestService } from '../modules/reporting/digest.service';
-import { LearningExtrasController } from '../modules/learning/lnd-extras.controller';
-import { LearningExtrasService } from '../modules/learning/lnd-extras.service';
-import { ChatExtrasController } from '../modules/chat/chat-extras.controller';
-import { SlackImportService } from '../modules/chat/slack-import.service';
-import { GrowthSeed } from '../seed/growth.seed';
-
-/** Extra controllers and providers for the growth area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = [AppraisalsController, DigestController, LearningExtrasController, ChatExtrasController];
-export const providers: any[] = [AppraisalsService, DigestService, LearningExtrasService, SlackImportService, GrowthSeed];
+/**
+ * Extra controllers and providers for the growth area. Each is added to the application in app.module.ts.
+ *
+ * The permission catalog imports this file, and the services need the permission service, which imports the catalog. Importing the
+ * services here at the top would therefore make that cycle fail at start-up (their injected types would still be undefined). The lists
+ * are filled the first time they are read, which is when app.module spreads them, after everything else has loaded.
+ */
+export const controllers: any[] = [];
+export const providers: any[] = [];
+let filled = false;
+function fill() {
+  if (filled) return;
+  filled = true;
+  /* eslint-disable @typescript-eslint/no-var-requires */
+  controllers.push(
+    require('../modules/performance/appraisals.controller').AppraisalsController, require('../modules/reporting/digest.controller').DigestController,
+    require('../modules/learning/lnd-extras.controller').LearningExtrasController, require('../modules/chat/chat-extras.controller').ChatExtrasController);
+  providers.push(
+    require('../modules/performance/appraisals.service').AppraisalsService, require('../modules/reporting/digest.service').DigestService,
+    require('../modules/learning/lnd-extras.service').LearningExtrasService, require('../modules/chat/slack-import.service').SlackImportService, require('../seed/growth.seed').GrowthSeed);
+}
+for (const list of [controllers, providers]) {
+  const inOrder = Array.prototype[Symbol.iterator];
+  Object.defineProperty(list, Symbol.iterator, { value: function (this: any[]) { fill(); return inOrder.call(this); } });
+}
 
 const ALL_ROLES = ['super_admin', 'group_executive', 'company_executive', 'operations_director', 'head_of_department', 'finance_officer', 'sales_manager', 'sales_executive', 'property_manager', 'customer_experience', 'customer_experience_lead', 'hr_officer', 'project_manager', 'tarp_admin', 'realtors_development', 'auditor', 'staff'];
 /** Roles that read every appraisal; everyone else sees their own and those of the people they manage. */

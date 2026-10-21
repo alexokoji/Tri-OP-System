@@ -70,7 +70,7 @@ export class LearningExtrasService {
       const percent = pct(s.score, max), passed = percent >= a.pass_mark, day = satOn ?? a.held_on ?? today();
       const prior = await this.db.one(`SELECT id, score FROM lnd_attempts WHERE assessment_id = $1 AND user_id = $2 AND source = 'paper'`, [assessmentId, s.user_id]);
       if (prior) {
-        await this.db.query(`UPDATE lnd_attempts SET score = $2, max_score = $3, passed = $4, sat_on = $5, note = $6, entered_by = $7, graded_by = $7, graded_at = now(), submitted_at = $5::timestamptz WHERE id = $1`, [prior.id, s.score, max, passed, day, s.note ?? null, user.id]);
+        await this.db.query(`UPDATE lnd_attempts SET score = $2, max_score = $3, passed = $4, sat_on = $5::date, note = $6, entered_by = $7, graded_by = $7, graded_at = now(), submitted_at = $5::date::timestamptz WHERE id = $1`, [prior.id, s.score, max, passed, day, s.note ?? null, user.id]);
         await this.audit.record({ action: 'lnd.paper_score_corrected', entity: 'lnd_attempt', entityId: prior.id, before: { score: Number(prior.score) }, after: { score: s.score }, meta: { assessment: assessmentId, user_id: s.user_id } });
         corrected++;
       } else {
@@ -276,7 +276,7 @@ export class LearningExtrasService {
       good.push({ row: r.row, user: who.user, title, quarter: quarter as string, date: date ?? '', score: scoreRaw, max, pass, programme: String(r.programme ?? '').trim(), hours, provider: r.provider ? String(r.provider) : null, notes: r.notes ? String(r.notes) : null });
     }
 
-    let imported = 0, duplicates = 0; const created = { programmes: 0, exams: 0 };
+    let imported = 0, duplicates = 0; const created = { programmes: 0, exams: 0 };   // 'imported' counts what is saved; in a dry run, what would be
     const plan: { row: number; person: string; title: string; quarter: string | null; result: string }[] = [];
     const batch = dryRun ? null : await this.db.one(`INSERT INTO lnd_import_batches (company_id, kind, filename, rows_read, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [this.db.companyId, kind, filename ?? null, parsed.rows.length, user.id]);
     const programmes = new Map<string, any>(), exams = new Map<string, any>();
@@ -335,7 +335,7 @@ export class LearningExtrasService {
       await this.audit.record({ action: 'lnd.past_records_imported', entity: 'lnd_import', entityId: batch.id, meta: { kind, rows: parsed.rows.length, imported, duplicates, errors: errors.length, by: user.id } });
     }
     return {
-      dry_run: dryRun, kind, batch_id: batch?.id ?? null, rows: parsed.rows.length, valid: good.length, imported, duplicates, errors, warnings,
+      dry_run: dryRun, kind, batch_id: batch?.id ?? null, rows: parsed.rows.length, valid: good.length, imported: dryRun ? 0 : imported, would_import: imported, duplicates, errors, warnings,
       unknown_columns: parsed.unknown, created, preview: plan.slice(0, 200),
     };
   }

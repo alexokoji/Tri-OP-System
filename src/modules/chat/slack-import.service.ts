@@ -47,14 +47,14 @@ export class SlackImportService {
   async preview(user: AuthUser, fileRef: string) {
     const ex = await this.open(user, fileRef);
     const people = await this.matchPeople(ex);
-    const existing = await this.db.rows<{ name: string; kind: string; messages: number; imported: boolean }>(
-      `SELECT c.name, c.kind, (SELECT count(*)::int FROM chat_messages m WHERE m.channel_id = c.id) AS messages, EXISTS (SELECT 1 FROM chat_imports i WHERE i.channel_id = c.id) AS imported FROM chat_channels c WHERE c.kind IN ('public', 'private') AND c.archived_at IS NULL`);
+    const existing = await this.db.rows<{ name: string; kind: string; standing: boolean; messages: number; imported: boolean }>(
+      `SELECT c.name, c.kind, (c.system_key IS NOT NULL OR c.department_id IS NOT NULL) AS standing, (SELECT count(*)::int FROM chat_messages m WHERE m.channel_id = c.id) AS messages, EXISTS (SELECT 1 FROM chat_imports i WHERE i.channel_id = c.id) AS imported FROM chat_channels c WHERE c.kind IN ('public', 'private') AND c.archived_at IS NULL`);
     const taken = new Map(existing.map((c) => [c.name.toLowerCase(), c]));
     return {
       channels: ex.channels.map((c) => {
         const name = channelName(c.name), t = taken.get(name);
         return { id: c.id, name: c.name, target_name: name, private: c.private, archived: c.archived, topic: c.topic || c.purpose, messages: c.messages, first: c.first, last: c.last,
-          conflict: t && !(t.imported || t.messages === 0) ? `There is already a channel called ${name}. Give the imported one another name.` : null, will_add_to_existing: !!t && (t.imported || t.messages === 0) };
+          conflict: t && (t.standing || !(t.imported || t.messages === 0)) ? `There is already a channel called ${name}. Give the imported one another name.` : null, will_add_to_existing: !!t && !t.standing && (t.imported || t.messages === 0) };
       }),
       people: { total: ex.users.length, matched: [...people.values()].filter(Boolean).length, unmatched: ex.users.filter((u) => !people.get(u.id) && !u.bot).map((u) => ({ id: u.id, name: u.name })) },
     };
@@ -74,8 +74,8 @@ export class SlackImportService {
 
     // Check every name before writing anything
     for (const c of chosen) {
-      const t = await this.db.one<any>(`SELECT id, (SELECT count(*)::int FROM chat_messages m WHERE m.channel_id = chat_channels.id) AS messages, EXISTS (SELECT 1 FROM chat_imports i WHERE i.channel_id = chat_channels.id) AS imported FROM chat_channels WHERE lower(name) = $1 AND kind IN ('public', 'private') AND archived_at IS NULL`, [c.name]);
-      if (t && !(t.imported || t.messages === 0)) throw new ConflictException(`There is already a channel called ${c.name}. Give the imported one another name.`);
+      const t = await this.db.one<any>(`SELECT id, (system_key IS NOT NULL OR department_id IS NOT NULL) AS standing, (SELECT count(*)::int FROM chat_messages m WHERE m.channel_id = chat_channels.id) AS messages, EXISTS (SELECT 1 FROM chat_imports i WHERE i.channel_id = chat_channels.id) AS imported FROM chat_channels WHERE lower(name) = $1 AND kind IN ('public', 'private') AND archived_at IS NULL`, [c.name]);
+      if (t && (t.standing || !(t.imported || t.messages === 0))) throw new ConflictException(`There is already a channel called ${c.name}. Give the imported one another name.`);
     }
 
     const co = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
