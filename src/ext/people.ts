@@ -1,17 +1,8 @@
-import { BiometricImportController } from '../modules/hr/biometric-import.controller';
-import { BiometricImportService } from '../modules/hr/biometric-import.service';
-import { ExitAccessController } from '../modules/hr/exit-access.controller';
-import { ExitAccessService } from '../modules/hr/exit-access.service';
-import { FacilityController } from '../modules/ops/facility.controller';
-import { FacilityService } from '../modules/ops/facility.service';
-import { SiteWorksController } from '../modules/ops/site-works.controller';
-import { SiteWorksService } from '../modules/ops/site-works.service';
-import { PeopleDemoService } from '../seed/people.seed';
-
-/** Extra controllers and providers for the people area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = [ExitAccessController, BiometricImportController, SiteWorksController, FacilityController];
-export const providers: any[] = [ExitAccessService, BiometricImportService, SiteWorksService, FacilityService, PeopleDemoService];
-
+/**
+ * The permission catalog imports this file while it is itself still loading, and the services below import the policy service, which imports
+ * the catalog. Loading them here at the top would hand the services an unfinished PolicyService. So the lists are read on first use, which
+ * is when app.module spreads them, after everything else has loaded; `permissions` below has no imports and is safe to read early.
+ */
 /**
  * New permission modules for this area and the grants each role gets (merged into the permission catalog).
  *  exit_access (HR-08): view the exit log, report and exceptions; manage = issue slips, clear, cards, complete; revoke_access = switch the leaver's login off (HR and IT).
@@ -48,3 +39,11 @@ export const permissions: {
     tarp_admin: { facility: 'own' }, realtors_development: { facility: 'own' }, hr_officer: { facility: 'own' },
   },
 };
+
+/** Extra controllers and providers for the people area. Each is added to the application in app.module.ts. */
+export declare const controllers: any[];
+export declare const providers: any[];
+let loaded: { controllers: any[]; providers: any[] } | undefined;
+const modules = () => (loaded ??= require('./people.modules'));
+Object.defineProperty(exports, 'controllers', { enumerable: true, get: () => modules().controllers });
+Object.defineProperty(exports, 'providers', { enumerable: true, get: () => modules().providers });
