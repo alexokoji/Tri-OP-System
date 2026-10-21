@@ -18,7 +18,7 @@ Every module's screens read from and save to the backend API. The items below ke
 
 ## Behaviour that differs from the prototype
 
-- Plots can reach the "Entry", "Onboarding" and "Ready for induction" realtor stages only by completing the checklist, not by dragging.
+- Realtors reach the "Entry", "Onboarding" and "Ready for induction" stages only by completing their checklist, not by dragging on the board.
 - Learning: programme dates come from the quarter; the assignment "Kind" field and the reading-list summary field are gone (nowhere to store them); a training session is cancelled rather than deleted.
 - Sales executives see every client but only their own sales, so a client's page can say "No purchases yet" when the sales belong to a colleague.
 - Data shown comes from the server at the time a page opens. A change another person makes appears after a reload (chat refreshes itself every few seconds).
