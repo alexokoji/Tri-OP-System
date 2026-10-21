@@ -7,6 +7,7 @@ import { pageOf } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { InventoryBackground } from './inventory-demo.service';
 import { InventoryService, PLOT_TRANSITIONS } from './inventory.service';
 
 const PLOT_STATUS = z.enum(['available', 'reserved', 'allocated', 'fully_paid', 'documented', 'withheld', 'revoked']);
@@ -32,10 +33,10 @@ class ReserveDto extends createZodDto(z.object({
 
 @ApiTags('Inventory') @ApiBearerAuth() @Controller()
 export class InventoryController {
-  constructor(private db: DbService, private svc: InventoryService, private audit: AuditService) {}
+  constructor(private db: DbService, private svc: InventoryService, private audit: AuditService, private bg: InventoryBackground) {}
 
   @Get('estates') @Can('inventory', 'view')
-  async estates() { return { data: await this.svc.estatesWithCounts() }; }
+  async estates() { await this.bg.ensureDemo(); return { data: await this.svc.estatesWithCounts() }; }
 
   @Post('estates') @Can('inventory', 'create')
   async createEstate(@Body() dto: EstateDto) {

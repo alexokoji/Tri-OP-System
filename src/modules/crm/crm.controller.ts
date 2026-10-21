@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Headers, NotFoundException, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, NotFoundException, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -19,7 +19,12 @@ class LeadDto extends createZodDto(leadShape) {}
 class LeadPatchDto extends createZodDto(leadShape.partial().extend({ next_followup_at: z.string().datetime().optional() })) {}
 class StageDto extends createZodDto(z.object({ stage: z.string().min(2), reason: z.string().optional() })) {}
 class AssignDto extends createZodDto(z.object({ assigned_to: z.string().uuid() })) {}
-class InteractionDto extends createZodDto(z.object({ type: z.enum(['call', 'visit', 'email', 'whatsapp', 'note', 'inspection']), summary: z.string().min(2), next_followup_at: z.string().datetime().optional() })) {}
+/** CRM-05: a phone call, an SMS, a visit, an email, a WhatsApp message and a note are different kinds. Calls also record direction, length and result. */
+class InteractionDto extends createZodDto(z.object({
+  type: z.enum(['call', 'sms', 'visit', 'email', 'whatsapp', 'note', 'inspection']), summary: z.string().min(2), next_followup_at: z.string().datetime().optional(),
+  direction: z.enum(['inbound', 'outbound']).optional(), duration_min: z.number().int().min(0).max(1440).optional(), outcome: z.string().max(80).optional(),
+})) {}
+class BulkDeleteDto extends createZodDto(z.object({ ids: z.array(z.string().uuid()).min(1).max(500) })) {}
 class ConvertDto extends createZodDto(z.object({
   plot_id: z.string().uuid(), plan_ref: z.string().optional(), plan_name: z.string().optional(),
   price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
@@ -49,7 +54,7 @@ export class CrmController {
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 2);
     // People who can assign leads also see the unassigned queue (e.g. leads held for review).
     const unassigned = this.policy.can(u, 'crm', 'assign') ? ' OR l.assigned_to IS NULL' : '';
-    const lead = await this.db.one(`SELECT l.* FROM leads l WHERE l.id = $1 AND (${sc.sql} OR l.created_by = $${2 + sc.params.length}${unassigned})`, [id, ...sc.params, u.id]);
+    const lead = await this.db.one(`SELECT l.* FROM leads l WHERE l.id = $1 AND l.deleted_at IS NULL AND (${sc.sql} OR l.created_by = $${2 + sc.params.length}${unassigned})`, [id, ...sc.params, u.id]);
     if (!lead) throw new NotFoundException('Lead not found');
     return lead;
   }
@@ -68,7 +73,7 @@ export class CrmController {
     const scope = this.policy.scope(u, 'crm', 'view')!;
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 1);
     const unassigned = this.policy.can(u, 'crm', 'assign') ? ' OR l.assigned_to IS NULL' : '';
-    const p = [...sc.params]; const w = [`(${sc.sql} OR l.created_by = $${sc.params.length + 1}${unassigned})`]; p.push(u.id);
+    const p = [...sc.params]; const w = [`l.deleted_at IS NULL`, `(${sc.sql} OR l.created_by = $${sc.params.length + 1}${unassigned})`]; p.push(u.id);
     const add = (sql: string, v: any) => { p.push(v); w.push(sql.replace('?', `$${p.length}`)); };
     if (q.stage) add('l.stage_key = ?', q.stage);
     if (q.source) add('l.source = ?', q.source);
@@ -86,7 +91,7 @@ export class CrmController {
   async callList(@CurrentUser() u: AuthUser) {
     return { data: await this.db.rows(
       `SELECT id, name, phone, stage_key, next_followup_at, property_interest FROM leads
-        WHERE assigned_to = $1 AND stage_key NOT IN ('won','lost') AND next_followup_at < (current_date + 1)::timestamptz ORDER BY next_followup_at`, [u.id]) };
+        WHERE assigned_to = $1 AND deleted_at IS NULL AND stage_key NOT IN ('won','lost') AND next_followup_at < (current_date + 1)::timestamptz ORDER BY next_followup_at`, [u.id]) };
   }
 
   @Get('pipeline') @Can('crm', 'view')
@@ -95,7 +100,7 @@ export class CrmController {
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 1);
     const stages = await this.db.rows(
       `SELECT s.key, s.name, s.position, s.is_won, s.is_lost, count(l.id)::int AS leads, coalesce(sum(l.budget_kobo),0)::bigint AS budget_kobo
-         FROM pipeline_stages s LEFT JOIN leads l ON l.stage_key = s.key AND ${sc.sql} GROUP BY s.id ORDER BY s.position`, sc.params);
+         FROM pipeline_stages s LEFT JOIN leads l ON l.stage_key = s.key AND l.deleted_at IS NULL AND ${sc.sql} GROUP BY s.id ORDER BY s.position`, sc.params);
     return { stages };
   }
 
@@ -125,6 +130,24 @@ export class CrmController {
     return after;
   }
 
+  /** Soft delete: the lead disappears from the lists and stays in the recycle bin and the audit trail. */
+  @Delete('leads/:id') @Can('crm', 'delete')
+  async deleteLead(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    await this.scopedLead(u, id, 'delete');
+    return this.svc.softDeleteLead(id, u.id);
+  }
+
+  /** Bulk delete from the lead list. Leads the person may not delete, or that hold a reservation, are skipped and reported. */
+  @Post('leads/bulk-delete') @Can('crm', 'delete')
+  async bulkDeleteLeads(@Body() dto: BulkDeleteDto, @CurrentUser() u: AuthUser) {
+    const skipped: { id: string; reason: string }[] = []; let deleted = 0;
+    for (const id of [...new Set(dto.ids)]) {
+      try { await this.scopedLead(u, id, 'delete'); await this.svc.softDeleteLead(id, u.id); deleted++; }
+      catch (e: any) { skipped.push({ id, reason: String(e?.response?.message ?? e?.message ?? 'Could not delete') }); }
+    }
+    return { deleted, skipped };
+  }
+
   @Post('leads/:id/stage') @Can('crm', 'edit')
   async stage(@Param('id') id: string, @Body() dto: StageDto, @CurrentUser() u: AuthUser) {
     await this.scopedLead(u, id, 'edit');
@@ -142,8 +165,8 @@ export class CrmController {
   @Post('leads/:id/interactions') @Can('crm', 'edit')
   async interact(@Param('id') id: string, @Body() dto: InteractionDto, @CurrentUser() u: AuthUser) {
     const lead = await this.scopedLead(u, id, 'edit');
-    const row = await this.db.one(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [this.db.companyId, id, lead.client_id, dto.type, dto.summary, u.id]);
+    const row = await this.db.one(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id, direction, duration_min, outcome) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [this.db.companyId, id, lead.client_id, dto.type, dto.summary, u.id, dto.direction ?? null, dto.duration_min ?? null, dto.outcome ?? null]);
     await this.db.query(`UPDATE leads SET last_activity_at = now(), next_followup_at = coalesce($2::timestamptz, now() + interval '48 hours'),
       stage_key = CASE WHEN stage_key = 'new' AND $3 <> 'note' THEN 'contacted' ELSE stage_key END WHERE id = $1`, [id, dto.next_followup_at ?? null, dto.type]);
     return row;
@@ -159,8 +182,8 @@ export class CrmController {
   // Clients and sales
   @Get('clients') @Can('crm', 'view')
   async clients(@Query('q') q?: string) {
-    const p: any[] = []; let w = 'TRUE';
-    if (q) { p.push(`%${q}%`); w = `(c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1)`; }
+    const p: any[] = []; let w = 'c.deleted_at IS NULL';
+    if (q) { p.push(`%${q}%`); w += ` AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1)`; }
     return { data: await this.db.rows(
       `SELECT ${CLIENT_COLS}, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 500`, p) };
   }
@@ -180,7 +203,7 @@ export class CrmController {
 
   @Patch('clients/:id') @Can('crm', 'edit')
   async patchClient(@Param('id') id: string, @Body() dto: ClientPatchDto, @CurrentUser() u: AuthUser) {
-    const before = await this.db.one(`SELECT * FROM clients WHERE id = $1`, [id]);
+    const before = await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
     if (!before) throw new NotFoundException('Client not found');
     if (dto.assigned_officer_id && dto.assigned_officer_id !== before.assigned_officer_id) this.policy.require(u, 'crm', 'assign');
     const sets: string[] = []; const p: any[] = [id];
@@ -202,10 +225,13 @@ export class CrmController {
     return after;
   }
 
+  @Delete('clients/:id') @Can('crm', 'delete')
+  async deleteClient(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.softDeleteClient(id, u.id); }
+
   /** CRM-04: client 360 — contacts, interactions, purchases, payments and tasks in one response. */
   @Get('clients/:id') @Can('crm', 'view')
   async client(@Param('id') id: string) {
-    const c = await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]);
+    const c = await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1 AND c.deleted_at IS NULL`, [id]);
     if (!c) throw new NotFoundException('Client not found');
     const [sales, interactions, payments, tasks, tickets] = await Promise.all([
       this.db.rows(`SELECT s.*, p.plot_number, e.name AS estate_name FROM sales s JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE s.client_id = $1 ORDER BY s.created_at DESC`, [id]),
@@ -219,7 +245,9 @@ export class CrmController {
 
   @Post('clients/:id/interactions') @Can('crm', 'edit')
   async clientInteraction(@Param('id') id: string, @Body() dto: InteractionDto, @CurrentUser() u: AuthUser) {
-    return this.db.one(`INSERT INTO interactions (company_id, client_id, type, summary, actor_id) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [this.db.companyId, id, dto.type, dto.summary, u.id]);
+    if (!(await this.db.one(`SELECT 1 FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]))) throw new NotFoundException('Client not found');
+    return this.db.one(`INSERT INTO interactions (company_id, client_id, type, summary, actor_id, direction, duration_min, outcome) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [this.db.companyId, id, dto.type, dto.summary, u.id, dto.direction ?? null, dto.duration_min ?? null, dto.outcome ?? null]);
   }
 
   @Get('sales') @Can('crm', 'view')
