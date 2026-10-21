@@ -1,22 +1,6 @@
-import { DashboardsSchedulesModuleParts } from '../modules/dashboards/schedules.parts';
-import { LookupsController, LookupsService } from '../platform/admin/lookups.controller';
-import { NumberingAdmin, NumberingController } from '../platform/admin/numbering.controller';
-import { ApiTokensController, ApiTokensService } from '../platform/admin/tokens.controller';
-import { DataController } from '../platform/data/data.controller';
-import { ExportService } from '../platform/data/export.service';
-import { ImportService } from '../platform/data/import.service';
-import { MaintenanceService } from '../platform/data/maintenance.service';
-import { MigrationService } from '../platform/data/migration.service';
-import { DocumentsController } from '../platform/documents/documents.controller';
-import { DocumentsService } from '../platform/documents/documents.service';
-import { PlatformSeedService } from '../seed/platform.seed';
-
-/** Extra controllers and providers for the platform area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = [DocumentsController, NumberingController, LookupsController, ApiTokensController, DataController, ...DashboardsSchedulesModuleParts.controllers];
-export const providers: any[] = [
-  DocumentsService, NumberingAdmin, LookupsService, ApiTokensService, ImportService, ExportService, MaintenanceService, MigrationService, PlatformSeedService,
-  ...DashboardsSchedulesModuleParts.providers,
-];
+/** Extra controllers and providers for the platform area. Each is added to the application in app.module.ts. They are filled in by ./platform.register (see there). */
+export const controllers: any[] = [];
+export const providers: any[] = [];
 
 const DATA_ALL = ['export', 'import', 'migrate', 'integrity', 'bin', 'merge', 'backup'];
 

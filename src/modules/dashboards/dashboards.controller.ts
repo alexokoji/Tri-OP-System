@@ -7,6 +7,7 @@ import { ApprovalsService } from '../../platform/approvals/approvals.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { PerformanceService } from '../performance/performance.service';
 import { FinanceService } from '../finance/finance.service';
+import '../../ext/platform.register';   // registers the platform area's controllers and providers
 
 /**
  * Dashboards are built from server-side widgets that apply the caller's data scope, so no widget can show
