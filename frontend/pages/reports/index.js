@@ -13,10 +13,10 @@ const RPT_FIGS = {
 const rptRange = r => { const a = r.period; return r.type === 'Weekly' ? [a, addDays(a, 6)] : r.type === 'Monthly' ? [a, addDays(addMonths(a, 1), -1)] : [a, addDays(addMonths(a, 12), -1)]; };
 const rptDeadline = (type, period) => type === 'Weekly' ? addDays(period, 8) : type === 'Monthly' ? addDays(addMonths(period, 1), 4) : addDays(addMonths(period, 12), 30);
 const RPT_TABS = () => [{ k: 'submissions', l: 'Submissions' }, { k: 'review', l: 'To review', n: DB.q('reports').filter(r => r.status === 'Submitted' && canReview(r)).length || '' }, { k: 'digest', l: 'Executive digest' }];
-const canReview = r => r.by !== SESS.uid && (can('approve.any') || (can('rpt.review') && (me().role === 'hr' || deptHead(r.dept) === SESS.uid || (userById(r.by)?.manager === SESS.uid))));
+const canReview = r => r.by !== SESS.uid && (r.canRev || r.reviewer === SESS.uid);
 PAGES.reports = (parts, q) => {
   const tab = parts[0] || 'submissions'; if (tab === 'form') return reportForm(parts[1]);
   let body = ''; if (tab === 'submissions') body = rptSubmissions(); else if (tab === 'review') body = rptReview(); else if (tab === 'digest') body = rptDigest();
-  const late = DB.q('reports').filter(r => r.submittedAt && isoDate(r.submittedAt) > r.deadline).length;
+  const late = DB.q('reports').filter(r => r.submittedAt && r.lateFlag).length;
   return pageHead({ title: `Departmental${pi('file', true)}reports`, sub: `On-time submission rate ${pct(DB.q('reports').filter(r => r.submittedAt).length - late, DB.q('reports').filter(r => r.submittedAt).length)}% (target 90%)`, acts: `<button class="btn primary" data-act="rpt.new">${icon('plus', 'sm')} Start a report</button>` }) + tabs('reports', RPT_TABS(), tab) + body;
 };

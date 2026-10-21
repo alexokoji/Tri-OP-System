@@ -298,8 +298,9 @@ export class CxService {
     const size = Math.min(Math.max(Number(q.page_size) || 25, 1), 200), off = (Math.max(Number(q.page) || 1, 1) - 1) * size;
     return this.db.rows(
       `SELECT t.id, t.ticket_no, t.subject, t.channel, t.priority, t.status, t.created_at, t.first_response_due_at, t.resolution_due_at, t.first_responded_at, t.paused_at,
-              t.breached_first_response, t.breached_resolution, t.escalation_level, t.client_id, t.plot_id, t.requester_name, c.name AS category, u.full_name AS owner
-         FROM tickets t LEFT JOIN ticket_categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.owner_id
+              t.breached_first_response, t.breached_resolution, t.escalation_level, t.client_id, t.plot_id, t.requester_name, c.name AS category, u.full_name AS owner,
+              t.owner_id, t.sale_id, t.resolved_at, t.closed_at, t.description, c.key AS category_key, cs.score AS csat_score, cs.comment AS csat_comment
+         FROM tickets t LEFT JOIN csat_responses cs ON cs.ticket_id = t.id LEFT JOIN ticket_categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.owner_id
         WHERE ${w.join(' AND ')} ORDER BY (t.status IN ('resolved','closed')), CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at DESC
         LIMIT ${size} OFFSET ${off}`, p);
   }
@@ -442,6 +443,60 @@ export class CxService {
       from, to, volume, sla: { ...s, compliance_pct: s.closed ? Math.round((s.within_sla / s.closed) * 1000) / 10 : null },
       handling: times, csat, nps: { ...n, score: n.responses ? Math.round(((n.promoters - n.detractors) / n.responses) * 100) : null },
     };
+  }
+
+  /**
+   * CSAT given to staff in person or on the phone when the ticket is closed. Survey rows can only be answered outside the tenant
+   * transaction (the app role may not update them), so this runs without a request transaction: read and insert in the tenant, answer as the system.
+   */
+  async recordCsat(id: string, score: number, comment: string | undefined, user: AuthUser) {
+    const tx = <T>(fn: () => Promise<T>) => this.db.runInTenant(user.companyId, user.id, fn);
+    const r = await tx(async () => {
+      const t = await this.visible(user, id, 'edit');
+      if (!['resolved', 'closed'].includes(t.status)) throw new ConflictException('Record satisfaction once the ticket is resolved or closed');
+      return this.db.one(`SELECT id, responded_at FROM csat_responses WHERE ticket_id = $1`, [id]);
+    });
+    if (r?.responded_at) throw new ConflictException('The client has already rated this ticket');
+    if (r) await this.db.system(`UPDATE csat_responses SET score = $2, comment = $3, responded_at = now() WHERE id = $1 AND company_id = $4`, [r.id, score, comment ?? null, user.companyId]);
+    await tx(async () => {
+      if (!r) await this.db.query(`INSERT INTO csat_responses (company_id, ticket_id, token, score, comment, responded_at) VALUES ($1,$2,$3,$4,$5,now())`, [this.db.companyId, id, randomBytes(18).toString('base64url'), score, comment ?? null]);
+      await this.audit.record({ action: 'ticket.csat_recorded', entity: 'ticket', entityId: id, after: { score }, meta: { by: 'staff' } });
+    });
+    return { ticket_id: id, score, comment: comment ?? null };
+  }
+
+  /** NPS surveys sent at milestones, answered or not. */
+  async npsList() {
+    return this.db.rows(
+      `SELECT n.id, n.client_id, c.name AS client, n.sale_id, s.sale_no, n.milestone, n.score, n.comment, n.sent_at, n.responded_at
+         FROM nps_surveys n JOIN clients c ON c.id = n.client_id JOIN sales s ON s.id = n.sale_id ORDER BY coalesce(n.responded_at, n.sent_at) DESC LIMIT 500`);
+  }
+
+  /** Milestone messages sent to clients (CX-05). */
+  async notices() {
+    return this.db.rows(
+      `SELECT m.id, m.client_id, c.name AS client, m.sale_id, s.sale_no, m.milestone, m.channels, m.created_at
+         FROM client_notifications m JOIN clients c ON c.id = m.client_id JOIN sales s ON s.id = m.sale_id ORDER BY m.created_at DESC LIMIT 200`);
+  }
+
+  /** An NPS answer a client gave staff directly. It answers the survey already sent for that purchase and milestone, or records a new one (no request transaction; see recordCsat). */
+  async recordNps(i: { client_id: string; milestone: string; score: number; comment?: string; sale_id?: string }, user: AuthUser) {
+    const tx = <T>(fn: () => Promise<T>) => this.db.runInTenant(user.companyId, user.id, fn);
+    const { sale, ex } = await tx(async () => {
+      const sale = await this.db.one(`SELECT id FROM sales WHERE client_id = $1 AND ($2::uuid IS NULL OR id = $2) AND status IN ('active','completed') ORDER BY created_at DESC LIMIT 1`, [i.client_id, i.sale_id ?? null]);
+      if (!sale) throw new BadRequestException('This client has no purchase to ask about');
+      return { sale, ex: await this.db.one(`SELECT id, responded_at FROM nps_surveys WHERE sale_id = $1 AND milestone = $2`, [sale.id, i.milestone]) };
+    });
+    if (ex?.responded_at) throw new ConflictException('The client has already answered this survey');
+    let row = ex ? (await this.db.system(`UPDATE nps_surveys SET score = $2, comment = $3, responded_at = now() WHERE id = $1 AND company_id = $4 RETURNING *`, [ex.id, i.score, i.comment ?? null, user.companyId])).rows[0] : null;
+    row = await tx(async () => {
+      const out = row ?? await this.db.one(`INSERT INTO nps_surveys (company_id, client_id, sale_id, milestone, token, score, comment, responded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *`,
+        [this.db.companyId, i.client_id, sale.id, i.milestone, randomBytes(18).toString('base64url'), i.score, i.comment ?? null]);
+      await this.audit.record({ action: 'nps.recorded', entity: 'sale', entityId: sale.id, after: { milestone: i.milestone, score: i.score }, meta: { by: user.id } });
+      return out;
+    });
+    const { token, ...out } = row;
+    return out;
   }
 
   async answerCsat(token: string, score: number, comment?: string) {
