@@ -180,7 +180,7 @@ export class ReportingService {
 
   // ───────── Reading ─────────
 
-  private readonly listSql = `SELECT s.id, s.ref, s.title, s.period_key, s.status, s.due_at, s.submitted_at, s.first_submitted_at, s.late, s.revisions, s.accepted_at,
+  private readonly listSql = `SELECT s.id, s.ref, s.title, s.period_key, s.period_start, s.period_end, s.status, s.due_at, s.submitted_at, s.first_submitted_at, s.late, s.revisions, s.accepted_at,
         t.key AS template_key, t.name AS template, t.cadence, u.id AS submitter_id, u.full_name AS submitter, d.name AS department, s.department_id, rv.full_name AS reviewer, s.reviewer_id,
         (s.status IN ('due', 'draft') AND s.due_at < now()) AS overdue
       FROM report_submissions s JOIN report_templates t ON t.id = s.template_id JOIN users u ON u.id = s.submitter_id LEFT JOIN departments d ON d.id = s.department_id LEFT JOIN users rv ON rv.id = s.reviewer_id`;

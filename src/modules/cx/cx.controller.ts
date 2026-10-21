@@ -30,6 +30,8 @@ class EmailDto extends createZodDto(z.object({
   company_code: z.string().min(2), message_id: z.string().min(3), from: z.string().email(), from_name: z.string().optional(), subject: z.string().max(300),
   text: z.string().min(1).max(20000), in_reply_to: z.string().optional(),
 })) {}
+class CsatDto extends createZodDto(z.object({ score: z.number().int().min(1).max(5), comment: z.string().max(1000).optional() })) {}
+class NpsDto extends createZodDto(z.object({ client_id: z.string().uuid(), sale_id: z.string().uuid().optional(), milestone: z.enum(['allocated', 'fully_paid', 'documented']), score: z.number().int().min(0).max(10), comment: z.string().max(1000).optional() })) {}
 class SurveyDto extends createZodDto(z.object({ score: z.number().int().min(0).max(10), comment: z.string().max(1000).optional() })) {}
 
 @ApiTags('Customer experience') @ApiBearerAuth() @Controller()
@@ -95,6 +97,18 @@ export class CxController {
 
   @Post('cx/tickets/:id/assign') @Can('cx', 'assign')
   assign(@Param('id') id: string, @Body() dto: AssignDto, @CurrentUser() u: AuthUser) { return this.svc.assign(id, dto.owner_id, u); }
+
+  @Post('cx/tickets/:id/csat') @Can('cx', 'edit') @NoTx()
+  csatByStaff(@Param('id') id: string, @Body() dto: CsatDto, @CurrentUser() u: AuthUser) { return this.svc.recordCsat(id, dto.score, dto.comment, u); }
+
+  @Get('cx/surveys') @Can('cx', 'view')
+  async surveys() { return { data: await this.svc.npsList() }; }
+
+  @Post('cx/surveys/nps') @Can('cx', 'edit') @NoTx()
+  recordNps(@Body() dto: NpsDto, @CurrentUser() u: AuthUser) { return this.svc.recordNps(dto, u); }
+
+  @Get('cx/notices') @Can('cx', 'view')
+  async notices() { return { data: await this.svc.notices() }; }
 
   // ── Email in: the mail provider forwards each message here (shared secret, per-company code) ──
   @Public() @NoTx() @Post('integrations/email/inbound') @HttpCode(200)
