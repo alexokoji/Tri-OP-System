@@ -20,7 +20,7 @@ class ProjectDto extends createZodDto(z.object({
   template_id: z.string().uuid().optional(), status: z.enum(['planning', 'active']).optional(),
 })) {}
 class ProjectPatchDto extends createZodDto(z.object({
-  name: z.string().min(2).max(200), description: z.string().max(10000), owner_id: z.string().uuid(), department_id: z.string().uuid(), start_date: date, due_date: date, budget_kobo: z.number().int().min(0), enforce_dependencies: z.boolean(),
+  name: z.string().min(2).max(200), description: z.string().max(10000), owner_id: z.string().uuid(), department_id: z.string().uuid(), start_date: date, due_date: date, budget_kobo: z.number().int().min(0), enforce_dependencies: z.boolean(), linked_type: z.string().max(40).nullable(),
 }).partial()) {}
 class StatusDto extends createZodDto(z.object({ status: z.enum(['planning', 'active', 'on_hold', 'completed', 'cancelled']), force: z.boolean().default(false) })) {}
 class MemberDto extends createZodDto(z.object({ user_id: z.string().uuid() })) {}
@@ -28,7 +28,7 @@ class MilestoneDto extends createZodDto(z.object({ name: z.string().min(2), due_
 class MilestonePatchDto extends createZodDto(z.object({ name: z.string().min(2), due_date: date, status: z.enum(['open', 'done']) }).partial()) {}
 class TemplateDto extends createZodDto(z.object({ name: z.string().min(2).max(100), description: z.string().optional(), structure })) {}
 class FromProjectDto extends createZodDto(z.object({ name: z.string().min(2).max(100) })) {}
-class CommentDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), parent_id: z.string().uuid().optional() })) {}
+class CommentDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), parent_id: z.string().uuid().optional(), mentions: z.array(z.string().uuid()).max(20).optional() })) {}
 class IssueDto extends createZodDto(z.object({ title: z.string().min(3).max(200), description: z.string().max(5000).optional(), severity: z.enum(['low', 'medium', 'high', 'critical']).optional(), owner_id: z.string().uuid().optional() })) {}
 class IssuePatchDto extends createZodDto(z.object({ status: z.enum(['open', 'in_progress', 'resolved', 'closed']), owner_id: z.string().uuid(), severity: z.enum(['low', 'medium', 'high', 'critical']), resolution: z.string().max(5000) }).partial()) {}
 
@@ -80,7 +80,7 @@ export class ProjectsController {
   async discussion(@Param('id') id: string, @CurrentUser() u: AuthUser) { return { data: await this.svc.discussion(id, u) }; }
 
   @Post('projects/:id/discussion') @Can('projects', 'view')
-  comment(@Param('id') id: string, @Body() dto: CommentDto, @CurrentUser() u: AuthUser) { return this.svc.comment(id, dto.body, dto.parent_id, u); }
+  comment(@Param('id') id: string, @Body() dto: CommentDto, @CurrentUser() u: AuthUser) { return this.svc.comment(id, dto.body, dto.parent_id, u, dto.mentions); }
 
   @Get('projects/:id/issues') @Can('projects', 'view')
   async issues(@Param('id') id: string, @CurrentUser() u: AuthUser, @Query('status') status?: string) { return { data: await this.svc.listIssues(id, u, status) }; }
@@ -91,12 +91,15 @@ export class ProjectsController {
   @Patch('projects/:id/issues/:issueId') @Can('projects', 'view')
   updateIssue(@Param('id') id: string, @Param('issueId') issueId: string, @Body() dto: IssuePatchDto, @CurrentUser() u: AuthUser) { return this.svc.updateIssue(id, issueId, dto, u); }
 
+  @Get('issues') @Can('projects', 'view')
+  async allIssues(@CurrentUser() u: AuthUser, @Query('status') status?: string) { return { data: await this.svc.allIssues(u, status) }; }
+
   @Post('projects/:id/save-as-template') @Can('projects', 'manage')
   saveTemplate(@Param('id') id: string, @Body() dto: FromProjectDto, @CurrentUser() u: AuthUser) { return this.svc.templateFromProject(id, dto.name, u); }
 
   // Reusable project templates
   @Get('project-templates') @Can('projects', 'view')
-  async templates() { return { data: await this.db.rows(`SELECT id, name, description, jsonb_array_length(structure->'tasks') AS tasks, jsonb_array_length(structure->'milestones') AS milestones, created_at FROM project_templates ORDER BY name`) }; }
+  async templates() { return { data: await this.db.rows(`SELECT id, name, description, jsonb_array_length(structure->'tasks') AS tasks, jsonb_array_length(structure->'milestones') AS milestones, structure, created_at FROM project_templates ORDER BY name`) }; }
 
   @Get('project-templates/:id') @Can('projects', 'view')
   template(@Param('id') id: string) { return this.db.one(`SELECT * FROM project_templates WHERE id = $1`, [id]); }

@@ -132,6 +132,15 @@ export class TimeService implements OnModuleInit {
     return { user_id: forUserId, week_start: start, status: ts?.status ?? 'open', total_minutes: days.reduce((n, d) => n + d.minutes, 0), days, entries, approval_request_id: ts?.approval_request_id ?? null };
   }
 
+  /** The caller's own timesheets, and those waiting for the caller's approval (with can_decide). */
+  async timesheets(user: AuthUser) {
+    const cols = `t.id, t.user_id, u.full_name AS person, t.week_start, t.status, t.total_minutes, t.approval_request_id, t.submitted_at`;
+    const own = await this.db.rows(`SELECT ${cols}, false AS can_decide FROM timesheets t JOIN users u ON u.id = t.user_id WHERE t.user_id = $1 ORDER BY t.week_start DESC LIMIT 104`, [user.id]);
+    const inbox = this.policy.can(user, 'approvals', 'view') ? (await this.approvals.inbox(user)).filter((r) => r.doc_type === 'timesheet').map((r) => r.doc_id) : [];
+    const waiting = inbox.length ? await this.db.rows(`SELECT ${cols}, true AS can_decide FROM timesheets t JOIN users u ON u.id = t.user_id WHERE t.id = ANY($1::uuid[]) AND t.status = 'submitted' ORDER BY t.week_start`, [inbox]) : [];
+    return [...own, ...waiting];
+  }
+
   async submit(user: AuthUser, week: string) {
     const start = mondayOf(week);
     if (start > mondayOf(await this.today())) throw new BadRequestException('You cannot submit a week that has not started');

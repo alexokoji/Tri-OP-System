@@ -5,7 +5,7 @@ const TASK_ST = [['todo', 'To do'], ['doing', 'In progress'], ['review', 'In rev
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 const stLabel = s => (TASK_ST.find(x => x[0] === s) || [s, s])[1];
 const WORK_TABS = [{ k: 'tasks', l: 'Tasks' }, { k: 'board', l: 'Board' }, { k: 'calendar', l: 'Calendar' }, { k: 'gantt', l: 'Timeline' }, { k: 'projects', l: 'Projects' }, { k: 'issues', l: 'Issues' }, { k: 'facility', l: 'Facility requests' }, { k: 'timesheets', l: 'Timesheets' }, { k: 'workload', l: 'Workload' }, { k: 'reports', l: 'Reports' }];
-function visibleTasks() { const u = SESS.uid; if (can('task.manage') || can('read.all')) return DB.q('tasks'); const myPrj = DB.q('projects').filter(p => (p.team || []).includes(u) || p.owner === u).map(p => p.id); return DB.q('tasks').filter(t => t.assignee === u || (t.followers || []).includes(u) || t.cby === u || myPrj.includes(t.project)); }
+function visibleTasks() { return DB.q('tasks'); }   // the server returns only the tasks this person may see
 const taskRow = t => ({ ...t, projectName: DB.get('projects', t.project)?.name || '—', assigneeName: userName(t.assignee), overdue: t.status !== 'done' && t.due && t.due < today() });
 
 PAGES.work = (parts, q) => {

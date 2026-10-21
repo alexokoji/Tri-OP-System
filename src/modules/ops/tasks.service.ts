@@ -123,7 +123,7 @@ export class TasksService implements OnModuleInit {
     return this.db.rows(`SELECT p.id, p.title FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1 AND p.status NOT IN ('done', 'cancelled')`, [taskId]);
   }
 
-  async update(id: string, patch: Partial<TaskInput> & { status?: string }, user: AuthUser) {
+  async update(id: string, patch: Partial<Omit<TaskInput, 'project_id'>> & { status?: string; project_id?: string | null }, user: AuthUser) {
     const before = await this.requireTask(user, id);
     if (patch.assignee_id && patch.assignee_id !== before.assignee_id) this.policy.require(user, 'tasks', 'assign');
     if (patch.status && !ALL_STATUSES.includes(patch.status)) throw new BadRequestException(`Unknown status ${patch.status}`);
@@ -136,6 +136,20 @@ export class TasksService implements OnModuleInit {
     for (const k of ['title', 'description', 'assignee_id', 'due_at', 'start_date', 'priority', 'milestone_id', 'estimated_minutes'] as const) {
       const v = (patch as any)[k];
       if (v !== undefined && String(v ?? '') !== String(before[k] instanceof Date ? before[k].toISOString() : before[k] ?? '')) set(k, v);
+    }
+    if (patch.project_id !== undefined && (patch.project_id ?? null) !== before.project_id) {
+      if (before.parent_task_id) throw new BadRequestException('A subtask stays in its parent task\'s project');
+      const links = await this.db.one<{ n: number }>(`SELECT (SELECT count(*) FROM task_dependencies WHERE task_id = $1 OR depends_on_id = $1) + (SELECT count(*) FROM tasks WHERE parent_task_id = $1) AS n`, [id]);
+      if (Number(links!.n)) throw new ConflictException('Remove its dependencies and subtasks before moving it to another project');
+      if (patch.project_id) {
+        const project = await this.db.one(`SELECT * FROM projects WHERE id = $1`, [patch.project_id]);
+        if (!project) throw new BadRequestException('Project not found');
+        if (['completed', 'cancelled'].includes(project.status)) throw new ConflictException(`This project is ${project.status}`);
+        const member = await this.db.one(`SELECT 1 FROM project_members WHERE project_id = $1 AND user_id = $2`, [project.id, user.id]);
+        if (!member && project.owner_id !== user.id && !this.policy.can(user, 'projects', 'edit')) throw new ForbiddenException('Join the project before adding tasks to it');
+      }
+      set('project_id', patch.project_id ?? null);
+      if (before.milestone_id && patch.milestone_id === undefined) set('milestone_id', null);
     }
     if (patch.status && patch.status !== before.status) {
       const project = before.project_id ? await this.db.one(`SELECT enforce_dependencies FROM projects WHERE id = $1`, [before.project_id]) : null;
@@ -190,11 +204,11 @@ export class TasksService implements OnModuleInit {
       this.db.rows(`SELECT s.id, s.title, s.status, s.due_at, s.assignee_id FROM tasks s WHERE s.parent_task_id = $1 ORDER BY s.sort_order, s.created_at`, [id]),
       this.db.rows(`SELECT id, text, done, done_at, sort_order FROM task_checklist_items WHERE task_id = $1 ORDER BY sort_order, id`, [id]),
       this.db.rows(`SELECT u.id, u.full_name FROM task_followers f JOIN users u ON u.id = f.user_id WHERE f.task_id = $1 ORDER BY u.full_name`, [id]),
-      this.db.rows(`SELECT c.id, c.body, c.mentions, c.created_at, u.full_name AS author FROM task_comments c JOIN users u ON u.id = c.author_id WHERE c.task_id = $1 ORDER BY c.created_at`, [id]),
+      this.db.rows(`SELECT c.id, c.body, c.mentions, c.created_at, c.author_id, u.full_name AS author FROM task_comments c JOIN users u ON u.id = c.author_id WHERE c.task_id = $1 ORDER BY c.created_at`, [id]),
       this.db.rows(`SELECT id, file_name, file_ref, mime_type, size_bytes, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at`, [id]).then((r) => r.map((a: any) => ({ ...a, download_url: this.files.link(a.file_ref) }))),
       this.db.rows(`SELECT p.id, p.title, p.status FROM task_dependencies d JOIN tasks p ON p.id = d.depends_on_id WHERE d.task_id = $1`, [id]),
       this.db.rows(`SELECT s.id, s.title, s.status FROM task_dependencies d JOIN tasks s ON s.id = d.task_id WHERE d.depends_on_id = $1`, [id]),
-      this.db.rows(`SELECT a.id, a.action, a.detail, a.at, u.full_name AS actor FROM task_activity a LEFT JOIN users u ON u.id = a.actor_id WHERE a.task_id = $1 ORDER BY a.id`, [id]),
+      this.db.rows(`SELECT a.id, a.action, a.detail, a.at, a.actor_id, u.full_name AS actor FROM task_activity a LEFT JOIN users u ON u.id = a.actor_id WHERE a.task_id = $1 ORDER BY a.id`, [id]),
       this.db.one<{ m: number }>(`SELECT coalesce(sum(minutes), 0)::int AS m FROM time_entries WHERE task_id = $1`, [id]),
       t.project_id ? this.db.one(`SELECT id, code, name, status FROM projects WHERE id = $1`, [t.project_id]) : null,
       t.milestone_id ? this.db.one(`SELECT id, name, due_date FROM milestones WHERE id = $1`, [t.milestone_id]) : null,
@@ -324,6 +338,10 @@ export class TasksService implements OnModuleInit {
 
   private static SELECT = `t.id, t.title, t.status, t.priority, t.due_at, t.start_date, t.assignee_id, t.project_id, t.milestone_id, t.parent_task_id, t.estimated_minutes, t.sort_order,
       t.linked_type, t.linked_id, t.escalation_level, t.created_at, t.completed_at, a.full_name AS assignee_name, pr.code AS project_code, pr.name AS project_name,
+      t.created_by, t.recurring_rule_id, (SELECT rr.recurrence->>'freq' FROM recurring_rules rr WHERE rr.id = t.recurring_rule_id) AS recur_freq,
+      (SELECT rr.next_run_at FROM recurring_rules rr WHERE rr.id = t.recurring_rule_id AND rr.active) AS recur_next,
+      coalesce((SELECT array_agg(f.user_id) FROM task_followers f WHERE f.task_id = t.id), '{}') AS follower_ids,
+      coalesce((SELECT array_agg(d.depends_on_id) FROM task_dependencies d WHERE d.task_id = t.id), '{}') AS depends_on_ids,
       (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id) AS subtasks,
       (SELECT count(*)::int FROM tasks s WHERE s.parent_task_id = t.id AND s.status = 'done') AS subtasks_done,
       (SELECT count(*)::int FROM task_checklist_items c WHERE c.task_id = t.id) AS checklist_total,

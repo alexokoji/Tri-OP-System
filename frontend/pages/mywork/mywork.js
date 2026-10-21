@@ -1,11 +1,11 @@
 'use strict';
 /* ---------- My work ---------- */
 PAGES.mywork = (parts) => {
-  const u = me(); const t = today(); const mine = DB.q('tasks').filter(x => x.assignee === u.id && x.status !== 'done');
+  const u = me(); const t = today(); const mine = DB.q('tasks').filter(x => x.assignee === u.id && x.status !== 'done' && !isTodo(x));
   const over = mine.filter(x => x.due && x.due < t), todayT = mine.filter(x => x.due === t), later = mine.filter(x => !x.due || x.due > t);
   const follow = DB.q('tasks').filter(x => (x.followers || []).includes(u.id) && x.assignee !== u.id && x.status !== 'done');
   const appr = DB.q('approvals').filter(canDecide); const pend = can('fin.confirm') || can('fin.confirm2') ? Stat.pendingPay().filter(p => p.recordedBy !== u.id && !(p.confirmations || []).some(c => c.by === u.id)) : [];
-  const todos = u.todos || [];
+  const todos = myTodos();
   const trow = x => `<a class="tilebtn" href="#/work/tasks?t=${x.id}" style="margin-bottom:8px">${icon(x.due && x.due < t ? 'warn' : 'clipboard')}<span class="grow">${esc(x.title)}<br><span class="small muted">${esc(DB.get('projects', x.project)?.name || 'No project')} · ${x.due ? fmtDate(x.due) : 'No date'}</span></span>${spill(x.priority)}</a>`;
   return pageHead({ title: `My work${pi('check', true)}today`, sub: `${over.length} overdue · ${todayT.length} due today · ${appr.length + pend.length} approvals`, acts: `<button class="btn primary" data-act="task.new">${icon('plus', 'sm')} New task</button>` }) +
     `<div class="grid g2" style="align-items:start"><div class="stack">${card('Overdue', over.length ? over.map(trow).join('') : '<p class="muted">Nothing overdue.</p>', { ic: 'warn' })}${card('Due today', todayT.length ? todayT.map(trow).join('') : '<p class="muted">Nothing due today.</p>', { ic: 'calendar' })}${card('Later', later.length ? later.slice(0, 8).map(trow).join('') : '<p class="muted">No other open tasks.</p>', { ic: 'clipboard' })}</div>
@@ -14,6 +14,6 @@ PAGES.mywork = (parts) => {
     ${card('Personal to-dos', `<div class="stack" style="gap:6px">${todos.map((x, i) => `<label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" data-act="todo.toggle" data-i="${i}" ${x.done ? 'checked' : ''}><span class="grow" style="${x.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(x.t)}</span><button class="btn sm ghost" data-act="todo.del" data-i="${i}" aria-label="Delete">${icon('x', 'sm')}</button></label>`).join('') || '<p class="muted">Private to you. Add a reminder.</p>'}</div><form class="row" style="margin-top:10px" data-submit="todo.add"><label class="chip grow"><input name="t" placeholder="Add a to-do and press Enter" aria-label="New to-do"></label></form>`, { ic: 'list' })}</div></div>`;
 };
 document.addEventListener('submit', e => { const f = e.target.closest('[data-submit]'); if (f) { e.preventDefault(); const a = ACT[f.dataset.submit]; if (a) a(f, e); } });
-ACT['todo.add'] = f => { const t = f.t.value.trim(); if (!t) return; const u = me(); DB.set('users', u.id, { todos: (u.todos || []).concat([{ t, done: false }]) }, { quiet: true }); render(); };
-ACT['todo.toggle'] = el => { const u = me(); const l = (u.todos || []).slice(); l[+el.dataset.i].done = el.checked; DB.set('users', u.id, { todos: l }, { quiet: true }); render(); };
-ACT['todo.del'] = el => { const u = me(); const l = (u.todos || []).slice(); l.splice(+el.dataset.i, 1); DB.set('users', u.id, { todos: l }, { quiet: true }); render(); };
+ACT['todo.add'] = f => { const t = f.t.value.trim(); if (!t) return; if (t.length < 2) return toast('Write a little more.', 'warn'); apiAct(() => API.post('/tasks', { title: t, priority: 'normal' }), { reload: ['tasks'] }); };
+ACT['todo.toggle'] = el => { const x = myTodos()[+el.dataset.i]; if (x) apiAct(() => API.patch('/tasks/' + x.id, { status: el.checked ? 'done' : 'open' }), { reload: ['tasks'] }); };
+ACT['todo.del'] = el => { const x = myTodos()[+el.dataset.i]; if (x) apiAct(() => API.patch('/tasks/' + x.id, { status: 'cancelled' }), { reload: ['tasks'], ok: 'To-do removed' }); };
