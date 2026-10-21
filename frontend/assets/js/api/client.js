@@ -31,6 +31,7 @@ async function refreshTokens() {
 function qs(q) { if (!q) return ''; const p = Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== ''); return p.length ? '?' + p.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') : ''; }
 
 async function apiRequest(method, path, { body, query, raw, token, retry = true, form } = {}) {
+  if (method === 'GET' && !token && !readAllowed(path)) throw new ApiError(403, { message: 'Your role cannot view this.' });
   const headers = {}; const tk = token || AUTH.access;
   if (tk) headers.authorization = 'Bearer ' + tk;
   if (body !== undefined && !form) headers['content-type'] = 'application/json';
@@ -52,12 +53,16 @@ const API = {
   del: (p, o) => apiRequest('DELETE', p, o),
   upload: (file, extra = {}) => { const f = new FormData(); f.append('file', file); for (const k in extra) if (extra[k] != null) f.append(k, extra[k]); return apiRequest('POST', '/files', { form: f }); },
   /* list helper: unwraps { data: [...] } and returns [] when the role may not see the list */
-  list: async (p, query) => { try { const r = await apiRequest('GET', p, { query }); return Array.isArray(r) ? r : (r && Array.isArray(r.data) ? r.data : (r && Array.isArray(r.items) ? r.items : [])); } catch (e) { if (e.status === 403 || e.status === 404) return []; throw e; } },
+  list: async (p, query) => { if (!readAllowed(p)) return []; try { const r = await apiRequest('GET', p, { query }); return Array.isArray(r) ? r : (r && Array.isArray(r.data) ? r.data : (r && Array.isArray(r.items) ? r.items : [])); } catch (e) { if (e.status === 403 || e.status === 404) return []; throw e; } },
   /* every page of a paged list (page / page_size, up to 200 per page) */
   all: async (p, query = {}, size = 200) => { const out = []; for (let page = 1; page <= 100; page++) { const rows = await API.list(p, { ...query, page, page_size: size }); out.push(...rows); if (rows.length < size) break; } return out; },
   /* like get, but returns null when forbidden or missing */
-  maybe: async (p, query) => { try { return await apiRequest('GET', p, { query }); } catch (e) { if (e.status === 403 || e.status === 404) return null; throw e; } },
+  maybe: async (p, query) => { if (!readAllowed(p)) return null; try { return await apiRequest('GET', p, { query }); } catch (e) { if (e.status === 403 || e.status === 404) return null; throw e; } },
 };
+
+/* Lists the signed-in role may not read are skipped instead of being requested and refused. Mirrors the server's @Can checks. */
+const READ_GATE = [['/realtors', 'realtors', 'view'], ['/estates', 'inventory', 'view'], ['/plots', 'inventory', 'view'], ['/reservations', 'inventory', 'view'], ['/sales', 'crm', 'view'], ['/clients', 'crm', 'view'], ['/leads', 'crm', 'view'], ['/hr/employees', 'hr', 'view'], ['/hr/attendance', 'attendance', 'view'], ['/performance', 'performance', 'view'], ['/cx', 'cx', 'view']];
+function readAllowed(path) { if (!SESS || !SESS.uid) return true; const base = path.split('?')[0]; const g = READ_GATE.find(([pre]) => base === pre || base.startsWith(pre + '/')); return !g || perm(g[1], g[2]); }
 
 /* conversions between the API and the screens */
 const naira = k => k == null ? 0 : Math.round(Number(k)) / 100;          // kobo -> naira
