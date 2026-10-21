@@ -97,7 +97,7 @@ export class AccountingSeedService {
       for (const k of ['supplies', 'generator', 'internet', 'survey']) await this.approvals.decide(bills[k].approval_request_id, 'approve', undefined, f2);
     });
     await run(f1, async () => {
-      await this.payables.payNow(bills.supplies.id, { bank_account_id: accts.collections!.id, reference: 'PAY-SEED-1', paid_on: daysAgo(2) }, f1);
+      await this.payables.payNow(bills.supplies.id, { bank_account_id: accts.collections!.id, reference: 'PAY-SEED-1', paid_on: daysAgo(0) }, f1);
       await this.payables.schedulePayment(bills.generator.id, { scheduled_for: iso(new Date(Date.now() + 3 * 864e5)), bank_account_id: accts.operations!.id }, f1);
       // Another bill, this one by the second officer, for the first to approve
     });
