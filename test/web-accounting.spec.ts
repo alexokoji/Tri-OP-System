@@ -148,7 +148,7 @@ describe('Accounting: payables (ACC-02)', () => {
     const aging = (await c.get(F1, '/accounting/payables/aging')).body;
     expect(aging.total_kobo).toBeGreaterThan(0);
     expect(aging.items.some((i: any) => i.bucket === '31_60' || i.bucket === '1_30')).toBe(true);           // the seeded overdue internet bill
-    expect((await c.get(F1, '/accounting/receivables')).body.available).toBe(false);
+    expect((await c.get(F1, '/accounting/receivables')).body.available).toBe(true);
     await seedInvoices(c, [
       { no: 'INV-1', customer: 'Acme Ltd', type: 'consultancy', issue: day(-70), due: day(-50), total: 1075000, paid: 0, status: 'issued' },
       { no: 'INV-2', customer: 'Beta Ltd', type: 'rent', issue: day(-70), due: day(10), total: 500000, paid: 200000, status: 'part_paid' },
