@@ -1,4 +1,5 @@
 import { boot, Ctx } from './helpers';
+import { seedInvoices } from './acc-invoices';
 
 const F1 = 'finance1@triconna.demo', F2 = 'finance2@triconna.demo', COO = 'coo@triconna.demo', MD = 'md@triconna.demo', AUD = 'auditor@triconna.demo';
 const SALES = 'sales1@triconna.demo', HR = 'hr@triconna.demo', PROP = 'property@triconna.demo';
@@ -148,12 +149,13 @@ describe('Accounting: payables (ACC-02)', () => {
     expect(aging.total_kobo).toBeGreaterThan(0);
     expect(aging.items.some((i: any) => i.bucket === '31_60' || i.bucket === '1_30')).toBe(true);           // the seeded overdue internet bill
     expect((await c.get(F1, '/accounting/receivables')).body.available).toBe(false);
-    const co = await c.companyId();
-    await c.db.system(`CREATE TABLE IF NOT EXISTS invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, invoice_no text, customer_name text, customer_ref text, income_type text, issue_date date, due_date date, total_kobo bigint, paid_kobo bigint DEFAULT 0, status text, created_at timestamptz DEFAULT now())`);
-    await c.db.system(`SELECT enable_tenant_rls('invoices')`);
-    await c.db.system(`INSERT INTO invoices (company_id, invoice_no, customer_name, income_type, issue_date, due_date, total_kobo, paid_kobo, status) VALUES
-      ($1,'INV-1','Acme Ltd','consultancy',$2,$3,1075000,0,'issued'), ($1,'INV-2','Beta Ltd','rent',$2,$4,500000,200000,'part_paid'), ($1,'INV-3','Gamma','rent',$2,$4,900000,900000,'paid'), ($1,'INV-4','Delta','rent',$2,$4,100000,0,'draft')`,
-      [co, day(-70), day(-50), day(10)]);
+    await seedInvoices(c, [
+      { no: 'INV-1', customer: 'Acme Ltd', type: 'consultancy', issue: day(-70), due: day(-50), total: 1075000, paid: 0, status: 'issued' },
+      { no: 'INV-2', customer: 'Beta Ltd', type: 'rent', issue: day(-70), due: day(10), total: 500000, paid: 200000, status: 'part_paid' },
+      { no: 'INV-3', customer: 'Gamma', type: 'rent', issue: day(-70), due: day(10), total: 900000, paid: 900000, status: 'paid' },
+      { no: 'INV-4', customer: 'Delta', type: 'rent', issue: day(-70), due: day(10), total: 100000, paid: 0, status: 'draft' },
+      { no: 'INV-5', customer: 'Void Co', type: 'rent', issue: day(-70), due: day(10), total: 100000, paid: 0, status: 'void' },
+    ]);
     const rec = (await c.get(F1, '/accounting/receivables')).body;
     expect(rec).toMatchObject({ available: true, count: 2, total_kobo: 1_075_000 + 300_000, overdue_kobo: 1_075_000 });
     expect(rec.buckets['31_60'].total_kobo).toBe(1_075_000);

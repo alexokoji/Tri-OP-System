@@ -1,5 +1,6 @@
 import { boot, Ctx } from './helpers';
 import { LedgerService } from '../src/modules/finance/ledger.service';
+import { seedInvoices } from './acc-invoices';
 
 const F1 = 'finance1@triconna.demo', F2 = 'finance2@triconna.demo', COO = 'coo@triconna.demo', MD = 'md@triconna.demo', AUD = 'auditor@triconna.demo', ADMIN = 'admin@triconna.demo';
 const SALES = 'sales1@triconna.demo', HR = 'hr@triconna.demo', PROP = 'property@triconna.demo';
@@ -194,9 +195,10 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect((await c.post(F1, '/accounting/tax/remittances', { tax_type: 'PAYE', month: thisMonth() })).status).toBe(400);
       expect((await c.post(F1, '/accounting/tax/remittances', { tax_type: 'VAT', month: '2099-01' })).status).toBe(422);
       expect((await c.post(F1, '/accounting/tax/remittances', { tax_type: 'VAT', month: thisMonth() })).status).toBe(422);          // input VAT only: a credit, nothing to pay
-      await c.db.system(`CREATE TABLE IF NOT EXISTS invoices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid NOT NULL, invoice_no text, customer_name text, customer_ref text, income_type text, issue_date date, due_date date, total_kobo bigint, paid_kobo bigint DEFAULT 0, status text, created_at timestamptz DEFAULT now())`);
-      await c.db.system(`SELECT enable_tenant_rls('invoices')`);
-      await c.db.system(`INSERT INTO invoices (company_id, invoice_no, customer_name, income_type, issue_date, due_date, total_kobo, paid_kobo, status) VALUES ($1,'INV-T1','Acme','consultancy',$2,$3,1075000000,0,'issued'), ($1,'INV-T2','Draft Co','rent',$2,$3,500000000,0,'draft')`, [co, day(), day(14)]);
+      const { hasVat } = await seedInvoices(c, [
+        { no: 'INV-T1', customer: 'Acme', type: 'consultancy', issue: day(), due: day(14), total: 1075000000, paid: 0, status: 'issued' },
+        { no: 'INV-T2', customer: 'Draft Co', type: 'rent', issue: day(), due: day(14), total: 500000000, paid: 0, status: 'draft' },
+      ]);
       const m = (await c.get(F1, '/accounting/tax/schedule?months=1')).body.months[0];
       expect(m.output_vat_kobo).toBe(75_000_000_00 / 100 * 1);            // 10,750,000 naira includes 750,000 of VAT; the draft is left out
       expect(m.net_vat_kobo).toBe(m.output_vat_kobo - m.input_vat_kobo);
@@ -216,7 +218,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(done.body).toMatchObject({ status: 'remitted', reference: 'FIRS-VAT-1', journal_no: expect.any(String) });
       const j = (await c.get(F1, '/accounting/journals?source_type=tax_remittance')).body.data.find((x: any) => x.source_id === vat.id);
       const net = (code: string) => j.lines.filter((l: any) => l.code === code).reduce((s: number, l: any) => s + l.debit_kobo - l.credit_kobo, 0);
-      expect(net('4100')).toBe(m.output_vat_kobo);                      // output VAT taken out of income
+      expect(net(hasVat ? '2300' : '4100')).toBe(m.output_vat_kobo);      // output VAT: from the VAT account when invoices post it, else taken out of income
       expect(net('1300')).toBe(-m.input_vat_kobo);                      // input VAT cleared
       expect(net('1010')).toBe(-m.net_vat_kobo);                        // the net goes to the tax authority
       expect((await c.post(F1, `/accounting/tax/remittances/${vat.id}/remit`, { reference: 'FIRS-VAT-1', remitted_on: day(), bank_account_id: bank.id })).status).toBe(409);
