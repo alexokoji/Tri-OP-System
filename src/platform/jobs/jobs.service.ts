@@ -16,6 +16,7 @@ import { AttendanceService } from '../../modules/hr/attendance.service';
 import { HrService } from '../../modules/hr/hr.service';
 import { InventoryService } from '../../modules/inventory/inventory.service';
 import { OutboxService } from '../outbox/outbox.service';
+import { WhatsappService } from '../channels/whatsapp.service';
 
 /** Scheduled work: reservation expiry, stale-lead reassignment, collections follow-up, outbox relay. Safe to run repeatedly. */
 @Injectable()
@@ -25,7 +26,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService, private whatsapp: WhatsappService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -66,6 +67,7 @@ export class JobsService implements OnModuleDestroy {
       }
       result.outbox = await this.outbox.relayOnce();
       result.messaging = await this.messaging.dispatchAll();
+      result.whatsapp = await this.whatsapp.dispatchAll();
       return result;
     } finally {
       this.running = false;

@@ -37,10 +37,11 @@ export class NotificationsService {
     const s = (co?.settings ?? {}) as any;
     if (s.external_notifications === false) return;
     const users = await this.db.rows<{ id: string; email: string; phone: string | null }>(`SELECT id, email, phone FROM users WHERE id = ANY($1::uuid[]) AND status = 'active'`, [ids]);
-    const prefs = await this.db.rows<{ user_id: string; type_prefix: string; email: boolean; sms: boolean }>(`SELECT user_id, type_prefix, email, sms FROM notification_preferences WHERE user_id = ANY($1::uuid[])`, [ids]);
+    const prefs = await this.db.rows<{ user_id: string; type_prefix: string; email: boolean; sms: boolean; whatsapp: boolean }>(`SELECT user_id, type_prefix, email, sms, whatsapp FROM notification_preferences WHERE user_id = ANY($1::uuid[])`, [ids]);
     for (const u of users) {
       const mine = prefs.filter((p) => p.user_id === u.id && (p.type_prefix === '*' || n.type.startsWith(p.type_prefix))).sort((a, b) => b.type_prefix.length - a.type_prefix.length)[0];
-      const wantEmail = mine ? mine.email : !!n.critical, wantSms = mine ? mine.sms : !!n.critical && s.sms_critical === true;
+      // Critical alerts cannot be switched off (PLT-02): whatever is saved, they still go by email
+      const wantEmail = mine ? mine.email || !!n.critical : !!n.critical, wantSms = mine ? mine.sms : !!n.critical && s.sms_critical === true, wantWhatsapp = !!mine?.whatsapp;
       const body = n.body ?? '';
       if (wantEmail && u.email) {
         await this.db.query(`INSERT INTO outbound_messages (company_id, channel, to_address, subject, body, user_id, related_type) VALUES ($1,'email',$2,$3,$4,$5,'notification')`, [this.db.companyId, u.email, n.title, body || n.title, u.id]);
@@ -48,6 +49,10 @@ export class NotificationsService {
       const phone = normalizePhone(u.phone);
       if (wantSms && phone) {
         await this.db.query(`INSERT INTO outbound_messages (company_id, channel, to_address, body, user_id, related_type) VALUES ($1,'sms',$2,$3,$4,'notification')`, [this.db.companyId, phone, (n.title + (body ? `: ${body}` : '')).slice(0, 300), u.id]);
+      }
+      if (wantWhatsapp && phone) {
+        // Delivered by the WhatsApp service (src/platform/channels): free text if the person wrote to us in the last 24 hours, else the company's alert template
+        await this.db.query(`INSERT INTO outbound_messages (company_id, channel, to_address, subject, body, user_id, related_type) VALUES ($1,'whatsapp',$2,$3,$4,$5,'notification')`, [this.db.companyId, phone, n.title.slice(0, 200), (n.title + (body ? `: ${body}` : '')).slice(0, 1000), u.id]);
       }
     }
   }
@@ -60,7 +65,7 @@ export class NotificationsService {
   }
 }
 
-class PrefsDto extends createZodDto(z.object({ preferences: z.array(z.object({ type_prefix: z.string().min(1).max(60).regex(/^(\*|[a-z0-9_.]+)$/), email: z.boolean(), sms: z.boolean() })).max(50) })) {}
+class PrefsDto extends createZodDto(z.object({ preferences: z.array(z.object({ type_prefix: z.string().min(1).max(60).regex(/^(\*|[a-z0-9_.]+)$/), email: z.boolean(), sms: z.boolean(), whatsapp: z.boolean().optional() })).max(50) })) {}
 
 @ApiTags('Notifications') @ApiBearerAuth() @Controller('notifications')
 export class NotificationsController {
@@ -77,13 +82,13 @@ export class NotificationsController {
   /** Which notifications also come by email or SMS. A row for '*' covers everything; a longer prefix such as 'task.' overrides it for that kind. */
   @Get('preferences')
   async preferences(@CurrentUser() u: AuthUser) {
-    return { data: await this.db.rows(`SELECT type_prefix, email, sms FROM notification_preferences WHERE user_id = $1 ORDER BY type_prefix`, [u.id]), defaults: { email: 'critical notifications only', sms: 'off unless the company enables SMS for critical notifications' } };
+    return { data: await this.db.rows(`SELECT type_prefix, email, sms, whatsapp FROM notification_preferences WHERE user_id = $1 ORDER BY type_prefix`, [u.id]), defaults: { email: 'critical notifications only', sms: 'off unless the company enables SMS for critical notifications', whatsapp: 'off' }, critical: 'Critical alerts are always sent by email and cannot be switched off' };
   }
 
   @Put('preferences')
   async setPreferences(@CurrentUser() u: AuthUser, @Body() dto: PrefsDto) {
     await this.db.query(`DELETE FROM notification_preferences WHERE user_id = $1`, [u.id]);
-    for (const p of dto.preferences) await this.db.query(`INSERT INTO notification_preferences (user_id, company_id, type_prefix, email, sms) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (user_id, type_prefix) DO UPDATE SET email = EXCLUDED.email, sms = EXCLUDED.sms`, [u.id, this.db.companyId, p.type_prefix, p.email, p.sms]);
+    for (const p of dto.preferences) await this.db.query(`INSERT INTO notification_preferences (user_id, company_id, type_prefix, email, sms, whatsapp) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id, type_prefix) DO UPDATE SET email = EXCLUDED.email, sms = EXCLUDED.sms, whatsapp = EXCLUDED.whatsapp`, [u.id, this.db.companyId, p.type_prefix, p.email, p.sms, p.whatsapp ?? false]);
     return this.preferences(u);
   }
 
