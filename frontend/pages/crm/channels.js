@@ -27,7 +27,7 @@ function dlRow(l, type) {
     <a href="${esc(l.url)}" data-act="dl.open" data-id="${l.id}" data-url="${esc(l.url)}"><b style="font-weight:500">${esc(l.title)}</b></a> <span class="tag">${esc((DL_CATS.find(c => c[0] === l.category) || [0, 'Other'])[1])}</span> <span class="tag">${esc(DL_KIND[l.kind] || 'File')}</span>${l.verified ? ' ' + spill('Found in Drive', 'ok') : ''}
     ${l.drive_name && l.drive_name !== l.title ? `<div class="small muted">In Drive as ${esc(l.drive_name)}</div>` : ''}${l.note ? `<div class="small">${esc(l.note)}</div>` : ''}
     <div class="small muted">Added by ${esc(l.added_by_name || '—')} on ${fmtDate(day(l.created_at))}</div>${l.check_error ? `<div class="small" style="color:var(--err)">${esc(l.check_error)}</div>` : ''}</div>
-    ${canEdit || mine ? `<button class="iconbtn" style="width:32px;height:32px" data-act="dl.remove" data-id="${l.id}" data-type="${type}" aria-label="Remove link" title="Remove link (the file stays in Drive)">${icon('trash', 'sm')}</button>` : ''}</div>`;
+    ${canEdit || mine ? `<button class="iconbtn" style="width:32px;height:32px" data-act="dl.remove" data-id="${l.id}" data-type="${type}" data-rid="${l.entity_id}" aria-label="Remove link" title="Remove link (the file stays in Drive)">${icon('trash', 'sm')}</button>` : ''}</div>`;
 }
 /* The list and the add button, for a record. */
 function driveLinksBody(type, id) {
@@ -57,7 +57,7 @@ ACT['dl.open'] = el => {
   if (/^https:\/\/(drive|docs)\.google\.com\//.test(u)) window.open(u, '_blank', 'noopener,noreferrer');
   API.post('/linked-documents/' + el.dataset.id + '/open', {}).catch(() => { });
 };
-ACT['dl.remove'] = el => confirmDlg('Remove this link? The file stays in Google Drive; only the link on this record is removed.', () => { apiAct(() => API.del('/linked-documents/' + el.dataset.id), { render: false, ok: 'Link removed' }).then(r => { if (r) dlLoad(el.dataset.type, null, true); const k = Object.keys(DL.state).filter(x => x.startsWith(el.dataset.type + ':')); k.forEach(x => dlLoad(...x.split(':'), true)); }); }, { yes: 'Remove', danger: true, title: 'Remove link' });
+ACT['dl.remove'] = el => confirmDlg('Remove this link? The file stays in Google Drive; only the link on this record is removed.', () => { apiAct(() => API.del('/linked-documents/' + el.dataset.id), { render: false, ok: 'Link removed' }).then(r => { if (r) dlLoad(el.dataset.type, el.dataset.rid, true); }); }, { yes: 'Remove', danger: true, title: 'Remove link' });
 
 /* ───── WhatsApp (CRM-05, RLT-07) ───── */
 const WA = { conv: {}, state: {}, err: {}, templates: null };

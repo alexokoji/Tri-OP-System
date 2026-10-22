@@ -34,7 +34,7 @@ function admChannelTables() {
     cols: [{ k: 'address', l: 'Number' }, { k: 'who', l: 'Person', r: o => esc(o.who || '—') }, { k: 'reason', l: 'Why', r: o => ({ stop: 'Wrote STOP', manual: 'Recorded by staff', undeliverable: 'Not on WhatsApp' }[o.reason] || o.reason) }, { k: 'ts', l: 'Since', r: o => fmtDate(day(o.created_at)), sv: o => o.ts }, { k: 'a', l: '', r: o => `<button class="btn sm" data-act="waopt.remove" data-id="${o.id}">Allow again</button>`, x: () => '' }] });
   const un = DB.q('waUnmatched').length ? table({ id: 'waun', title: 'Replies not matched to a client or realtor', rows: () => DB.q('waUnmatched'), ps: 5,
     cols: [{ k: 'ts', l: 'When', r: m => fmtDT(m.ts), sv: m => m.ts }, { k: 'from_address', l: 'From', r: m => esc(m.from_address) + (m.profile_name ? ` <span class="small muted">${esc(m.profile_name)}</span>` : '') }, { k: 'body', l: 'Message' }, { k: 'a', l: '', r: m => `<button class="btn sm" data-act="waun.assign" data-id="${m.id}">Attach to a client</button>`, x: () => '' }] }) : '';
-  return `<div style="margin-top:16px">${tpl}</div><div style="margin-top:16px">${opt}</div>${un ? `<div style="margin-top:16px">${un}</div>` : ''}`;
+  return `<div style="margin-top:16px">${card('WhatsApp message templates', tpl, { ic: 'chat' })}</div><div style="margin-top:16px">${card('People who opted out of WhatsApp', opt, { ic: 'lock' })}</div>${un ? `<div style="margin-top:16px">${card('Replies not matched to a client or realtor', un, { ic: 'inbox' })}</div>` : ''}`;
 }
 function admChannelDetails() {
   const w = DB.d.waStatus, d = DB.d.driveStatus, m = DB.d.meetStatus; if (!w) return '';

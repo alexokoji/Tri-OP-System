@@ -17,7 +17,7 @@ function callCard(c) {
   const ch = DB.get('channels', c.channel_id); const canEnd = c.started_by === SESS.uid || (ch && ch.role === 'admin') || perm('chat', 'manage');
   return `<div class="rec" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left-color:${live ? 'var(--forest)' : 'var(--line)'}"><span>${icon('phone')}</span><div class="grow"><b style="font-weight:500">${c.mode === 'voice' ? 'Voice' : 'Video'} call</b> ${live ? spill('Live', 'ok') : ''}<div class="small muted">${state}</div></div>${live ? `<button class="btn sm primary" data-act="call.join" data-id="${c.id}" data-url="${esc(c.meet_url)}">${icon('phone', 'sm')} Join</button>${canEnd ? `<button class="btn sm" data-act="call.end" data-id="${c.id}">End call</button>` : ''}` : ''}</div>`;
 }
-const callReload = () => apiAct(async () => { await DB.reload('messages'); }, { render: false }).then(() => { if (typeof chatRefresh === 'function' && !chatRefresh()) render(); });
+const callReload = async () => { await DB.reload('messages'); if (!chatRefresh()) render(); };
 const callOpen = url => { if (/^https:\/\/meet\.google\.com\//.test(url)) window.open(url, '_blank', 'noopener'); };
 
 async function chatStartCall() {
