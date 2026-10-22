@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser } from '../auth/auth.types';
 import { Can, CurrentUser, Public } from '../auth/decorators';
+import { PlatformSeedService } from '../../seed/platform.seed';
 import { DocumentsService } from './documents.service';
 
 class IssueDto extends createZodDto(z.object({
@@ -30,11 +31,11 @@ const appBase = (req: any) => `${req.protocol}://${req.get('host')}/app`;
 
 @ApiTags('Documents') @ApiBearerAuth() @Controller()
 export class DocumentsController {
-  constructor(private svc: DocumentsService) {}
+  constructor(private svc: DocumentsService, private seed: PlatformSeedService) {}
 
   /** PLT-03: the register of every issued document, within the person's scope. */
   @Get('documents') @Can('documents', 'view')
-  register(@CurrentUser() u: AuthUser, @Query() q: RegisterQuery) { return this.svc.register(u, q); }
+  async register(@CurrentUser() u: AuthUser, @Query() q: RegisterQuery) { await this.seed.ensure(); return this.svc.register(u, q); }
 
   @Get('documents/templates') @Can('documents', 'templates')
   templates() { return this.svc.templates(); }
