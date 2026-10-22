@@ -4,6 +4,7 @@ import { CrmService } from '../../modules/crm/crm.service';
 import { CxService } from '../../modules/cx/cx.service';
 import { RealtorsService } from '../../modules/realtors/realtors.service';
 import { FinanceService } from '../../modules/finance/finance.service';
+import { EstatePlansService } from '../../modules/inventory/estate-plans.service';
 
 export interface TriPayEvent { event_id: string; type: string; company_code: string; data: any }
 
@@ -15,7 +16,7 @@ export interface TriPayEvent { event_id: string; type: string; company_code: str
 @Injectable()
 export class TriPayIngestService {
   private log = new Logger('TriPay');
-  constructor(private db: DbService, private finance: FinanceService, private crm: CrmService, private realtors: RealtorsService, private cx: CxService) {}
+  constructor(private db: DbService, private finance: FinanceService, private crm: CrmService, private realtors: RealtorsService, private cx: CxService, private estatePlans: EstatePlansService) {}
 
   async ingest(ev: TriPayEvent): Promise<{ status: 'processed' | 'duplicate'; type: string }> {
     if (!ev?.event_id || !ev.type || !ev.company_code) throw new BadRequestException('event_id, type and company_code are required');
@@ -60,6 +61,7 @@ export class TriPayIngestService {
       case 'ticket.created': return this.cx.ingestTriPay(d);
       case 'associate.created': return this.realtors.onAssociateCreated(d);
       case 'realtor.stage_changed': return this.realtors.onTriPayStage(d);
+      case 'plan.template.synced': case 'plan.template.removed': case 'estate.prices.synced': return this.estatePlans.applyEvent(type, d);   // INV-05
       default: throw new BadRequestException(`Unsupported event type ${type}`);
     }
   }

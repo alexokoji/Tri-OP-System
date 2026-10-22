@@ -1,12 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
-import { normalizeEmail, normalizePhone, parseCsv } from '../../common/util';
+import { normalizeEmail, normalizePhone, parseCsv, today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../finance/ledger.service';
+import { EstatePlansService } from '../inventory/estate-plans.service';
+import { buildSchedule, planTotal } from '../inventory/plans';
 
 export interface LeadInput {
   name: string; phone?: string; email?: string; source?: string; campaign?: string; budget_kobo?: number;
@@ -17,7 +19,7 @@ export interface LeadInput {
 export class CrmService {
   constructor(
     private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService,
-    private outbox: OutboxService, private inventory: InventoryService, private ledger: LedgerService,
+    private outbox: OutboxService, private inventory: InventoryService, private ledger: LedgerService, private plans: EstatePlansService,
   ) {}
 
   /** Least-loaded active sales executive (CRM-06 default rule); deterministic tie-break on id. */
@@ -25,7 +27,7 @@ export class CrmService {
     const r = await this.db.one<{ id: string }>(
       `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
         WHERE r.key = 'sales_executive' AND u.status = 'active' AND ($1::uuid IS NULL OR u.id <> $1)
-        ORDER BY (SELECT count(*) FROM leads l WHERE l.assigned_to = u.id AND l.stage_key NOT IN ('won','lost')), u.id LIMIT 1`, [excludeUserId ?? null]);
+        ORDER BY (SELECT count(*) FROM leads l WHERE l.assigned_to = u.id AND l.deleted_at IS NULL AND l.stage_key NOT IN ('won','lost')), u.id LIMIT 1`, [excludeUserId ?? null]);
     return r?.id ?? null;
   }
 
@@ -35,9 +37,9 @@ export class CrmService {
     if (input.phone && !phone) throw new BadRequestException('Phone number is not valid');
 
     const dup = await this.db.one(
-      `SELECT id, realtor_ref, protection_until, assigned_to FROM leads WHERE ($1::text IS NOT NULL AND phone_norm = $1) OR ($2::text IS NOT NULL AND email_norm = $2)
+      `SELECT id, realtor_ref, protection_until, assigned_to FROM leads WHERE deleted_at IS NULL AND (($1::text IS NOT NULL AND phone_norm = $1) OR ($2::text IS NOT NULL AND email_norm = $2))
         ORDER BY created_at LIMIT 1`, [phone, email]);
-    const existingClient = phone ? await this.db.one(`SELECT id FROM clients WHERE phone_norm = $1`, [phone]) : null;
+    const existingClient = phone ? await this.db.one(`SELECT id FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [phone]) : null;
     const co = await this.inventory.company();
     const mode = co?.settings?.assignment_mode ?? 'round_robin';
     const protectedDup = !!(dup && input.realtor_ref && dup.realtor_ref !== input.realtor_ref && dup.protection_until && new Date(dup.protection_until) > new Date());
@@ -75,7 +77,7 @@ export class CrmService {
   }
 
   async changeStage(leadId: string, stageKey: string, reason: string | undefined, actorId: string) {
-    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [leadId]);
     if (!lead) throw new NotFoundException('Lead not found');
     const stage = await this.db.one(`SELECT * FROM pipeline_stages WHERE key = $1`, [stageKey]);
     if (!stage) throw new BadRequestException(`Unknown pipeline stage ${stageKey}`);
@@ -91,7 +93,7 @@ export class CrmService {
 
   /** CRM-07: one transaction links client, plot, plan and realtor, posts the receivable and queues the sale for Tri-Pay. */
   async convert(leadId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, actorId: string) {
-    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [leadId]);
     if (!lead) throw new NotFoundException('Lead not found');
     if (lead.stage_key === 'won') throw new ConflictException('This lead has already been converted');
     if (lead.stage_key === 'lost') throw new ConflictException('A lost lead cannot be converted; reopen it first');
@@ -101,7 +103,7 @@ export class CrmService {
     if (plot.status === 'reserved' && hold?.lead_id !== lead.id) throw new ConflictException('This plot is reserved for someone else');
     if (plot.status !== 'available' && plot.status !== 'reserved') throw new ConflictException(`Plot ${plot.plot_number} is ${plot.status} and cannot be sold`);
 
-    let client = lead.phone_norm ? await this.db.one(`SELECT * FROM clients WHERE phone_norm = $1`, [lead.phone_norm]) : null;
+    let client = lead.phone_norm ? await this.db.one(`SELECT * FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [lead.phone_norm]) : null;
     client ??= await this.db.one(
       `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
@@ -114,7 +116,7 @@ export class CrmService {
 
   /** A sale for an existing client (no lead to convert): same booking as a conversion. */
   async saleForClient(clientId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, officerId: string) {
-    const client = await this.db.one(`SELECT * FROM clients WHERE id = $1`, [clientId]);
+    const client = await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [clientId]);
     if (!client) throw new NotFoundException('Client not found');
     const plot = await this.db.one(`SELECT p.*, e.tripay_estate_ref, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1 FOR UPDATE OF p`, [input.plot_id]);
     if (!plot) throw new NotFoundException('Plot not found');
@@ -125,34 +127,72 @@ export class CrmService {
     return { sale, client };
   }
 
-  /** CRM-07: links client, plot, plan and realtor, allocates the plot, posts the receivable and queues the sale for Tri-Pay. */
+  /**
+   * CRM-07 / FIN-01: links client, plot, plan and realtor, allocates the plot, posts the receivable and queues the sale for Tri-Pay.
+   * When the plan is one of the estate's synced templates, the price (list price plus the plan's uplift) and the payment schedule come from it,
+   * and the sale keeps its own copy of the price and the plan terms, so later price changes never touch it.
+   */
   private async book(client: any, plot: any, hold: any, input: { plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; realtor_ref?: string }, leadId: string | null, officerId: string) {
-    const price = input.price_kobo ?? plot.price_kobo;
+    const plan = await this.plans.resolve(plot.estate_id, input.plan_ref);
+    const list = plot.price_kobo;
+    const price = input.price_kobo ?? (plan ? planTotal(list, plan.uplift_pct) : list);
+    const start = today();
+    const schedule = plan ? buildSchedule(price, { months: plan.months, deposit_pct: Number(plan.deposit_pct), uplift_pct: Number(plan.uplift_pct) }, start) : [];
+    const deposit = plan ? (schedule[0]?.label === 'Initial deposit' ? schedule[0].amount_kobo : 0) : (input.deposit_kobo ?? 0);
     const saleNo = await this.numbering.next('sale', 'SAL');
     const realtor = input.realtor_ref ?? null;
     const sale = await this.db.attempt(() => this.db.one(
-      `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_ref, plan_name, price_kobo, deposit_kobo, realtor_ref, officer_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [this.db.companyId, saleNo, client.id, plot.id, leadId, input.plan_ref ?? null, input.plan_name ?? null, price, input.deposit_kobo ?? 0, realtor, officerId]));
+      `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_ref, plan_name, price_kobo, deposit_kobo, realtor_ref, officer_id,
+                          list_price_kobo, plan_months, plan_deposit_pct, plan_uplift_pct)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+      [this.db.companyId, saleNo, client.id, plot.id, leadId, input.plan_ref ?? null, plan?.name ?? input.plan_name ?? null, price, deposit, realtor, officerId,
+        list, plan?.months ?? null, plan ? Number(plan.deposit_pct) : null, plan ? Number(plan.uplift_pct) : null]));
     if (!sale.ok) throw new ConflictException('This plot already belongs to an active sale');
 
+    for (const [i, r] of schedule.entries()) {
+      await this.db.query(`INSERT INTO sale_installments (company_id, sale_id, seq, due_date, amount_kobo) VALUES ($1,$2,$3,$4,$5)`, [this.db.companyId, sale.value.id, i + 1, r.due_date, r.amount_kobo]);
+    }
     if (hold) await this.db.query(`UPDATE reservations SET status = 'converted', client_id = $2 WHERE id = $1`, [hold.id, client.id]);
     await this.inventory.transition(plot.id, 'allocated', `Sold under ${saleNo}`);
     await this.ledger.postEvent('sale.created', { amountKobo: price, sourceType: 'sale', sourceId: sale.value.id, memo: `Sale ${saleNo}: plot ${plot.plot_number}, ${plot.estate_name}` });
     await this.outbox.enqueue('sale.created', {
       sale_ref: saleNo, client: { name: client.name, phone: client.phone_norm, email: client.email },
       plot: { id: plot.id, number: plot.plot_number, estate_ref: plot.tripay_estate_ref, estate: plot.estate_name, size_sqm: plot.size_sqm },
-      plan_ref: input.plan_ref ?? null, price_kobo: price, deposit_kobo: input.deposit_kobo ?? 0, realtor_ref: realtor,
+      plan_ref: input.plan_ref ?? null, price_kobo: price, deposit_kobo: deposit, realtor_ref: realtor,
+      ...(plan ? { list_price_kobo: list, installments: schedule.map((r) => ({ due_date: r.due_date, amount_kobo: r.amount_kobo })) } : {}),
     }, `sale.created:${sale.value.id}`);
-    await this.audit.record({ action: 'sale.created', entity: 'sale', entityId: sale.value.id, after: { sale_no: saleNo, client_id: client.id, plot_id: plot.id, price_kobo: price, price_overridden: input.price_kobo !== undefined && input.price_kobo !== plot.price_kobo } });
+    await this.audit.record({ action: 'sale.created', entity: 'sale', entityId: sale.value.id, after: {
+      sale_no: saleNo, client_id: client.id, plot_id: plot.id, price_kobo: price, plan_ref: input.plan_ref ?? null, installments: schedule.length,
+      price_overridden: input.price_kobo !== undefined && input.price_kobo !== (plan ? planTotal(list, plan.uplift_pct) : list) } });
     await this.notifications.notifyRole('finance_officer', { type: 'sale.created', title: `New sale ${saleNo}: ${client.name}`, link: { sale_id: sale.value.id } });
     return sale.value;
+  }
+
+  /** Soft delete of a lead (CRM). A lead that still holds a plot reservation must be released first. */
+  async softDeleteLead(id: string, actorId: string) {
+    const lead = await this.db.one(`SELECT * FROM leads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+    if (!lead) throw new NotFoundException('Lead not found');
+    if (await this.db.one(`SELECT 1 FROM reservations WHERE lead_id = $1 AND status = 'active'`, [id])) throw new ConflictException(`${lead.name} holds a plot reservation. Release it first.`);
+    await this.db.query(`UPDATE leads SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, actorId]);
+    await this.audit.record({ action: 'lead.deleted', entity: 'lead', entityId: id, before: { name: lead.name, stage: lead.stage_key, assigned_to: lead.assigned_to } });
+    return { id, deleted: true };
+  }
+
+  /** Soft delete of a client. A client with a live sale cannot be deleted: transfer or revoke the sale first. */
+  async softDeleteClient(id: string, actorId: string) {
+    const client = await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+    if (!client) throw new NotFoundException('Client not found');
+    if (await this.db.one(`SELECT 1 FROM sales WHERE client_id = $1 AND status IN ('active','completed')`, [id])) throw new ConflictException(`${client.name} has a live sale. Transfer or revoke it before deleting the client.`);
+    if (await this.db.one(`SELECT 1 FROM reservations WHERE client_id = $1 AND status = 'active'`, [id])) throw new ConflictException(`${client.name} holds a plot reservation. Release it first.`);
+    await this.db.query(`UPDATE clients SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, actorId]);
+    await this.audit.record({ action: 'client.deleted', entity: 'client', entityId: id, before: { name: client.name, phone: client.phone } });
+    return { id, deleted: true };
   }
 
   /** CRM-06: untouched leads are reassigned after N hours. */
   async reassignStale(hours: number): Promise<number> {
     const stale = await this.db.rows(
-      `SELECT id, assigned_to, name FROM leads WHERE stage_key NOT IN ('won','lost') AND assigned_to IS NOT NULL
+      `SELECT id, assigned_to, name FROM leads WHERE deleted_at IS NULL AND stage_key NOT IN ('won','lost') AND assigned_to IS NOT NULL
          AND last_activity_at < now() - ($1 || ' hours')::interval FOR UPDATE`, [String(hours)]);
     let moved = 0;
     for (const l of stale) {

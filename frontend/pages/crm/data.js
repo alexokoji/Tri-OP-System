@@ -11,9 +11,10 @@ async function loadStages() { if (CRM_STAGES.length) return; const r = await API
 const LEAD_SRC = [['website', 'Website form'], ['instagram', 'Instagram'], ['facebook', 'Facebook'], ['walk_in', 'Walk-in'], ['referral', 'Referral'], ['radio', 'Radio'], ['realtor', 'Realtor (Tri-Pay)'], ['csv_import', 'CSV import'], ['other', 'Other'], ['whatsapp', 'WhatsApp'], ['manual', 'Other']];
 const srcIn = k => (LEAD_SRC.find(x => x[0] === k) || [])[1] || capWords(k || 'other');
 const srcOut = n => (LEAD_SRC.find(x => x[1] === n) || [])[0] || String(n || 'other').toLowerCase().replace(/\W+/g, '_').slice(0, 40);
-/* Interaction types: the API has no SMS type, so an SMS is logged as a note. */
-const INT_OUT = { Call: 'call', Visit: 'visit', Email: 'email', WhatsApp: 'whatsapp', SMS: 'note', Note: 'note' };
-const INT_IN = { call: 'Call', visit: 'Visit', email: 'Email', whatsapp: 'WhatsApp', note: 'Note', inspection: 'Inspection' };
+/* Interaction types (CRM-05): a phone call, an SMS, a visit, an email, a WhatsApp message and a note are different kinds. */
+const INT_OUT = { Call: 'call', Visit: 'visit', Email: 'email', WhatsApp: 'whatsapp', SMS: 'sms', Note: 'note' };
+const INT_IN = { call: 'Call', sms: 'SMS', visit: 'Visit', email: 'Email', whatsapp: 'WhatsApp', note: 'Note', inspection: 'Inspection' };
+const CALL_OUTCOMES = ['Answered', 'No answer', 'Busy', 'Left a message', 'Wrong number'];
 const KYC_DOCS = ['ID card', 'Proof of address', 'Passport photo'];
 const isoAt = d => d ? new Date(d + 'T09:00:00').toISOString() : undefined;   // YYYY-MM-DD -> datetime for follow-ups
 let LEAD_FORM_KEY = null;   // company web form key, for the shareable lead form link
@@ -35,7 +36,9 @@ COLL.clients = async () => (await API.list('/clients')).map(c => ({
 }));
 /* Interactions are fetched with a lead's or client's detail (there is no list of all of them) and kept here. */
 COLL.interactions = async () => DB.d.interactions || [];
-const mapInt = i => ({ id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', type: INT_IN[i.type] || capWords(i.type), note: i.summary, ts: ms(i.at), by: i.actor_id || 'system' });
+const mapInt = i => ({ id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', type: INT_IN[i.type] || capWords(i.type), note: i.summary, ts: ms(i.at), by: i.actor_id || 'system', direction: i.direction || '', minutes: i.duration_min == null ? null : Number(i.duration_min), outcome: i.outcome || '' });
+/* "Call, outbound, 12 min, answered": what a logged call adds to its note */
+const callInfo = i => i.type === 'Call' ? [i.direction ? capWords(i.direction) : '', i.minutes != null ? i.minutes + ' min' : '', i.outcome].filter(Boolean).join(', ') : '';
 function intsColl(kind, id) {
   const name = 'ints:' + kind + ':' + id;
   COLL[name] = COLL[name] || (async () => {
@@ -68,10 +71,22 @@ COLL.crmTargets = async () => {
   return rows.concat([{ id: 'team:' + m, userId: 'team', month: m, value: naira(t.team.target_kobo || 0), count: sum(rows, r => r.count) }]);
 };
 
+/* Plot transfer, restructure and revocation requests (workflow 3), shown on the sale */
+const REQ_LABEL = { transfer: 'Plot transfer', restructure: 'Plan restructure', revocation: 'Revocation' };
+const REQ_STATUS = { pending: 'Waiting for approval', applied: 'Approved and applied', rejected: 'Rejected', returned: 'Returned' };
+COLL.saleRequests = async () => (!perm('plot_requests', 'view') ? [] : await API.list('/sale-requests')).map(r => ({
+  id: r.id, no: r.request_no, saleId: r.sale_id, type: r.type, status: r.status, reason: r.reason, toClient: r.to_client_name || '', planName: r.new_plan_name || '', refund: naira(r.refund_kobo), releasePlot: r.release_plot,
+  by: r.requested_by, byName: r.requested_by_name || '', ts: ms(r.created_at), decidedAt: ms(r.decided_at), note: r.decision_note || '', approvalId: r.approval_id || '',
+  letterType: r.letter_type || '', letterStatus: r.letter_status, letterCode: r.letter_code || '', result: r.result || {},
+}));
+/* An approved request changes the sale, its plot and the estate: refresh them when the decision is made on the Approvals screen. */
+Object.assign(APPR_COLL, { transfer: 'sales', restructure: 'sales', revocation: 'sales' });
+if (typeof decideAct === 'function') { const decideAct0 = decideAct; decideAct = function (id, verdict, note, ok) { const a = DB.get('approvals', id); const t = a && a.type; return decideAct0(id, verdict, note, ok).then(r => { if (['transfer', 'restructure', 'revocation'].includes(t)) DB.invalidate(['sales', 'plots', 'estates', 'reservations', 'saleRequests', 'clients']); return r; }); }; }
+
 NEEDS.crm = (parts) => {
   const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments'];
-  if (tab === 'client') return base.concat(['tickets', 'commissions', 'approvals', 'docsLog', intsColl('client', parts[1])]);
-  if (tab === 'sales') return base.concat(['commissions', 'approvals', 'docsLog']);
+  if (tab === 'client') return base.concat(['tickets', 'commissions', 'approvals', 'docsLog', 'saleRequests', intsColl('client', parts[1])]);
+  if (tab === 'sales') return base.concat(['commissions', 'approvals', 'docsLog', 'saleRequests']);
   if (tab === 'targets') return base.concat(['crmTargets']);
   return base;
 };

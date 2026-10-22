@@ -1,12 +1,43 @@
 'use strict';
-/* INV-09 inspections */
+/* INV-09 inspections: booked from a lead or a client, with a calendar, an assigned officer, reminders (sent by the server) and a recorded outcome */
+const inspW = () => perm('inspections', 'create');
 function invInspections() {
   const rows = () => DB.q('inspections').map(i => ({ ...i, estName: estateOf(i.estateId)?.name || '' }));
-  const ev = DB.q('inspections').map(i => ({ d: i.date, t: (i.time || '') + ' ' + (i.clientName || ''), cls: i.status === 'Completed' ? '' : 'w', act: 'insp.open', id: i.id }));
-  return notYetNote('Booking site inspections') + `<div class="grid g21" style="align-items:start">${table({ id: 'insp', title: 'Site inspections', rows, sort: { k: 'date', dir: -1 }, onRow: i => openInsp(i.id), filters: [{ k: 'status', l: 'Status', o: ['Scheduled', 'Completed', 'Cancelled'], get: i => i.status }], tools: can('inv.write') || can('crm.write') ? `<button class="btn sm primary" data-act="insp.new">${icon('plus', 'sm')} Book inspection</button>` : '', cols: [{ k: 'date', l: 'When', r: i => `<div class="cellmain"><b>${fmtDate(i.date)}</b><span>${esc(i.time || '')}</span></div>` }, { k: 'clientName', l: 'Client or lead' }, { k: 'estName', l: 'Estate' }, { k: 'officer', l: 'Officer', r: i => esc(userName(i.officer)), x: i => userName(i.officer) }, { k: 'status', l: 'Status', r: i => spill(i.status) }] })}${card('Calendar', calendarHtml('insp', ev), { ic: 'calendar' })}</div>`;
+  const ev = DB.q('inspections').filter(i => i.status !== 'Cancelled').map(i => ({ d: i.date, t: (i.time || '') + ' ' + (i.clientName || ''), cls: i.status === 'Completed' ? '' : 'w', act: 'insp.open', id: i.id }));
+  return `<div class="grid g21" style="align-items:start">${table({ id: 'insp', title: 'Site inspections', rows, sort: { k: 'date', dir: -1 }, onRow: i => openInsp(i.id), filters: [{ k: 'status', l: 'Status', o: ['Scheduled', 'Completed', 'Cancelled'], get: i => i.status }, { k: 'officer', l: 'Officer', o: coUsers().filter(u => ['Sales', 'Operations'].includes(u.dept)).map(u => [u.id, u.name]), get: i => i.officer }], export: true, tools: inspW() ? `<button class="btn sm primary" data-act="insp.new">${icon('plus', 'sm')} Book inspection</button>` : '', cols: [{ k: 'date', l: 'When', sv: i => i.date + ' ' + i.time, r: i => `<div class="cellmain"><b>${fmtDate(i.date)}</b><span>${esc(i.time || '')}</span></div>`, x: i => i.date + ' ' + i.time }, { k: 'clientName', l: 'Client or lead' }, { k: 'estName', l: 'Estate' }, { k: 'officer', l: 'Officer', r: i => esc(userName(i.officer)), x: i => userName(i.officer) }, { k: 'status', l: 'Status', r: i => spill(i.status) }] })}${card('Calendar', calendarHtml('insp', ev), { ic: 'calendar' })}</div>`;
 }
 ACT['insp.open'] = el => openInsp(el.dataset.id);
-ACT['insp.new'] = () => notYet('Booking site inspections');
-function openInsp(id) { openDrawer(() => { const i = DB.get('inspections', id); if (!i) return null; return { title: 'Inspection · ' + esc(i.clientName || ''), body: `${spill(i.status)}${kv([['Estate', esc(estateOf(i.estateId)?.name)], ['When', fmtDate(i.date) + ' ' + esc(i.time || '')], ['Officer', esc(userName(i.officer))], ['Outcome', esc(i.outcome || '—')]])}`, foot: i.status === 'Scheduled' ? `<button class="btn danger" data-act="insp.cancel" data-id="${id}">Cancel</button><button class="btn primary" data-act="insp.done" data-id="${id}">Record outcome</button>` : '<button class="btn" data-act="ov.close">Close</button>' }; }); }
-ACT['insp.cancel'] = el => { DB.set('inspections', el.dataset.id, { status: 'Cancelled' }); render(); };
-ACT['insp.done'] = el => askText('Record outcome', 'What happened?', n => { const i = DB.get('inspections', el.dataset.id); DB.set('inspections', i.id, { status: 'Completed', outcome: n }); if (i.leadId) { const l = DB.get('leads', i.leadId); if (l && ['New', 'Contacted', 'Inspection'].includes(l.stage)) DB.set('leads', l.id, { stage: 'Negotiation', lastTouch: Date.now() }); DB.add('interactions', { leadId: l.id, type: 'Visit', note: 'Site inspection: ' + n, ts: Date.now(), by: SESS.uid }, { quiet: true }); } render(); }, { submit: 'Save outcome' });
+/* Booked from the inspections tab, a lead (data-lead) or a client (data-client). Leads and clients may not be loaded yet when this is opened from the CRM. */
+ACT['insp.new'] = async el => {
+  await DB.ensure(['estates', 'leads', 'clients', 'inspections']);
+  const lead = el?.dataset?.lead, client = el?.dataset?.client; const who = lead ? 'l:' + lead : client ? 'c:' + client : '';
+  const officers = coUsers().filter(u => ['Sales', 'Operations'].includes(u.dept));
+  const fixed = lead ? DB.get('leads', lead) : client ? DB.get('clients', client) : null;
+  openForm({ title: 'Book site inspection', fields: [
+    fixed ? { n: 'who', l: lead ? 'Lead' : 'Client', t: 'select', req: true, o: [[who, fixed.name]], blank: false } : { n: 'who', l: 'Lead or client', t: 'select', req: true, o: DB.q('leads').filter(l => !['Won', 'Lost'].includes(l.stage)).map(l => ['l:' + l.id, 'Lead · ' + l.name]).concat(DB.q('clients').map(c => ['c:' + c.id, 'Client · ' + c.name])) },
+    { n: 'estateId', l: 'Estate', t: 'select', req: true, o: DB.q('estates').map(e => [e.id, e.name]) },
+    { n: 'date', l: 'Date', t: 'date', req: true, half: true, min: today() }, { n: 'time', l: 'Time', t: 'time', req: true, half: true, v: '10:00' },
+    { n: 'officer', l: 'Assigned officer', t: 'select', req: true, o: officers.map(u => [u.id, u.name]), v: officers.some(u => u.id === SESS.uid) ? SESS.uid : (fixed && fixed.officer) || '' },
+    { n: 'notes', l: 'Notes', t: 'textarea' }], vals: { who, estateId: (fixed && fixed.estateId) || '' }, submit: 'Book inspection', onSubmit: v => {
+    const [k, id] = v.who.split(':');
+    apiAct(() => API.post('/inspections', { [k === 'l' ? 'lead_id' : 'client_id']: id, estate_id: v.estateId, date: v.date, time: v.time, officer_id: v.officer || undefined, notes: v.notes || undefined }), { reload: ['inspections', 'leads'], ok: 'Inspection booked. ' + userName(v.officer) + ' has been told.' });
+  } });
+};
+function openInsp(id) {
+  openDrawer(() => {
+    const i = DB.get('inspections', id); if (!i) return null; const w = inspW();
+    return { title: 'Inspection · ' + esc(i.clientName || ''), body: `${spill(i.status)}${kv([['Estate', esc(estateOf(i.estateId)?.name)], i.plotNumber ? ['Plot', esc(i.plotNumber)] : null, ['When', fmtDate(i.date) + ' ' + esc(i.time || '')], ['Officer', esc(userName(i.officer))], ['Phone', esc(i.phone || '—')], i.notes ? ['Notes', esc(i.notes)] : null, i.status === 'Cancelled' ? ['Reason', esc(i.outcome || '—')] : ['Outcome', esc(i.outcome || '—')], i.result ? ['Result', esc(i.result)] : null, i.leadId ? ['Lead', `<a href="#/crm/leads?l=${i.leadId}" data-act="ov.close">Open lead</a>`] : i.clientId ? ['Client', `<a href="#/crm/client/${i.clientId}" data-act="ov.close">Open client</a>`] : null])}`, foot: i.status === 'Scheduled' && w ? `<button class="btn danger" data-act="insp.cancel" data-id="${id}">Cancel</button><button class="btn" data-act="insp.move" data-id="${id}">Reschedule</button><button class="btn primary" data-act="insp.done" data-id="${id}">Record outcome</button>` : '<button class="btn" data-act="ov.close">Close</button>' };
+  });
+}
+ACT['insp.cancel'] = el => askText('Cancel inspection', 'Why is it cancelled?', n => { apiAct(() => API.post('/inspections/' + el.dataset.id + '/cancel', { reason: n }), { reload: ['inspections'], ok: 'Inspection cancelled' }).then(() => refreshOverlays()); }, { submit: 'Cancel inspection' });
+ACT['insp.move'] = el => {
+  const i = DB.get('inspections', el.dataset.id); const officers = coUsers().filter(u => ['Sales', 'Operations'].includes(u.dept));
+  openForm({ title: 'Reschedule inspection', vals: { date: i.date, time: i.time, officer: i.officer }, fields: [{ n: 'date', l: 'Date', t: 'date', req: true, half: true, min: today() }, { n: 'time', l: 'Time', t: 'time', req: true, half: true }, { n: 'officer', l: 'Assigned officer', t: 'select', req: true, o: officers.map(u => [u.id, u.name]), blank: false }], submit: 'Save', onSubmit: v => {
+    apiAct(() => API.patch('/inspections/' + i.id, { date: v.date, time: v.time, officer_id: v.officer }), { reload: ['inspections'], ok: 'Inspection moved' }).then(() => refreshOverlays());
+  } });
+};
+ACT['insp.done'] = el => openForm({ title: 'Record outcome', submit: 'Save outcome', vals: { result: 'interested' }, fields: [
+  { n: 'result', l: 'How did it go?', t: 'select', blank: false, req: true, o: [['interested', 'Interested: move the lead to Negotiation'], ['undecided', 'Undecided: follow up in two days'], ['not_interested', 'Not interested: close the lead as lost']] },
+  { n: 'outcome', l: 'What happened?', t: 'textarea', req: true }], onSubmit: v => {
+  apiAct(() => API.post('/inspections/' + el.dataset.id + '/outcome', { result: v.result, outcome: v.outcome }), { reload: ['inspections', 'leads', 'interactions'], ok: r => 'Outcome saved' + (r.lead_moved_to ? '. The lead moved to ' + stageName(r.lead_moved_to) + '.' : '') }).then(() => refreshOverlays());
+} });

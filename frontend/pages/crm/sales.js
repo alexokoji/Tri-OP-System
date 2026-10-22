@@ -42,11 +42,47 @@ function openSale(id) {
     <div class="sec"><h4>Payments</h4>${pays.length ? pays.map(p => `<div class="row" style="padding:5px 0"><span class="grow">${fmtDate(p.date)} · ${esc(p.method)}${p.receiptNo ? ' · ' + esc(p.receiptNo) : ''}</span><b style="font-weight:500">${money(p.amount)}</b>${spill(p.status)}</div>`).join('') : '<span class="muted">No payments yet.</span>'}</div>
     ${comm.length ? `<div class="sec"><h4>Commissions</h4>${comm.map(c => `<div class="row" style="padding:4px 0"><span class="grow">${esc(commissionPayee(c))} · ${esc(c.type)}</span><b style="font-weight:500">${money(c.amount)}</b>${spill(c.status)}</div>`).join('')}</div>` : ''}
     <div class="sec"><h4>Documents</h4><div class="row wrap">${docs.map(d => `<button class="btn sm" data-act="doc.open" data-code="${d.code}">${icon('file', 'sm')} ${esc(d.title)}</button>`).join('') || '<span class="muted">None issued.</span>'}</div></div>
-    ${(s.history || []).length ? `<div class="sec"><h4>History</h4><div class="tl">${s.history.map(h => `<div class="it">${esc(h.what)}<br><span class="small muted">${fmtDT(h.ts)}</span></div>`).join('')}</div></div>` : ''}`, foot: live && w ? `<button class="btn" data-act="sale.transfer" data-id="${id}">Transfer</button><button class="btn" data-act="sale.restructure" data-id="${id}">Restructure</button><button class="btn danger" data-act="sale.revoke" data-id="${id}">Revoke</button><button class="btn" data-act="doc.sale" data-id="${id}" data-type="allocation">Allocation letter</button><button class="btn" data-act="doc.ack" data-id="${id}">Payment acknowledgement</button>` + (can('fin.confirm') ? `<button class="btn primary" data-act="pay.new" data-sale="${id}">Record payment</button>` : '') : '<button class="btn" data-act="ov.close">Close</button>' };
+    ${saleRequestsHtml(s)}
+    ${(s.history || []).length ? `<div class="sec"><h4>History</h4><div class="tl">${s.history.map(h => `<div class="it">${esc(h.what)}<br><span class="small muted">${fmtDT(h.ts)}</span></div>`).join('')}</div></div>` : ''}`, foot: live && w ? (perm('plot_requests', 'create') ? `<button class="btn" data-act="sale.transfer" data-id="${id}">Transfer</button><button class="btn" data-act="sale.restructure" data-id="${id}">Restructure</button><button class="btn danger" data-act="sale.revoke" data-id="${id}">Revoke</button>` : '') + `<button class="btn" data-act="doc.sale" data-id="${id}" data-type="allocation">Allocation letter</button><button class="btn" data-act="doc.ack" data-id="${id}">Payment acknowledgement</button>` + (can('fin.confirm') ? `<button class="btn primary" data-act="pay.new" data-sale="${id}">Record payment</button>` : '') : '<button class="btn" data-act="ov.close">Close</button>' };
   }, { wide: true });
 }
-const reqOpen = (id, type) => DB.q('approvals').some(a => a.ref === id && a.type === type && a.status === 'pending');
-/* Transfer, restructure and revocation requests have no approval type on the server yet. */
-ACT['sale.transfer'] = () => notYet('Plot transfer requests');
-ACT['sale.restructure'] = () => notYet('Plan restructure requests');
-ACT['sale.revoke'] = () => notYet('Revocation requests');
+const reqOpen = (id, type) => DB.q('saleRequests').some(r => r.saleId === id && r.status === 'pending' && (!type || r.type === type));
+/* Transfer, restructure and revocation (workflow 3): requested here, approved in the Approvals inbox, applied by the server. */
+function saleRequestsHtml(s) {
+  const rs = DB.q('saleRequests').filter(r => r.saleId === s.id).sort(by(r => r.ts, -1)); if (!rs.length) return '';
+  const w = perm('plot_requests', 'create');
+  const detail = r => r.type === 'transfer' ? 'to ' + esc(r.toClient) : r.type === 'restructure' ? 'to ' + esc(r.planName) : r.refund ? 'refund ' + money(r.refund) : 'no refund';
+  const letter = r => r.status !== 'applied' ? '' : r.letterStatus === 'issued' ? `<button class="btn sm" data-act="req.letter.open" data-code="${esc(r.letterCode)}">${icon('file', 'sm')} View letter</button>` : w ? `<button class="btn sm primary" data-act="req.letter" data-id="${r.id}">${icon('file', 'sm')} Issue letter</button>` : '<span class="small muted">Letter to be issued</span>';
+  return `<div class="sec"><h4>Change requests</h4>${rs.map(r => `<div class="row wrap" style="padding:6px 0;gap:8px"><span class="grow"><b style="font-weight:500">${esc(REQ_LABEL[r.type])}</b> ${detail(r)}<br><span class="small muted">${esc(r.no)} · ${fmtDT(r.ts)} · ${esc(userName(r.by))} · ${esc(r.reason)}${r.note ? ' · ' + esc(r.note) : ''}</span></span>${spill(REQ_STATUS[r.status], r.status === 'applied' ? 'ok' : r.status === 'pending' ? 'warn' : 'bad')}${letter(r)}</div>`).join('')}</div>`;
+}
+ACT['sale.transfer'] = el => {
+  const s = DB.get('sales', el.dataset.id); if (reqOpen(s.id)) return toast('A change to this sale is already waiting for approval.', 'warn');
+  openForm({ title: 'Request plot transfer', fields: [{ n: 'to', l: 'Transfer to client', t: 'select', req: true, o: DB.q('clients').filter(c => c.id !== s.clientId).map(c => [c.id, c.name + ' · ' + c.phone]) }, { n: 'reason', l: 'Reason', t: 'textarea', req: true }], submit: 'Submit for approval', onSubmit: v => {
+    apiAct(() => API.post('/sales/' + s.id + '/requests', { type: 'transfer', to_client_id: v.to, reason: v.reason }), { reload: ['saleRequests', 'approvals'], ok: 'Transfer request sent to the Operations Director' }).then(() => refreshOverlays());
+  } });
+};
+ACT['sale.restructure'] = el => {
+  const s = DB.get('sales', el.dataset.id); if (reqOpen(s.id)) return toast('A change to this sale is already waiting for approval.', 'warn');
+  const plans = (estateOf(s.estateId)?.plans || []).filter(p => p.months);
+  if (!plans.length) return toast('This estate has no instalment plans from Tri-Pay to restructure to.', 'warn');
+  openForm({ title: 'Request plan restructure', fields: [{ n: 'planId', l: 'New plan for the remaining balance', t: 'select', req: true, o: plans.map(p => [p.id, p.name]), hint: 'The balance of ' + money(saleBalance(s)) + ' is spread over the new plan. What was paid stays paid; the price does not change.' }, { n: 'reason', l: 'Reason', t: 'textarea', req: true }], submit: 'Submit for approval', onSubmit: v => {
+    apiAct(() => API.post('/sales/' + s.id + '/requests', { type: 'restructure', plan_ref: v.planId, reason: v.reason }), { reload: ['saleRequests', 'approvals'], ok: 'Restructure request sent to the Operations Director' }).then(() => refreshOverlays());
+  } });
+};
+ACT['sale.revoke'] = el => {
+  const s = DB.get('sales', el.dataset.id); if (reqOpen(s.id)) return toast('A change to this sale is already waiting for approval.', 'warn');
+  openForm({ title: 'Request revocation', fields: [{ n: 'refund', l: 'Refund to client (₦)', t: 'money', min: 0, max: s.paid, v: 0, hint: 'Paid so far: ' + money(s.paid) + '. The refund is paid from Tri-Pay once approved.' }, { n: 'release', l: 'Put the plot back on sale once revoked', t: 'check' }, { n: 'reason', l: 'Reason', t: 'textarea', req: true }], vals: { release: true }, submit: 'Submit for approval', onSubmit: v => {
+    apiAct(() => API.post('/sales/' + s.id + '/requests', { type: 'revocation', refund_kobo: kobo(v.refund || 0), release_plot: !!v.release, reason: v.reason }), { reload: ['saleRequests', 'approvals'], ok: 'Revocation request submitted. The plot stays as it is until approved.' }).then(() => refreshOverlays());
+  } });
+};
+/* The letter goes through the documents register; its code is then kept on the request. */
+ACT['req.letter'] = async el => {
+  const r = DB.get('saleRequests', el.dataset.id); const s = DB.get('sales', r.saleId); await DB.ensure(['clients', 'plots', 'templates']);
+  try {
+    const type = DB.q('templates').some(t => t.type === r.letterType) ? r.letterType : 'allocation';
+    const d = await Promise.resolve(issueDoc(type, { sale: s, client: DB.get('clients', s.clientId), plots: s.plotIds.map(i => DB.get('plots', i)), refund: r.refund }));
+    await API.post('/sale-requests/' + r.id + '/letter', { code: d.code });
+    DB.invalidate(['saleRequests']); await refresh(); refreshOverlays(); toast('Letter issued'); openDoc(d.code);
+  } catch (e) { toast(e.message || 'Could not issue the letter', 'bad'); }
+};
+ACT['req.letter.open'] = el => openDoc(el.dataset.code);
