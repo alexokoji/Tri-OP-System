@@ -47,7 +47,7 @@ test/          end-to-end tests
 
 ## Status against the Brief
 
-The Developer Brief's requirements (P1, P2 and P3) are built, backend and screen, except the few in progress or listed as limits in [`frontend/STATUS.md`](frontend/STATUS.md), and the parts the Brief assigns to Tri-Pay (client payments and receipts, payment-plan templates and prices, realtor levels, commission calculation and approval), which Tri-OP receives, posts to the ledger and shows on embedded screens.
+Every requirement in the Developer Brief (P1, P2 and P3) is built, backend and screen. What remains are the limits listed in [`frontend/STATUS.md`](frontend/STATUS.md), and the parts the Brief assigns to Tri-Pay (client payments and receipts, payment-plan templates and prices, realtor levels, commission calculation and approval), which Tri-OP receives, posts to the ledger and shows on embedded screens.
 
 | Module | Built |
 |---|---|
@@ -62,9 +62,9 @@ The Developer Brief's requirements (P1, P2 and P3) are built, backend and screen
 | Performance (PRF) | KPI library tied to live data, scorecards, targets, alerts, appraisal cycles with self-review, manager review and calibration |
 | Departmental reporting (RPT) | Report templates, workflow with deadlines and escalation, register, figures pre-filled with extra rows, executive weekly digest |
 | Learning and development (LND) | Programmes, sessions with RSVP and attendance, assignments, timed assessments, paper exam scores, import of past results, continuous assessment, reading list assigned to people, certificates, reminders |
-| Team chat (CHAT) | Channels, direct and group messages, threads, reactions, pins, mentions, files, search, presence, do-not-disturb, sharing tasks, tickets, leads, clients and sales, message to task, administration, Slack history import |
+| Team chat (CHAT) | Channels, direct and group messages, threads, reactions, pins, mentions, files, search, presence, do-not-disturb, sharing tasks, tickets, leads, clients and sales, message to task, administration, Slack history import, calls through a one-click Google Meet link (created through the Google Calendar API when configured) |
 | Dashboards (DSH) | Executive, sales, department and personal dashboards with drill-down, filters and exports, scheduled reports by email |
-| Files, email and SMS | Private file uploads served only to people who may open the record; email by SMTP or SendGrid; SMS by Termii, Africa's Talking or Twilio; delivery queue, retries and suppression. Not verified against live providers. See `docs/files-email-sms.md` |
+| Files, email and SMS | Private file uploads served only to people who may open the record; email by SMTP or SendGrid; SMS by Termii, Africa's Talking or Twilio; delivery queue, retries and suppression. WhatsApp Business (Meta Cloud API or Twilio) with approved templates, inbound replies logged on the client or realtor, opt-outs, bulk messages to realtors and a notification channel. Google Drive links on clients, plots, sales, tickets, projects and employee documents. Not verified against live providers. See `docs/files-email-sms.md` and `docs/channels.md` |
 
 The web interface in [`frontend/`](frontend/README.md) covers all of the above and is served at `/app`.
 

@@ -20,8 +20,9 @@ Client payments, proof and receipts; payment-plan templates and prices; realtor 
 - **Restoring a backup** is an infrastructure operation, documented in `docs/data-backup-restore.md`. The company snapshot download holds records, not uploaded files.
 - **Roles:** the super admin manages learning and sees programmes, sessions and reading lists but not individual results; the auditor does not read learning or performance scorecards. These follow the existing access tests.
 - **Biometric devices:** the device log is imported from a file (CSV or Excel). Connecting hardware is outside the contract.
-- **WhatsApp** (P3): messages can be logged against a client as a channel; there is no WhatsApp Business integration.
+- **WhatsApp, Google Drive and Google Meet** are built against the providers' documented formats and tested against stand-in servers, not the live services. `docs/channels.md` lists the one real test message and reply to send per provider before relying on them. Calls are voice and video through one Google Meet link, not in-app audio or video. Twilio template approval is read from its Content API where available; otherwise an admin records the decision by hand.
 - **Email and SMS** providers have not been verified against live services.
+- **Phones:** the interface works at phone width (a crawl of 466 pages for six roles shows no page scrolling sideways) and installs as a web app; it has not been tried on physical devices.
 
 ## Behaviour that differs from the prototype
 
