@@ -32,6 +32,16 @@ async function loadEmployeeDetail(id) {
     if (s) Object.assign(x, { salary: naira(s.salary_kobo), nin: s.id_number || '', bank: s.bank_name || '', account: s.account_number || '' });
     x.disciplinary = disc.map(r => ({ date: day(r.occurred_on), note: r.summary, by: r.issued_by, kind: r.kind }));
   }
+  const uid = (DB.get('employees', id) || {}).userId;
+  if (uid && perm('learning', 'view')) {                                  // HR-09: training history, assessment scores and certificates from Learning and Development
+    const [prof, att] = await Promise.all([API.maybe('/learning/people/' + uid), perm('learning', 'results') ? API.list('/learning/attempts', { user_id: uid }) : []]);
+    if (prof) x.training = {
+      programmes: (prof.programmes || []).map(p => ({ id: p.programme_id, title: p.title, quarter: p.quarter, score: p.score, passed: p.passed })),
+      attempts: att.filter(a => a.status === 'graded').map(a => ({ id: a.id, title: a.assessment, score: a.percent, passed: a.passed, ts: ms(a.submitted_at) })),
+      certs: (prof.certificates || []).map(c => ({ id: c.id, title: c.programme, quarter: c.quarter, code: c.number, ts: ms(c.issued_at) })),
+      sessions: (prof.sessions_attended || []).map(s => ({ title: s.title, ts: ms(s.starts_at), attendance: s.attendance })),
+    };
+  }
   EMPX[id] = x; const e = DB.get('employees', id); if (e) Object.assign(e, x); return e;
 }
 /* Edits in the employee drawer save to the API: record fields by PATCH, salary and ID to the protected store, annual allowance as a leave adjustment. */
@@ -94,7 +104,30 @@ COLL.vault = async () => {
   }));
 };
 
-COLL.exitslips = async () => [];     // exit access control (HR-08) is not built on the server yet
+/* ----- Exit access control (HR-08) ----- */
+const EXIT_ST = { in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' };
+const CARDS_IN = { issued: 'Issued', returned: 'Returned', not_applicable: 'Not applicable', lost: 'Lost' };
+const CARDS_OUT = { Issued: 'issued', Returned: 'returned', 'Not applicable': 'not_applicable' };
+const EXITX = {};              // slip id -> detail loaded when the slip is opened (cards, checklist progress, who cleared)
+const exitMgr = () => perm('exit_access', 'manage'), exitRevoke = () => perm('exit_access', 'revoke_access');
+COLL.exitslips = async () => !perm('exit_access', 'view') ? [] : (await API.list('/hr/exit-slips')).map(s => ({
+  id: s.id, no: s.slip_no, empId: s.employee_id, empName: s.employee_name, dept: s.department || '', lastDay: day(s.last_day), cards: CARDS_IN[s.cards] || capWords(s.cards), access: s.access === 'revoked' ? 'Revoked' : 'Active',
+  status: EXIT_ST[s.status] || capWords(s.status), clearance: s.clearance_done || [], reason: s.reason || '', created: ms(s.created_at), completedAt: ms(s.completed_at), openExc: s.open_exceptions || 0,
+}));
+COLL.exitexceptions = async () => !perm('exit_access', 'view') ? [] : (await API.list('/hr/exit-exceptions')).map(x => ({
+  id: x.id, empName: x.who, reason: x.reason, date: day(x.occurred_on), status: x.status === 'open' ? 'Open' : 'Closed', slipNo: x.slip_no || '', auto: x.auto, note: x.closing_note || '', closedAt: ms(x.closed_at), by: x.logged_by_name || '',
+}));
+async function loadExitDetail(id) { EXITX[id] = await API.get('/hr/exit-slips/' + id); return EXITX[id]; }
+/* Runs a change to one slip, then reloads its detail and the lists so an open drawer shows the result. */
+function exitAct(id, fn, ok) {
+  return apiAct(async () => { try { await fn(); } finally { await loadExitDetail(id).catch(() => null); } return true; }, { reload: ['exitslips', 'exitexceptions', 'employees', 'tasks'], ok })
+    .then(r => { refreshOverlays(); return r; });
+}
+
+/* ----- Biometric device imports (HR-06) ----- */
+COLL.bioimports = async () => !perm('hr', 'edit') ? [] : (await API.list('/hr/attendance/imports')).map(i => ({
+  id: i.id, file: i.file_name, mode: capWords(i.mode), rows: i.rows_total, punches: i.punches_new, dup: i.duplicates, created: i.days_created, updated: i.days_updated, unchanged: i.days_unchanged, errors: i.error_count, ts: ms(i.created_at), by: i.imported_by_name || '',
+}));
 
 /* Payroll inputs per month, from the server (base salary, attendance, unpaid leave, allowances, deductions). */
 const PAYIN = {};
@@ -111,7 +144,7 @@ async function hrDownload(path, name, query) {
 
 NEEDS.hr = (parts) => {
   const tab = parts[0] || 'directory'; const base = ['employees', 'leaves'];
-  const more = { directory: ['vault', 'attempts', 'certs', 'appraisals', 'assessments'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals'], vault: ['vault'],
-    announcements: ['announcements', 'acks'], exit: ['exitslips'] }[tab] || [];
+  const more = { directory: ['vault', 'appraisals'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
+    announcements: ['announcements', 'acks'], exit: ['exitslips', 'exitexceptions'] }[tab] || [];
   return base.concat(more);
 };

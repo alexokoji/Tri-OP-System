@@ -17,8 +17,8 @@ class TaskDto extends createZodDto(z.object({
   checklist: z.array(z.string().min(1).max(300)).max(50).optional(), follower_ids: z.array(z.string().uuid()).max(50).optional(),
 })) {}
 class TaskPatchDto extends createZodDto(z.object({
-  title: z.string().min(2).max(300), description: z.string().max(10000), assignee_id: z.string().uuid(), due_at: z.string().datetime(), start_date: date, priority, status,
-  milestone_id: z.string().uuid(), estimated_minutes: z.number().int().min(0).max(100000), project_id: z.string().uuid().nullable(),
+  title: z.string().min(2).max(300), description: z.string().max(10000).nullable(), assignee_id: z.string().uuid(), due_at: z.string().datetime().nullable(), start_date: date.nullable(), priority, status,
+  milestone_id: z.string().uuid().nullable(), estimated_minutes: z.number().int().min(0).max(100000).nullable(), project_id: z.string().uuid().nullable(),
 }).partial()) {}
 class MoveDto extends createZodDto(z.object({ status, before_task_id: z.string().uuid().optional() })) {}
 class CommentDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), mentions: z.array(z.string().uuid()).max(20).optional() })) {}
@@ -65,8 +65,12 @@ export class TasksController {
   @Patch(':id') @Can('tasks', 'edit')
   update(@Param('id') id: string, @Body() dto: TaskPatchDto, @CurrentUser() u: AuthUser) { return this.svc.update(id, dto, u); }
 
-  @Delete(':id') @Can('tasks', 'delete')
+  /** Soft delete (the task goes to the recycle bin). The creator, or anyone with tasks.delete, may delete it. */
+  @Delete(':id') @Can('tasks', 'edit')
   remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.remove(id, u); }
+
+  @Post(':id/restore') @Can('tasks', 'edit')
+  restore(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.restore(id, u); }
 
   /** Kanban drag and drop: new column and position. */
   @Post(':id/move') @Can('tasks', 'edit')

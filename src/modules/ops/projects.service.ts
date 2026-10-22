@@ -86,6 +86,7 @@ export class ProjectsService {
     if (q.status) { p.push(q.status); w.push(`p.status = ANY(string_to_array($${p.length}, ','))`); }
     if (q.owner_id) { p.push(q.owner_id); w.push(`p.owner_id = $${p.length}`); }
     if (q.department_id) { p.push(q.department_id); w.push(`p.department_id = $${p.length}`); }
+    if (q.estate_id) { p.push(q.estate_id); w.push(`(p.linked_type = 'estate_development' AND p.linked_id = $${p.length})`); }
     if (q.q) { p.push(`%${q.q}%`); w.push(`(p.name ILIKE $${p.length} OR p.code ILIKE $${p.length})`); }
     return this.db.rows(
       `SELECT p.id, p.code, p.name, p.status, p.start_date, p.due_date, p.owner_id, u.full_name AS owner, d.name AS department, p.budget_kobo,
@@ -93,7 +94,7 @@ export class ProjectsService {
               coalesce((SELECT array_agg(m.user_id) FROM project_members m WHERE m.project_id = p.id), '{}') AS member_ids,
               count(t.id) FILTER (WHERE t.status <> 'cancelled')::int AS tasks, count(t.id) FILTER (WHERE t.status = 'done')::int AS done,
               count(t.id) FILTER (WHERE t.status IN ('open','in_progress','in_review','blocked') AND t.due_at < now())::int AS overdue
-         FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN departments d ON d.id = p.department_id LEFT JOIN tasks t ON t.project_id = p.id
+         FROM projects p JOIN users u ON u.id = p.owner_id LEFT JOIN departments d ON d.id = p.department_id LEFT JOIN tasks t ON t.project_id = p.id AND t.deleted_at IS NULL
         WHERE ${w.join(' AND ')} GROUP BY p.id, u.full_name, d.name ORDER BY (p.status IN ('completed','cancelled')), p.due_date NULLS LAST, p.created_at DESC LIMIT 200`, p)
       .then((rows) => rows.map((r: any) => ({ ...r, progress_pct: r.tasks ? Math.round((r.done / r.tasks) * 100) : 0 })));
   }
@@ -102,10 +103,10 @@ export class ProjectsService {
     const p = await this.requireProject(user, id);
     const [members, milestones, progress, issues, owner, spent] = await Promise.all([
       this.db.rows(`SELECT u.id, u.full_name FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = $1 ORDER BY u.full_name`, [id]),
-      this.db.rows(`SELECT m.*, (SELECT count(*)::int FROM tasks t WHERE t.milestone_id = m.id AND t.status <> 'cancelled') AS tasks, (SELECT count(*)::int FROM tasks t WHERE t.milestone_id = m.id AND t.status = 'done') AS done
+      this.db.rows(`SELECT m.*, (SELECT count(*)::int FROM tasks t WHERE t.milestone_id = m.id AND t.deleted_at IS NULL AND t.status <> 'cancelled') AS tasks, (SELECT count(*)::int FROM tasks t WHERE t.milestone_id = m.id AND t.deleted_at IS NULL AND t.status = 'done') AS done
                       FROM milestones m WHERE m.project_id = $1 ORDER BY m.sort_order, m.due_date`, [id]),
       this.db.one(`SELECT count(*) FILTER (WHERE status <> 'cancelled')::int AS total, count(*) FILTER (WHERE status = 'done')::int AS done,
-                          count(*) FILTER (WHERE status IN ('open','in_progress','in_review','blocked') AND due_at < now())::int AS overdue FROM tasks WHERE project_id = $1`, [id]),
+                          count(*) FILTER (WHERE status IN ('open','in_progress','in_review','blocked') AND due_at < now())::int AS overdue FROM tasks WHERE project_id = $1 AND deleted_at IS NULL`, [id]),
       this.db.one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE status IN ('open','in_progress') AND severity IN ('high','critical'))::int AS serious FROM issues WHERE project_id = $1`, [id]),
       this.db.one(`SELECT id, full_name FROM users WHERE id = $1`, [p.owner_id]),
       this.db.one<{ m: number }>(`SELECT coalesce(sum(minutes), 0)::int AS m FROM time_entries WHERE project_id = $1`, [id]),
@@ -116,10 +117,11 @@ export class ProjectsService {
 
   async update(id: string, patch: Record<string, any>, user: AuthUser) {
     const before = await this.requireEditor(user, id);
-    const allowed = ['name', 'description', 'owner_id', 'department_id', 'start_date', 'due_date', 'budget_kobo', 'enforce_dependencies', 'linked_type'];
+    const allowed = ['name', 'description', 'owner_id', 'department_id', 'start_date', 'due_date', 'budget_kobo', 'enforce_dependencies', 'linked_type', 'linked_id'];
     const sets: string[] = []; const p: any[] = [id];
     for (const k of allowed) if (patch[k] !== undefined) { p.push(patch[k]); sets.push(`${k} = $${p.length}`); }
-    if (patch.start_date && patch.due_date && patch.due_date < patch.start_date) throw new BadRequestException('Due date is before the start date');
+    const start = patch.start_date !== undefined ? patch.start_date : before.start_date, due = patch.due_date !== undefined ? patch.due_date : before.due_date;     // either date can be cleared (null)
+    if (start && due && due < start) throw new BadRequestException('Due date is before the start date');
     if (!sets.length) return before;
     const after = await this.db.one(`UPDATE projects SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
     if (patch.owner_id && patch.owner_id !== before.owner_id) {
@@ -134,7 +136,7 @@ export class ProjectsService {
     const p = await this.requireEditor(user, id);
     if (!['planning', 'active', 'on_hold', 'completed', 'cancelled'].includes(status)) throw new BadRequestException('Unknown status');
     if (status === 'completed' && !force) {
-      const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE project_id = $1 AND status IN ('open','in_progress','in_review','blocked')`, [id]);
+      const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE project_id = $1 AND deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked')`, [id]);
       if (open!.n) throw new ConflictException({ statusCode: 409, message: `${open!.n} task(s) are still open. Finish them, or complete the project anyway.`, open_tasks: open!.n });
     }
     await this.db.query(`UPDATE projects SET status = $2, completed_at = CASE WHEN $2 = 'completed' THEN now() END WHERE id = $1`, [id, status]);
@@ -155,7 +157,7 @@ export class ProjectsService {
   async removeMember(id: string, userId: string, user: AuthUser) {
     const p = await this.requireEditor(user, id);
     if (userId === p.owner_id) throw new ConflictException('The owner cannot be removed; transfer ownership first');
-    const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE project_id = $1 AND assignee_id = $2 AND status IN ('open','in_progress','in_review','blocked')`, [id, userId]);
+    const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE project_id = $1 AND assignee_id = $2 AND deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked')`, [id, userId]);
     if (open!.n) throw new ConflictException(`They still have ${open!.n} open task(s) in this project. Reassign them first.`);
     await this.db.query(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, [id, userId]);
     return { removed: true };
@@ -174,7 +176,7 @@ export class ProjectsService {
     const m = await this.db.one(`SELECT * FROM milestones WHERE id = $1 AND project_id = $2`, [milestoneId, id]);
     if (!m) throw new NotFoundException('Milestone not found');
     if (patch.status === 'done') {
-      const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE milestone_id = $1 AND status IN ('open','in_progress','in_review','blocked')`, [milestoneId]);
+      const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE milestone_id = $1 AND deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked')`, [milestoneId]);
       if (open!.n) throw new ConflictException(`${open!.n} task(s) in this milestone are still open`);
     }
     const row = await this.db.one(
@@ -195,12 +197,12 @@ export class ProjectsService {
   /** Saves an existing project's milestones and tasks (as day offsets from its start) as a template. */
   async templateFromProject(id: string, name: string, user: AuthUser) {
     const p = await this.requireEditor(user, id);
-    const start = p.start_date ?? (await this.db.one<{ d: string }>(`SELECT min(coalesce(start_date, due_at::date)) AS d FROM tasks WHERE project_id = $1`, [id]))?.d;
+    const start = p.start_date ?? (await this.db.one<{ d: string }>(`SELECT min(coalesce(start_date, due_at::date)) AS d FROM tasks WHERE project_id = $1 AND deleted_at IS NULL`, [id]))?.d;
     if (!start) throw new BadRequestException('The project needs a start date or dated tasks to become a template');
     const days = (d: string) => Math.round((new Date(d + 'T00:00:00Z').getTime() - new Date(start + 'T00:00:00Z').getTime()) / 864e5);
     const ms = await this.db.rows(`SELECT id, name, due_date FROM milestones WHERE project_id = $1 ORDER BY sort_order`, [id]);
-    const ts = await this.db.rows(`SELECT id, title, milestone_id, start_date, due_at, priority, estimated_minutes FROM tasks WHERE project_id = $1 AND parent_task_id IS NULL AND status <> 'cancelled' ORDER BY sort_order, created_at`, [id]);
-    const deps = await this.db.rows(`SELECT d.task_id, d.depends_on_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id WHERE t.project_id = $1`, [id]);
+    const ts = await this.db.rows(`SELECT id, title, milestone_id, start_date, due_at, priority, estimated_minutes FROM tasks WHERE project_id = $1 AND deleted_at IS NULL AND parent_task_id IS NULL AND status <> 'cancelled' ORDER BY sort_order, created_at`, [id]);
+    const deps = await this.db.rows(`SELECT d.task_id, d.depends_on_id FROM task_dependencies d JOIN tasks t ON t.id = d.task_id WHERE t.project_id = $1 AND t.deleted_at IS NULL`, [id]);
     const lists = await this.db.rows(`SELECT task_id, text FROM task_checklist_items WHERE task_id = ANY($1::uuid[]) ORDER BY sort_order`, [ts.map((t: any) => t.id)]);
     const structure: TemplateStructure = {
       milestones: ms.map((m: any) => ({ name: m.name, offset_days: m.due_date ? days(m.due_date) : 0 })),
@@ -284,7 +286,7 @@ export class ProjectsService {
     const projects = await this.list(user, { status: 'planning,active,on_hold' });
     const ids = projects.map((p: any) => p.id);
     const extra = ids.length ? await this.db.rows(
-      `SELECT p.id, (SELECT max(t.due_at) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('open','in_progress','in_review','blocked')) AS forecast_finish,
+      `SELECT p.id, (SELECT max(t.due_at) FROM tasks t WHERE t.project_id = p.id AND t.deleted_at IS NULL AND t.status IN ('open','in_progress','in_review','blocked')) AS forecast_finish,
               (SELECT count(*)::int FROM milestones m WHERE m.project_id = p.id AND m.status = 'open' AND m.due_date < current_date) AS late_milestones,
               (SELECT count(*)::int FROM issues i WHERE i.project_id = p.id AND i.status IN ('open','in_progress') AND i.severity IN ('high','critical')) AS serious_issues
          FROM projects p WHERE p.id = ANY($1::uuid[])`, [ids]) : [];
@@ -301,8 +303,8 @@ export class ProjectsService {
   async deliveryReport(user: AuthUser, from: string, to: string) {
     const v = this.tasks.visibility(user, 't', 3);
     const v1 = this.tasks.visibility(user, 't', 1);          // for queries that do not use the date range
-    const base = `FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN departments d ON d.id = a.department_id WHERE ${v.sql}`;
-    const base1 = `FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN departments d ON d.id = a.department_id WHERE ${v1.sql}`;
+    const base = `FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN departments d ON d.id = a.department_id WHERE t.deleted_at IS NULL AND ${v.sql}`;
+    const base1 = `FROM tasks t LEFT JOIN users a ON a.id = t.assignee_id LEFT JOIN departments d ON d.id = a.department_id WHERE t.deleted_at IS NULL AND ${v1.sql}`;
     const [onTime, overdueByPerson, overdueByDept, timeByProject, escalations, byDept] = await Promise.all([
       this.db.one(`SELECT count(*)::int AS completed, count(*) FILTER (WHERE t.due_at IS NOT NULL)::int AS with_due, count(*) FILTER (WHERE t.due_at IS NOT NULL AND t.completed_at <= t.due_at)::int AS on_time
                      ${base} AND t.status = 'done' AND t.completed_at::date BETWEEN $1 AND $2`, [from, to, ...v.params]),
@@ -356,7 +358,7 @@ export class ProjectsService {
       const owner = person(r.owner);
       if (r.owner && !owner) summary.unmatched_owners.add(r.owner);
       if (input.dry_run) { summary.tasks_imported++; continue; }
-      const existing = await this.db.one(`SELECT id FROM tasks WHERE project_id = $1 AND lower(title) = lower($2)`, [pid, tName]);
+      const existing = await this.db.one(`SELECT id FROM tasks WHERE project_id = $1 AND deleted_at IS NULL AND lower(title) = lower($2)`, [pid, tName]);
       if (existing) { summary.tasks_skipped++; taskIds.set(key(pName, tName), existing.id); continue; }
       let mid: string | undefined;
       if (r.task_list) {

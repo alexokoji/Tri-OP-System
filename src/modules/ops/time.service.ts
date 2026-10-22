@@ -173,7 +173,7 @@ export class TimeService implements OnModuleInit {
     const ids = people.map((x: any) => x.id);
     const hol = new Set((await this.db.rows<{ holiday_date: string }>(`SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN $1 AND $2`, [from, to])).map((h) => h.holiday_date));
     const leave = await this.db.rows(`SELECT r.employee_id, r.start_date, r.end_date FROM leave_requests r WHERE r.status = 'approved' AND r.start_date <= $2::date AND r.end_date >= $1::date`, [from, to]);
-    const open = `status IN ('open','in_progress','in_review','blocked')`;
+    const open = `deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked')`;
     const [counts, due, logged] = await Promise.all([
       this.db.rows(`SELECT assignee_id, count(*)::int AS open, count(*) FILTER (WHERE due_at < now())::int AS overdue, count(*) FILTER (WHERE due_at IS NULL)::int AS undated FROM tasks WHERE ${open} AND assignee_id = ANY($1::uuid[]) GROUP BY assignee_id`, [ids]),
       this.db.rows(`SELECT assignee_id, count(*)::int AS due, coalesce(sum(estimated_minutes), 0)::int AS estimated FROM tasks WHERE ${open} AND assignee_id = ANY($1::uuid[]) AND due_at::date BETWEEN $2::date AND $3::date GROUP BY assignee_id`, [ids, from, to]),

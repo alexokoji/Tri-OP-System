@@ -32,8 +32,8 @@ COLL.projects = async () => {
   const [ps, tpls] = await Promise.all([API.list('/projects'), API.list('/project-templates')]);
   return ps.map(p => ({
     id: p.id, code: p.code, name: p.name, desc: p.description || '', owner: p.owner_id, dept: p.department || '', deptId: p.department_id || '', status: PRJ_ST_IN[p.status] || capWords(p.status),
-    start: day(p.start_date), due: day(p.due_date), team: p.member_ids || [], template: false, kind: p.linked_type === ESTATE_DEV || (!p.linked_type && p.budget_kobo != null) ? 'estate-dev' : '',
-    budget: naira(p.budget_kobo), costs: [], photos: [], nTasks: p.tasks, nDone: p.done, nOver: p.overdue, cby: p.created_by || '', created: ms(p.created_at),
+    start: day(p.start_date), due: day(p.due_date), team: p.member_ids || [], template: false, kind: p.linked_type === ESTATE_DEV || (!p.linked_type && p.budget_kobo != null) ? 'estate-dev' : '', estate: p.linked_type === ESTATE_DEV ? p.linked_id || '' : '',
+    budget: naira(p.budget_kobo), nTasks: p.tasks, nDone: p.done, nOver: p.overdue, cby: p.created_by || '', created: ms(p.created_at),
   })).concat(tpls.map(t => {
     const s = t.structure || {}; const tasks = s.tasks || [];
     return { id: t.id, name: t.name, desc: t.description || '', template: true, owner: '', dept: '', status: 'Planned', kind: '', team: [],
@@ -51,7 +51,20 @@ COLL.timelogs = async () => {
 };
 COLL.timesheets = async () => (perm('time', 'log') ? await API.list('/time/timesheets') : []).map(x => ({ id: x.id, userId: x.user_id, week: day(x.week_start), hours: toHours(x.total_minutes), status: x.status, approvalId: x.approval_request_id, canDecide: !!x.can_decide }));
 COLL.savedviews = async () => (await API.list('/tasks/views')).map(v => ({ id: v.id, name: v.name, filters: v.filters, shared: v.shared, mine: v.mine }));
-COLL.facilityreqs = async () => [];                  // OPS-15 is not built in the backend yet
+/* ----- Facility requests (OPS-15) ----- */
+const FAC_PRI_IN = { low: 'Low', normal: 'Medium', high: 'High', urgent: 'Urgent' }, FAC_PRI_OUT = { Low: 'low', Medium: 'normal', High: 'high', Urgent: 'urgent' };
+const FAC_ST_IN = { new: 'New', assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' }, FAC_ST_OUT = { New: 'new', Assigned: 'assigned', 'In progress': 'in_progress' };
+const FACX = {};          // request id -> detail loaded when it is opened (notes thread, linked tasks)
+COLL.facilityreqs = async () => (!perm('facility', 'view') ? [] : await API.list('/facility-requests')).map(f => ({
+  id: f.id, no: f.request_no, property: f.property, clientId: f.client_id || '', clientName: f.client_name || '', type: f.category, priority: FAC_PRI_IN[f.priority] || 'Medium', desc: f.description, status: FAC_ST_IN[f.status] || capWords(f.status),
+  assignee: f.assignee_id || '', created: ms(f.created_at), cby: f.created_by || '', cost: naira(f.cost_kobo), due: day(f.due_date), nTasks: f.tasks || 0, nOpen: f.open_tasks || 0, estate: f.estate_name || '', doneNote: f.completion_note || '', doneAt: ms(f.completed_at),
+}));
+COLL.devestates = async () => (await API.list('/estates')).map(e => ({ id: e.id, name: e.name, code: e.code }));
+async function loadFacDetail(id) { FACX[id] = await API.get('/facility-requests/' + id); return FACX[id]; }
+/* Runs a change to one request, then reloads its detail and the list so the open drawer shows the result. */
+function facAct(id, fn, ok) {
+  return apiAct(async () => { try { return await fn(); } finally { await loadFacDetail(id).catch(() => null); } }, { reload: ['facilityreqs'], ok }).then(r => { refreshOverlays(); return r; });
+}
 
 /* Workload (OPS-08) for the current week, from the server's capacity calculation. */
 COLL.workload = async () => {
@@ -60,9 +73,20 @@ COLL.workload = async () => {
 };
 
 /* A project page's milestones, members and discussion: a small per-project collection, merged into the project when drawn. */
+const PHOTO_URLS = {};   // site photo id -> object URL (images need the sign-in, so they are fetched, not linked)
+async function sitePhotoUrl(ph) {
+  if (PHOTO_URLS[ph.id]) return PHOTO_URLS[ph.id];
+  try { const r = await apiRequest('GET', ph.download_url, { raw: true }); return (PHOTO_URLS[ph.id] = URL.createObjectURL(await r.blob())); } catch (e) { return ''; }
+}
+async function loadSite(id) {
+  const v = await API.maybe('/projects/' + id + '/site-works'); if (!v) return null;
+  await Promise.all(v.photos.map(async ph => { ph.url = await sitePhotoUrl(ph); }));
+  return v;
+}
 const prjDetail = id => { const k = 'prjx:' + id; COLL[k] = COLL[k] || (async () => {
   const [d, disc] = await Promise.all([API.get('/projects/' + id), API.list('/projects/' + id + '/discussion')]);
-  return [{ milestones: d.milestones.map(m => ({ id: m.id, n: m.name, d: day(m.due_date), done: m.status === 'done' })), team: d.members.map(m => m.id), logged: toHours(d.logged_minutes),
+  const site = (d.linked_type === ESTATE_DEV || (!d.linked_type && d.budget_kobo != null)) ? await loadSite(id) : null;
+  return [{ site, milestones: d.milestones.map(m => ({ id: m.id, n: m.name, d: day(m.due_date), done: m.status === 'done' })), team: d.members.map(m => m.id), logged: toHours(d.logged_minutes),
     comments: disc.flatMap(c => [c, ...(c.replies || [])]).map(c => ({ id: c.id, by: c.author_id, ts: ms(c.created_at), text: c.body })) }];
 }); return k; };
 const projectFull = id => { const p = DB.get('projects', id); return p ? { ...p, ...(DB.q('prjx:' + id)[0] || {}) } : null; };
@@ -70,9 +94,10 @@ const projectFull = id => { const p = DB.get('projects', id); return p ? { ...p,
 NEEDS.work = (parts) => {
   const tab = parts[0] || 'tasks';
   const base = ['tasks', 'projects'];
-  if (tab === 'project') return [...base, 'issues', 'timelogs', prjDetail(parts[1])];
+  if (tab === 'project') return [...base, 'issues', 'timelogs', 'devestates', prjDetail(parts[1])];
   if (tab === 'issues') return [...base, 'issues'];
-  if (tab === 'facility') return [...base, 'facilityreqs'];
+  if (tab === 'projects') return [...base, 'devestates'];
+  if (tab === 'facility') return [...base, 'facilityreqs', ...(perm('crm', 'view') ? ['clients'] : [])];
   if (tab === 'timesheets') return [...base, 'timelogs', 'timesheets'];
   if (tab === 'workload') return [...base, 'workload'];
   if (tab === 'reports') return [...base, 'timelogs'];
@@ -122,7 +147,7 @@ AUTOPRE.tasks = (id, patch, rec) => {
   const t = taskFull(id) || rec; const b = {}; const diff = (k, api, f = x => x) => { if (patch[k] !== undefined && String(patch[k] ?? '') !== String(t[k] ?? '')) b[api] = f(patch[k]); };
   diff('title', 'title'); diff('desc', 'description'); diff('priority', 'priority', x => PRI_OUT[x]); diff('assignee', 'assignee_id'); diff('start', 'start_date'); diff('due', 'due_at', dueAt);
   diff('est', 'estimated_minutes', x => Math.round(Number(x || 0) * 60)); diff('project', 'project_id', x => x || null);
-  if ('start_date' in b && !b.start_date) delete b.start_date; if ('due_at' in b && !b.due_at) delete b.due_at;     // a date cannot be cleared
+  if ('start_date' in b && !b.start_date) b.start_date = null; if ('due_at' in b && !b.due_at) b.due_at = null;     // a cleared date is sent as null
   const fol = patch.followers || t.followers || []; const add = fol.filter(x => !(t.followers || []).includes(x)), rem = (t.followers || []).filter(x => !fol.includes(x));
   const st = patch.status && patch.status !== t.status ? patch.status : null;
   if (!Object.keys(b).length && !add.length && !rem.length && !st) return;
