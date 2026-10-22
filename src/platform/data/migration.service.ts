@@ -236,7 +236,7 @@ export class MigrationService {
 
   private async createSale(i: { name: string; rawPhone: string; phone: string | null; email: string; plot: string; plan: { name: string; months: number }; price: number; deposit: number; paid: number; date: string | null; realtor: string | null; source: string; documented: boolean }) {
     const db = this.db;
-    let client = i.phone ? await db.one<any>(`SELECT * FROM clients WHERE phone_norm = $1`, [i.phone]) : await db.one<any>(`SELECT * FROM clients WHERE lower(name) = lower($1) AND phone_norm IS NULL`, [i.name]);
+    let client = i.phone ? await db.one<any>(`SELECT * FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [i.phone]) : await db.one<any>(`SELECT * FROM clients WHERE lower(name) = lower($1) AND phone_norm IS NULL AND deleted_at IS NULL`, [i.name]);
     if (!client) client = await db.one(`INSERT INTO clients (company_id, name, phone, phone_norm, email) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [db.companyId, i.name, i.rawPhone ? i.rawPhone.replace(/^p:/i, '').trim() : null, i.phone, i.email || null]);
     const plot = await db.one<any>(`SELECT p.*, e.tripay_estate_ref, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1 FOR UPDATE OF p`, [i.plot]);
     // The lead that became this sale, so the lead source and the realtor are on record

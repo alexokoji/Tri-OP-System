@@ -25,7 +25,7 @@ export class DashboardsController {
       one(`SELECT count(*)::int AS n, coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'confirmed' AND confirmed_at >= date_trunc('month', now())`),
       one(`SELECT coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'confirmed' AND confirmed_at::date = current_date`),
       this.db.rows(`SELECT status, count(*)::int AS n FROM plots GROUP BY status`),
-      this.db.rows(`SELECT stage_key, count(*)::int AS n FROM leads GROUP BY stage_key`),
+      this.db.rows(`SELECT stage_key, count(*)::int AS n FROM leads WHERE deleted_at IS NULL GROUP BY stage_key`),
       one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks`),
       one(`SELECT count(*)::int AS n FROM reservations WHERE status = 'active' AND expires_at < now() + interval '48 hours'`),
       this.finance.aging(),
@@ -56,9 +56,9 @@ export class DashboardsController {
     const scope = this.policy.scope(u, 'crm', 'view') ?? 'own';
     const sc = this.policy.scopeSql(u, scope, 'l.assigned_to', 1);
     const [bySource, byStage, due, mine] = await Promise.all([
-      this.db.rows(`SELECT l.source, count(*)::int AS n FROM leads l WHERE ${sc.sql} AND l.created_at >= date_trunc('month', now()) GROUP BY l.source ORDER BY n DESC`, sc.params),
-      this.db.rows(`SELECT l.stage_key, count(*)::int AS n FROM leads l WHERE ${sc.sql} GROUP BY l.stage_key`, sc.params),
-      this.db.one(`SELECT count(*)::int AS n FROM leads l WHERE ${sc.sql} AND l.stage_key NOT IN ('won','lost') AND l.next_followup_at <= now()`, sc.params) as any,
+      this.db.rows(`SELECT l.source, count(*)::int AS n FROM leads l WHERE l.deleted_at IS NULL AND ${sc.sql} AND l.created_at >= date_trunc('month', now()) GROUP BY l.source ORDER BY n DESC`, sc.params),
+      this.db.rows(`SELECT l.stage_key, count(*)::int AS n FROM leads l WHERE l.deleted_at IS NULL AND ${sc.sql} GROUP BY l.stage_key`, sc.params),
+      this.db.one(`SELECT count(*)::int AS n FROM leads l WHERE l.deleted_at IS NULL AND ${sc.sql} AND l.stage_key NOT IN ('won','lost') AND l.next_followup_at <= now()`, sc.params) as any,
       this.db.one(`SELECT count(*)::int AS n, coalesce(sum(price_kobo),0)::bigint AS value_kobo FROM sales s WHERE ${this.policy.scopeSql(u, scope, 's.officer_id', 1).sql} AND s.created_at >= date_trunc('month', now())`, this.policy.scopeSql(u, scope, 's.officer_id', 1).params) as any,
     ]);
     return {

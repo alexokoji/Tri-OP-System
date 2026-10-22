@@ -86,7 +86,7 @@ export class MaintenanceService {
   async restore(entity: string, id: string) {
     const { d, row } = await this.binRow(entity, id);
     const r = await this.db.attempt(() => this.db.query(`UPDATE ${d.table} SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, [id]));
-    if (!r.ok) throw new ConflictException(`${d.label} could not be restored: ${String((r.error as any)?.message ?? '').slice(0, 160)}`);
+    if (!r.ok) throw new ConflictException(/unique|duplicate/i.test(String((r.error as any)?.message)) ? `${d.label} could not be restored: another ${d.label.toLowerCase()} already uses the same phone number. Merge the two records, or change the phone number on the other one first.` : `${d.label} could not be restored: ${String((r.error as any)?.message ?? '').slice(0, 160)}`);
     await this.audit.record({ action: 'bin.restored', entity, entityId: id, meta: { name: row.name } });
     return { id, entity, restored: true };
   }

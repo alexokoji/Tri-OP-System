@@ -67,8 +67,8 @@ export class ReportBuilder {
   private async sales(w: ReturnType<typeof windows>) {
     const [sales, leads, stages, expiring] = await Promise.all([
       this.db.one<any>(`SELECT count(*)::int AS n, coalesce(sum(price_kobo),0)::bigint AS t FROM sales WHERE created_at >= $1 AND status <> 'cancelled'`, [w.monthStart]),
-      this.db.one<any>(`SELECT count(*)::int AS n FROM leads WHERE created_at >= $1`, [w.monthStart]),
-      this.db.rows<any>(`SELECT s.name, count(l.id)::int AS n FROM pipeline_stages s LEFT JOIN leads l ON l.stage_key = s.key GROUP BY s.id ORDER BY s.position`),
+      this.db.one<any>(`SELECT count(*)::int AS n FROM leads WHERE deleted_at IS NULL AND created_at >= $1`, [w.monthStart]),
+      this.db.rows<any>(`SELECT s.name, count(l.id)::int AS n FROM pipeline_stages s LEFT JOIN leads l ON l.stage_key = s.key AND l.deleted_at IS NULL GROUP BY s.id ORDER BY s.position`),
       this.db.one<any>(`SELECT count(*)::int AS n FROM reservations WHERE status = 'active' AND expires_at < now() + interval '48 hours'`),
     ]);
     return {

@@ -107,7 +107,7 @@ export class ImportService {
           const officerEmail = pick(r, 'officer_email', 'officer');
           const officer = officerEmail ? await db.one<{ id: string }>(`SELECT id FROM users WHERE lower(email) = lower($1)`, [officerEmail]) : null;
           if (officerEmail && !officer) { plan.err(s, n, label, `No staff member with email ${officerEmail}`); continue; }
-          const existing = phone ? await db.one<any>(`SELECT id, email, kyc FROM clients WHERE phone_norm = $1`, [phone]) : email ? await db.one<any>(`SELECT id, email, kyc FROM clients WHERE lower(email) = $1 AND phone_norm IS NULL`, [email]) : null;
+          const existing = phone ? await db.one<any>(`SELECT id, email, kyc FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [phone]) : email ? await db.one<any>(`SELECT id, email, kyc FROM clients WHERE lower(email) = $1 AND phone_norm IS NULL AND deleted_at IS NULL`, [email]) : null;
           const address = pick(r, 'address');
           plan.ok(s, n, label, existing ? 'update' : 'create', undefined, async () => {
             if (existing) {
@@ -138,7 +138,7 @@ export class ImportService {
           seen.add(key);
           const budget = pick(r, 'budget_naira', 'budget'); const kobo = budget ? koboOf(budget) : undefined;
           if (budget && kobo === null) { plan.err(s, n, label, `Budget "${budget}" is not an amount`); continue; }
-          const dup = await db.one(`SELECT 1 FROM leads WHERE ($1::text IS NOT NULL AND phone_norm = $1) OR ($2::text IS NOT NULL AND email_norm = $2)`, [phone, normalizeEmail(email)]);
+          const dup = await db.one(`SELECT 1 FROM leads WHERE deleted_at IS NULL AND ($1::text IS NOT NULL AND phone_norm = $1) OR ($2::text IS NOT NULL AND email_norm = $2)`, [phone, normalizeEmail(email)]);
           plan.ok(s, n, label, 'create', dup ? 'Already known as a lead; it is added and flagged as a duplicate' : undefined, async () => {
             await this.crm.capture({ name, phone: rawPhone || undefined, email: email || undefined, source: pick(r, 'source') || 'csv_import', campaign: pick(r, 'campaign') || undefined, budget_kobo: kobo ?? undefined, property_interest: pick(r, 'property_interest', 'interest') || undefined }, user.id);
             return { created: 1 };
