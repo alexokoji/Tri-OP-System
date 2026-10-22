@@ -27,15 +27,15 @@ function chatDndNote() {
 const chatDndSave = (body, ok) => apiAct(async () => { CHAT.dnd = await API.put('/chat/dnd', body); return CHAT.dnd; }, { ok, render: false }).then(r => { if (r) { chatListRefresh(); } else chatListRefresh(); });
 ACT['chat.dnd'] = el => {
   if (!el.checked) return chatDndSave({ enabled: false }, 'Do not disturb is off. You will be notified of new messages again.');
-  el.checked = false; ACT['chat.dndset']();
+  el.checked = false; ACT['chat.dndset'](true);
 };
-ACT['chat.dndset'] = () => {
+ACT['chat.dndset'] = turnOn => {
   const d = chatDnd();
   openForm({ title: 'Do not disturb', fields: [
     { n: 'on', l: 'Hold back chat alerts now', t: 'check', reform: true },
     { n: 'for', l: 'For how long', t: 'select', blank: false, show: v => v.on, o: [['30', '30 minutes'], ['60', '1 hour'], ['240', '4 hours'], ['tomorrow', 'Until tomorrow morning (08:00)'], ['off', 'Until I switch it off']] },
     { n: 'qf', l: 'Quiet hours from (every day)', t: 'time', half: true }, { n: 'qt', l: 'Quiet hours until', t: 'time', half: true, hint: 'Leave both empty for no daily quiet hours. Messages still arrive; only the alerts are held back.' },
-  ], vals: { on: d.active && d.enabled, for: '60', qf: d.quiet_from || '', qt: d.quiet_to || '' }, submit: 'Save', onSubmit: v => {
+  ], vals: { on: turnOn === true || (d.active && d.enabled), for: '60', qf: d.quiet_from || '', qt: d.quiet_to || '' }, submit: 'Save', onSubmit: v => {
     if (!!v.qf !== !!v.qt) { toast('Give both the start and the end of the quiet hours, or leave both empty.', 'bad'); return false; }
     const body = { enabled: !!v.on, quiet_from: v.qf || null, quiet_to: v.qt || null };
     if (v.on && /^\d+$/.test(v.for)) body.minutes = +v.for;
