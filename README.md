@@ -47,7 +47,7 @@ test/          end-to-end tests
 
 ## Status against the Brief
 
-Every requirement in the Developer Brief (P1, P2 and P3) is built: backend and screen. What remains is a short list of limits, in [`frontend/STATUS.md`](frontend/STATUS.md), and the parts the Brief assigns to Tri-Pay (client payments and receipts, payment-plan templates and prices, realtor levels, commission calculation and approval), which Tri-OP receives, posts to the ledger and shows on embedded screens.
+The Developer Brief's requirements (P1, P2 and P3) are built, backend and screen, except the few in progress or listed as limits in [`frontend/STATUS.md`](frontend/STATUS.md), and the parts the Brief assigns to Tri-Pay (client payments and receipts, payment-plan templates and prices, realtor levels, commission calculation and approval), which Tri-OP receives, posts to the ledger and shows on embedded screens.
 
 | Module | Built |
 |---|---|

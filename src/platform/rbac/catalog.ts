@@ -4,6 +4,7 @@ import { permissions as permInventory } from '../../ext/inventory';
 import { permissions as permPlatform } from '../../ext/platform';
 import { permissions as permPeople } from '../../ext/people';
 import { permissions as permGrowth } from '../../ext/growth';
+import { permissions as permChannels } from '../../ext/channels';
 export type Scope = 'own' | 'team' | 'department' | 'company';
 export const SCOPE_RANK: Record<Scope, number> = { own: 1, team: 2, department: 3, company: 4 };
 
@@ -172,7 +173,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
 })();
 
 // Permissions declared by the area extensions (src/ext/*.ts) join the catalog and the default roles here.
-for (const x of [permFinance, permAccounting, permInventory, permPlatform, permPeople, permGrowth]) {
+for (const x of [permFinance, permAccounting, permInventory, permPlatform, permPeople, permGrowth, permChannels]) {
   Object.assign(MODULES, x.modules);
   for (const r of DEFAULT_ROLES) {
     const g = x.grants[r.key]; if (g) r.grants = { ...r.grants, ...g };
