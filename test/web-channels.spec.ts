@@ -405,7 +405,8 @@ describe('Channels: WhatsApp', () => {
       expect(rows.some((r) => r.channel === 'email' && r.subject === 'Payment held for review')).toBe(true);             // critical alerts cannot be switched off
       expect(rows.some((r) => r.channel === 'email' && r.subject === 'FYI only')).toBe(false);
       await dispatch();
-      const m = wa.memory.sent.find((x) => x.to === '+2348035550199')!;
+      expect(wa.memory.sent.filter((x) => x.to === '+2348035550199')).toHaveLength(2);
+      const m = wa.memory.sent.find((x) => x.to === '+2348035550199' && x.template?.params[0] === 'Payment held for review')!;
       expect(m.template).toMatchObject({ name: 'notification_alert', params: ['Payment held for review', 'Payment held for review: Open the queue.'] });
       await put(S2, '/notifications/preferences', { preferences: [] });
     });
@@ -769,5 +770,41 @@ describe('Channels: calls in chat', () => {
   it('shows the call setup to administrators', async () => {
     expect((await c.get(S1, '/admin/channels/meet/status')).status).toBe(403);
     expect((await c.get(ADMIN, '/admin/channels/meet/status')).body).toMatchObject({ mode: 'meet_link_pasted', auto_link: false, create_url: 'https://meet.google.com/new' });
+  });
+});
+
+describe('Channels: companies and the scheduler', () => {
+  let c: Ctx;
+  beforeAll(async () => { c = await boot(); });
+  afterAll(async () => { await c.app.close(); });
+
+  it('keeps templates, opt-outs, replies, links and calls inside each company', async () => {
+    const client = (await c.get(S1, '/clients')).body.data[0];
+    await c.post(S1, '/linked-documents', { entity_type: 'client', entity_id: client.id, url: 'https://drive.google.com/drive/folders/1TenancyFolderIdentifier1', title: 'Tenancy check' });
+    expect((await c.get(ADMIN, '/channels/whatsapp/templates')).body.data.length).toBeGreaterThan(0);
+    const created = await c.post(ADMIN, '/admin/companies', { code: 'TRW', name: 'Channels Test Co' });
+    const tok = (await c.post(ADMIN, '/auth/switch-company', { company_id: created.body.id })).body.access_token;
+    const get = (path: string) => c.http.get(path).set('authorization', `Bearer ${tok}`);
+    expect((await get('/channels/whatsapp/templates?all=true')).body.data).toEqual([]);
+    expect((await get('/admin/channels/whatsapp/optouts')).body.data).toEqual([]);
+    expect((await get('/admin/channels/whatsapp/inbound')).body.data).toEqual([]);
+    expect((await get('/admin/channels/drive/status')).body.links).toBe(0);
+    expect((await get(`/linked-documents?entity_type=client&entity_id=${client.id}`)).status).toBe(404);
+    expect((await get(`/channels/whatsapp/conversation?client_id=${client.id}`)).status).toBe(404);
+    expect((await get('/admin/channels/whatsapp/status')).body.templates).toEqual({});
+    await expect(c.db.runInTenant(created.body.id, undefined, () => c.db.rows(`SELECT * FROM whatsapp_templates`))).resolves.toEqual([]);
+  });
+
+  it('sends queued WhatsApp messages when the scheduler runs', async () => {
+    const wa = c.app.get(WhatsappService); wa.memory.sent.length = 0;
+    const client = (await c.get(S1, '/clients')).body.data[0];
+    const tpl = (await c.get(S1, '/channels/whatsapp/templates')).body.data.find((t: any) => t.name === 'welcome_client');
+    const q = await c.post(S1, '/channels/whatsapp/send', { client_id: client.id, template_id: tpl.id });
+    expect(q.status).toBe(201);
+    const { JobsService } = await import('../src/platform/jobs/jobs.service');
+    const out: any = await c.app.get(JobsService).tick();
+    expect(out.whatsapp.sent).toBeGreaterThanOrEqual(1);
+    expect((await c.db.system(`SELECT status FROM outbound_messages WHERE id = $1`, [q.body.id])).rows[0].status).toMatch(/sent|delivered/);
+    expect(wa.memory.sent.some((m) => m.template?.name === 'welcome_client')).toBe(true);
   });
 });

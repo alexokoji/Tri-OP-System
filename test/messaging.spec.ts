@@ -71,7 +71,7 @@ describe('Email and SMS delivery', () => {
       expect(subjects).toContain('Task for staff');
       expect(subjects).not.toContain('Chat for staff');
       const got = await c.get(STAFF, '/notifications/preferences');
-      expect(got.body.data).toEqual([{ type_prefix: '*', email: true, sms: false }, { type_prefix: 'chat.', email: false, sms: false }]);
+      expect(got.body.data).toEqual([{ type_prefix: '*', email: true, sms: false, whatsapp: false }, { type_prefix: 'chat.', email: false, sms: false, whatsapp: false }]);
       expect((await put(STAFF, [{ type_prefix: 'Bad Prefix!', email: true, sms: true }])).status).toBe(400);
       expect((await put(STAFF, [])).body.data).toEqual([]);
     });
