@@ -53,7 +53,7 @@ COLL.reservations = async () => (await API.list('/reservations')).map(r => ({ id
 /* INV-09 site inspections: dates and times stay as booked (YYYY-MM-DD and HH:MM). */
 const INSP_STATUS_IN = { scheduled: 'Scheduled', completed: 'Completed', cancelled: 'Cancelled' };
 const INSP_RESULT = { interested: 'Interested', undecided: 'Undecided', not_interested: 'Not interested' };
-COLL.inspections = async () => (await API.list('/inspections')).map(i => ({
+COLL.inspections = async () => (!perm('inspections', 'view') ? [] : await API.list('/inspections')).map(i => ({
   id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', clientName: i.who_name || '', phone: i.who_phone || '', estateId: i.estate_id, plotId: i.plot_id || '', plotNumber: i.plot_number || '',
   date: day(i.scheduled_date), time: i.scheduled_time || '', officer: i.officer_id || '', status: INSP_STATUS_IN[i.status] || capWords(i.status), outcome: i.outcome || i.cancel_reason || '',
   result: INSP_RESULT[i.result] || '', notes: i.notes || '', created: ms(i.created_at),

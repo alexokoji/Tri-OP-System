@@ -13,7 +13,7 @@ async function editTitle(id) {
   TITLE_KEYS.forEach(k => { f.push({ n: k + '_s', l: labels[k], t: 'select', blank: false, o: ['Pending', 'In progress', 'Issued'], half: true }, { n: k + '_d', l: 'Expected or issue date', t: 'date', half: true }); vals[k + '_s'] = d[k]?.s || 'Pending'; vals[k + '_d'] = d[k]?.date || d[k]?.exp || ''; });
   const name = (p.estateName || plot.estateName || '') + ' · ' + (p.block || plot.block || '') + (p.number || plot.no || '');
   openForm({ title: 'Title documents · ' + esc(name), fields: f, vals, onSubmit: v => {
-    const body = {}; TITLE_KEYS.forEach(k => { const issued = v[k + '_s'] === 'Issued'; body[k] = { status: TITLE_OUT[v[k + '_s']], ...(issued ? { issued_date: v[k + '_d'] || null } : { expected_date: v[k + '_d'] || null }) }; });
+    const body = {}; TITLE_KEYS.forEach(k => { const issued = v[k + '_s'] === 'Issued'; const dt = v[k + '_d'] || null; body[k] = { status: TITLE_OUT[v[k + '_s']], ...(issued && dt && dt <= today() ? { issued_date: dt } : { expected_date: dt }) }; /* a future date on an issued document is only the date it was expected */ });
     apiAct(() => API.put('/plots/' + id + '/titles', body), { reload: ['titles', 'plots', 'estates'], ok: r => r.plot_status === 'documented' && plot.status !== 'documented' ? 'Plot is now Documented. The client has been told.' : 'Title documents saved' })
       .then(() => loadPlotDetail(id).then(() => refreshOverlays()).catch(() => { }));
   } });
