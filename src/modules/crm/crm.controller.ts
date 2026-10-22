@@ -237,7 +237,7 @@ export class CrmController {
       this.db.rows(`SELECT s.*, p.plot_number, e.name AS estate_name FROM sales s JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE s.client_id = $1 ORDER BY s.created_at DESC`, [id]),
       this.db.rows(`SELECT * FROM interactions WHERE client_id = $1 ORDER BY at DESC LIMIT 100`, [id]),
       this.db.rows(`SELECT cp.* FROM client_payments cp JOIN sales s ON s.id = cp.sale_id WHERE s.client_id = $1 ORDER BY cp.created_at DESC`, [id]),
-      this.db.rows(`SELECT t.* FROM tasks t WHERE t.linked_type = 'client' AND t.linked_id = $1 ORDER BY t.created_at DESC`, [id]),
+      this.db.rows(`SELECT t.* FROM tasks t WHERE t.linked_type = 'client' AND t.linked_id = $1 AND t.deleted_at IS NULL ORDER BY t.created_at DESC`, [id]),
       this.db.rows(`SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.channel, t.plot_id, t.created_at, t.breached_resolution FROM tickets t WHERE t.client_id = $1 ORDER BY t.created_at DESC`, [id]),
     ]);
     return { ...c, sales, interactions, payments, tasks, tickets };

@@ -65,7 +65,7 @@ export class CollectionsService {
          FROM collection_followups WHERE installment_id = ANY($1::uuid[]) GROUP BY installment_id`, [ids]) : [];
     const tasks = ids.length ? await this.db.rows(
       `SELECT DISTINCT ON (linked_id) id, linked_id, status, assignee_id, due_at, escalation_level, linked_type FROM tasks
-        WHERE linked_type IN ('installment', 'default_review') AND linked_id = ANY($1::text[]) ORDER BY linked_id, (linked_type = 'installment') DESC, created_at DESC`, [ids]) : [];
+        WHERE linked_type IN ('installment', 'default_review') AND linked_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY linked_id, (linked_type = 'installment') DESC, created_at DESC`, [ids]) : [];
     const lastOf = new Map(last.map((x: any) => [x.installment_id, x])), countOf = new Map(counts.map((x: any) => [x.installment_id, x])), taskOf = new Map(tasks.map((x: any) => [x.linked_id, x]));
     const cutoff = Date.now() - hours * 3600e3;
     const items = rows.map((r: any) => {
@@ -181,7 +181,7 @@ export class CollectionsService {
     const exec = await this.executiveId();
     for (const i of rows) {
       const recent = await this.db.one(`SELECT 1 AS x FROM collection_followups WHERE installment_id = $1 AND kind IN ('followup', 'reminder') AND created_at > now() - ($2 || ' hours')::interval LIMIT 1`, [i.id, String(hours)]);
-      let task = await this.db.one(`SELECT id, assignee_id, escalation_level FROM tasks WHERE linked_type = 'installment' AND linked_id = $1 AND status IN ('open', 'in_progress') ORDER BY created_at DESC LIMIT 1`, [i.id]);
+      let task = await this.db.one(`SELECT id, assignee_id, escalation_level FROM tasks WHERE linked_type = 'installment' AND linked_id = $1 AND deleted_at IS NULL AND status IN ('open', 'in_progress') ORDER BY created_at DESC LIMIT 1`, [i.id]);
       if (!task && !recent) {
         const assignee = i.officer_id ?? exec;
         task = await this.db.one(
@@ -210,7 +210,7 @@ export class CollectionsService {
         const mgr = await this.db.one(`SELECT u.line_manager_id, d.head_user_id FROM users u LEFT JOIN departments d ON d.id = u.department_id WHERE u.id = $1`, [assignee]);
         const title = `${level === 1 ? 'Manager alert' : level === 2 ? 'HOD alert' : 'Default review'}: ${i.client_name} is ${i.days_overdue} days overdue`;
         if (level === 3) {
-          const open = await this.db.one(`SELECT 1 AS x FROM tasks WHERE linked_type = 'default_review' AND linked_id = $1 AND status IN ('open', 'in_progress')`, [i.id]);
+          const open = await this.db.one(`SELECT 1 AS x FROM tasks WHERE linked_type = 'default_review' AND linked_id = $1 AND deleted_at IS NULL AND status IN ('open', 'in_progress')`, [i.id]);
           if (!open) {
             await this.db.query(
               `INSERT INTO tasks (company_id, title, description, assignee_id, due_at, priority, linked_type, linked_id) VALUES ($1,$2,$3,$4, now() + interval '5 days', 'urgent', 'default_review', $5)`,

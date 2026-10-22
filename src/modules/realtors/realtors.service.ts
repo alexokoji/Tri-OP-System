@@ -382,12 +382,12 @@ export class RealtorsService implements OnModuleInit {
     const days = Number(co?.settings?.realtor_stall_days ?? 14);
     const stalled = await this.db.rows(
       `SELECT r.id, r.name, r.stage FROM realtors r WHERE r.stage IN ('entry_registered','onboarding','ready_for_induction') AND r.last_activity_at < now() - ($1::text || ' days')::interval
-         AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.linked_type = 'realtor' AND t.linked_id = r.id::text AND t.status IN ('open','in_progress'))`, [String(days)]);
+         AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.linked_type = 'realtor' AND t.linked_id = r.id::text AND t.deleted_at IS NULL AND t.status IN ('open','in_progress'))`, [String(days)]);
     for (const s of stalled) {
       const a = await this.db.one<{ id: string }>(
         `SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
           WHERE r.key IN ('realtors_development', 'tarp_admin') AND u.status = 'active'
-          ORDER BY (r.key = 'realtors_development') DESC, (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.status IN ('open','in_progress')), u.id LIMIT 1`);
+          ORDER BY (r.key = 'realtors_development') DESC, (SELECT count(*) FROM tasks t WHERE t.assignee_id = u.id AND t.deleted_at IS NULL AND t.status IN ('open','in_progress')), u.id LIMIT 1`);
       await this.db.query(
         `INSERT INTO tasks (company_id, title, description, assignee_id, due_at, priority, linked_type, linked_id)
          VALUES ($1,$2,$3,$4, now() + interval '48 hours', 'normal', 'realtor', $5)`,
