@@ -96,7 +96,7 @@ export class PeopleDemoService {
       const contractor = async (name: string, trade: string, value: number, contact: string) => (await this.db.one(
         `INSERT INTO project_contractors (company_id, project_id, name, trade, contact_name, phone, contract_value_kobo, created_by) VALUES ($1,$2,$3,$4,$5,'08029990000',$6,$7) RETURNING id, name`, [co, vel.id, name, trade, contact, kobo(value), pmId]))!;
       const g = await contractor('Greenfield Earthworks Ltd', 'Clearing, grading and earthworks', 18_500_000, 'Emeka Obi');
-      const r = await contractor('Roadmaster Construction', 'Access roads and kerbs', 22_000_000, 'Yinka Shodeinde');
+      const r = await contractor('Roadmaster Construction', 'Access roads and kerbs', 17_000_000, 'Yinka Shodeinde');
       const d = await contractor('AquaFlow Drainage', 'Drainage channels and culverts', 6_400_000, 'Aisha Lawal');
       const cost = (ct: { id: string; name: string }, desc: string, cat: string, amount: number, back: number, ref: string) => this.db.query(
         `INSERT INTO project_costs (company_id, project_id, contractor_id, contractor_name, description, category, amount_kobo, cost_date, reference, recorded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [co, vel.id, ct.id, ct.name, desc, cat, kobo(amount), day(back), ref, pmId]);

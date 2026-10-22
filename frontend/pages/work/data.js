@@ -55,7 +55,7 @@ COLL.savedviews = async () => (await API.list('/tasks/views')).map(v => ({ id: v
 const FAC_PRI_IN = { low: 'Low', normal: 'Medium', high: 'High', urgent: 'Urgent' }, FAC_PRI_OUT = { Low: 'low', Medium: 'normal', High: 'high', Urgent: 'urgent' };
 const FAC_ST_IN = { new: 'New', assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', cancelled: 'Cancelled' }, FAC_ST_OUT = { New: 'new', Assigned: 'assigned', 'In progress': 'in_progress' };
 const FACX = {};          // request id -> detail loaded when it is opened (notes thread, linked tasks)
-COLL.facilityreqs = async () => (await API.list('/facility-requests')).map(f => ({
+COLL.facilityreqs = async () => (!perm('facility', 'view') ? [] : await API.list('/facility-requests')).map(f => ({
   id: f.id, no: f.request_no, property: f.property, clientId: f.client_id || '', clientName: f.client_name || '', type: f.category, priority: FAC_PRI_IN[f.priority] || 'Medium', desc: f.description, status: FAC_ST_IN[f.status] || capWords(f.status),
   assignee: f.assignee_id || '', created: ms(f.created_at), cby: f.created_by || '', cost: naira(f.cost_kobo), due: day(f.due_date), nTasks: f.tasks || 0, nOpen: f.open_tasks || 0, estate: f.estate_name || '', doneNote: f.completion_note || '', doneAt: ms(f.completed_at),
 }));
