@@ -1,24 +1,31 @@
-# What is connected, and what is not
+# Status of the web interface
 
-Every module's screens read from and save to the backend API. The items below keep their screen, but the backend does not support them yet. Each shows a short "not connected yet" note on the page, or its button says so, and nothing pretends to save. When the backend gains support, the screen needs only its loader and action (see [CONNECTING.md](CONNECTING.md)).
+Every module's screens read from and save to the Tri-OP API, and every requirement in the Developer Brief has its backend and its screen. This note records the limits that remain, and the behaviour that differs from the original prototype.
 
-| Module | Not connected yet |
-|---|---|
-| Property inventory | Title-document tracking; booking site inspections; uploading a survey plan and placing plots on it |
-| Sales and CRM | Sale transfer, restructure and revoke requests; bulk delete of leads; a separate phone-call log type |
-| Finance | Invoices; budgets; commission "submit for approval" (approved in Tri-Pay); the collections follow-up log and "Remind"; attaching a quote to a requisition |
-| Accounting | Payables (vendors and bills); bank statement import and matching; tax remittances; fixed assets; consolidated statements across companies; "Request reopen" of a closed period |
-| Realtors | "Promote to Maverick" (levels come from Tri-Pay); the home address on Form A is accepted but not saved |
-| HR | Exit access control (HR-08); biometric log import |
-| Tasks and projects | Facility requests (OPS-15); site costs and site photos on estate-development projects; the timeline does not show the critical path |
-| Customer experience, performance, reports | Appraisals (PRF-03); the executive digest; adding a figures row on a report |
-| Team chat | Do not disturb; sharing a client or a sale into a conversation (tasks, tickets and leads can be shared) |
-| Learning | Paper exam scores and importing past results; assigning books to individual people and their summaries; sending session reminders by hand (the server reminds invitees the day before) |
-| Admin console | Editing document templates and the register of issued documents; verifying a document code (there is no server-side register); lookup lists; scheduled reports; numbering sequences; API tokens and secret rotation; the second-approval amount, follow-up hours, VAT, WHT and commission rates (shown read-only); data administration (recycle bin, backup and restore, client import, merging duplicate clients, Slack import, migration importers) |
+## Handled by Tri-Pay, by design (Brief section 8.1)
+
+Client payments, proof and receipts; payment-plan templates and prices; realtor levels and the realtor portal; commission calculation and approval. Tri-OP receives these (webhooks and syncs), posts them to the ledger and shows the embedded screens. So "promote to Maverick" and commission approval happen in Tri-Pay, and the screens say so. A live "Sync from Tri-Pay" asks Tri-Pay to push the data (`estate.sync_requested`); the data arrives through the same inbound events the tests exercise.
+
+## Known limits
+
+- **Group consolidation** adds the companies together but does not eliminate balances between group companies. The demo has one company; a second is covered by the tests.
+- **Reopening a closed period:** a request goes to the company executive only (an approval step names one role). The MD can still reopen directly.
+- **Revoked logins:** switching off a leaver's access blocks sign-in and refresh. An access token already issued works until it expires.
+- **Commissions on a revoked sale** are not cancelled automatically (the commissions table has no cancelled state); Finance is notified instead.
+- **Finance exports** download as CSV, Excel and PDF from the browser and are not written to the audit log.
+- **Invoices** have a PDF but are not emailed to the customer. The "New invoice" form takes one line; more are added in the invoice drawer.
+- **PDFs** print the naira sign as "NGN" (the built-in PDF fonts lack the symbol). On screen it is the sign.
+- **Chat:** do-not-disturb covers chat notifications. Slack import covers channels, not direct or group messages, and a manual person-mapping override exists in the API only.
+- **Migration importers** (allocation database, payment tracker, TARP sheet) were built from the Brief's description of the columns. The real sheets may need column-name aliases added.
+- **Restoring a backup** is an infrastructure operation, documented in `docs/data-backup-restore.md`. The company snapshot download holds records, not uploaded files.
+- **Roles:** the super admin manages learning and sees programmes, sessions and reading lists but not individual results; the auditor does not read learning or performance scorecards. These follow the existing access tests.
+- **Biometric devices:** the device log is imported from a file (CSV or Excel). Connecting hardware is outside the contract.
+- **WhatsApp** (P3): messages can be logged against a client as a channel; there is no WhatsApp Business integration.
+- **Email and SMS** providers have not been verified against live services.
 
 ## Behaviour that differs from the prototype
 
 - Realtors reach the "Entry", "Onboarding" and "Ready for induction" stages only by completing their checklist, not by dragging on the board.
-- Learning: programme dates come from the quarter; the assignment "Kind" field and the reading-list summary field are gone (nowhere to store them); a training session is cancelled rather than deleted.
-- Sales executives see every client but only their own sales, so a client's page can say "No purchases yet" when the sales belong to a colleague.
-- Data shown comes from the server at the time a page opens. A change another person makes appears after a reload (chat refreshes itself every few seconds).
+- Learning: programme dates come from the quarter; the assignment "Kind" field and the reading-list summary field changed (the summary is entered when a book is finished); a training session is cancelled rather than deleted.
+- Sales executives see every client but only their own sales, so a client's page can say "No purchases yet" when the sales belong to a colleague. Only the Sales Manager can delete leads and clients.
+- Data shown comes from the server when a page opens. A change another person makes appears after a reload (chat refreshes itself every few seconds).

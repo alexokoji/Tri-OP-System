@@ -42,7 +42,7 @@ ACT['adm.backup'] = () => {
   confirmDlg('Download a copy of every record of this company as one file? It contains client and staff details, so store it safely. Passwords and two-factor secrets are not included.', async () => { const r = await fetchDownload('/data/snapshot', 'tri-op-snapshot.json'); if (r) toast('Snapshot downloaded. Checksum ' + (r.headers.get('x-snapshot-sha256') || '').slice(0, 12) + '…'); }, { yes: 'Download snapshot', title: 'Company snapshot' });
 };
 ACT['adm.restore'] = () => openModal({ title: 'Restoring a backup', live: false, body: '<p>Restoring replaces live records, so it is done by your IT host, not from this screen. Day-to-day safety comes from the database backups the host takes; the snapshot you download here is an extra copy for safekeeping or for moving a company.</p><p style="margin-top:8px">The steps (database restore, restoring from a snapshot, the checks to run afterwards and the backup schedule) are written down in <code>docs/data-backup-restore.md</code> in the project. Give it to whoever looks after the server.</p>', foot: '<button class="btn primary" data-act="ov.close">Close</button>' });
-if (!ACT['slack.import']) ACT['slack.import'] = () => notYet('Importing Slack history');
+ACT['slack.import'] = () => ACT['slack.open']();   // the Slack import itself lives in pages/chat/slack-import.js
 
 /* ---- import: choose a file, check it, then import ---- */
 const IMP = { kind: null, file: null, rep: null };
