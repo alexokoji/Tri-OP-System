@@ -230,6 +230,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .alert.ok{background:var(--tea);color:var(--deep)}
 .alert.info{background:#E7F1FF;color:#18407A}
 .alert.bad{background:#FADADA;color:#8E1B1B}
+.alert>span{min-width:0;overflow-wrap:anywhere}
 .prog{height:8px;border-radius:999px;background:#fff;overflow:hidden;border:1px solid var(--line)}
 .prog i{display:block;height:100%;background:var(--forest);border-radius:999px}
 .prog.warn i{background:var(--harvest)}
@@ -391,14 +392,14 @@ svg.line{width:100%;height:150px}
   .shell{padding:0;display:block}
   .rail{display:none}
   .main{border-radius:0;padding:14px 14px 96px;min-height:100vh}
-  .g2,.g3,.g4,.gx3,.gxm,.fgrid,.qlinks{grid-template-columns:1fr}
+  .g2,.g3,.g4,.gx3,.gxm,.fgrid,.qlinks{grid-template-columns:minmax(0,1fr)}
   .qlinks{grid-template-columns:1fr 1fr}
   .topbar .chip.co{display:none}
   .mnav{display:flex;position:fixed;left:10px;right:10px;bottom:10px;background:var(--ever);border-radius:26px;padding:6px;z-index:60;justify-content:space-around}
   .mnav a,.mnav button{display:grid;place-items:center;gap:2px;color:#A9C0B1;padding:8px 10px;border-radius:18px;font-size:10.5px;background:none;border:0;min-width:56px}
   .mnav a.on{background:#2B3A31;color:#fff}
   .login{grid-template-columns:1fr;padding:0}
-  .login .l{border-radius:0;padding:28px;min-height:230px}
+  .login .l{border-radius:0;padding:28px;min-height:230px;position:relative;top:auto;height:auto}
   .login .r{border-radius:0}
   .chat,.chat.nothr{grid-template-columns:1fr;height:auto}
   .chat .cl{max-height:200px}
@@ -406,6 +407,8 @@ svg.line{width:100%;height:150px}
   .drawer{border-radius:0}
   .doc{padding:22px}
   .pagehead h1{min-width:0}
+  .row{flex-wrap:wrap}
+  .card,.tile{max-width:100%;overflow-x:auto}
 }
 @media print{
   body>*:not(#print-root){display:none!important}
