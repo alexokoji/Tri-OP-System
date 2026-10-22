@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -17,7 +17,8 @@ class OfflinePaymentDto extends createZodDto(z.object({
   sale_id: z.string().uuid(), amount_kobo: kobo, channel: z.enum(['cash', 'bank_lodgement']), paid_on: date.optional(), note: z.string().optional(), proof_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the proof first and pass the returned ref').optional(),
 })) {}
 class RequisitionDto extends createZodDto(z.object({
-  title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(),
+  title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(), category: z.string().trim().min(2).max(60).optional(),
+  quote_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref').optional(),
   items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
 })) {}
 class AccountDto extends createZodDto(z.object({ code: z.string().min(3).max(10), name: z.string().min(2), type: z.enum(['asset', 'liability', 'equity', 'income', 'expense']) })) {}
@@ -26,6 +27,7 @@ class ManualJournalDto extends createZodDto(z.object({
   lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional() })).min(2),
 })) {}
 class ReasonDto extends createZodDto(z.object({ reason: z.string().min(5, 'A reason is required') })) {}
+class QuoteDto extends createZodDto(z.object({ file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref') })) {}
 
 @ApiTags('Finance') @ApiBearerAuth() @Controller()
 export class FinanceController {
@@ -88,13 +90,25 @@ export class FinanceController {
     const sc = this.policy.scopeSql(u, scope, 'r.requested_by', 1);
     const p = [...sc.params]; const w = [sc.sql];
     if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
-    return { data: await this.db.rows(
+    const rows = await this.db.rows(
       `SELECT r.*, u.full_name AS requester_name, coalesce(d.name, ud.name) AS department_name,
               (SELECT a.id FROM approval_requests a WHERE a.doc_type = 'expense_requisition' AND a.doc_id = r.id::text ORDER BY a.created_at DESC LIMIT 1) AS approval_id
          FROM expense_requisitions r JOIN users u ON u.id = r.requested_by
          LEFT JOIN departments d ON d.id = r.department_id LEFT JOIN departments ud ON ud.id = u.department_id
-        WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`, p) };
+        WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 200`, p);
+    return { data: rows.map((r: any) => this.fin.decorate(r)) };
   }
+
+  /** FIN-08: the approval limits by amount and role, from the configured chains. Optionally the band for one amount. */
+  @Get('requisitions/limits') @Can('requisitions', 'view')
+  limits(@Query('amount_kobo') amount?: string) { return this.fin.requisitionLimits(amount !== undefined && amount !== '' && Number.isFinite(Number(amount)) ? Math.round(Number(amount)) : undefined); }
+
+  @Get('requisitions/:id') @Can('requisitions', 'view')
+  requisition(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.fin.requisitionDetail(id, u); }
+
+  /** Attach a quote: upload the file first (POST /files), then pass its ref here. */
+  @Post('requisitions/:id/attachments') @Can('requisitions', 'create')
+  addQuote(@Param('id', ParseUUIDPipe) id: string, @Body() dto: QuoteDto, @CurrentUser() u: AuthUser) { return this.fin.addRequisitionQuote(id, dto.file, u); }
 
   @Post('requisitions/:id/pay') @Can('requisitions', 'pay')
   pay(@Param('id') id: string) { return this.fin.payRequisition(id); }

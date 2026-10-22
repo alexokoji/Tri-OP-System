@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -11,6 +11,8 @@ import { NumberingService } from '../../platform/numbering.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from './ledger.service';
+import { BudgetsService } from './budgets.service';
+import { CollectionsService } from './collections.service';
 
 /**
  * Client payments, collections, commissions, requisitions and manual journals.
@@ -22,10 +24,12 @@ export class FinanceService implements OnModuleInit {
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService,
     private notifications: NotificationsService, private numbering: NumberingService, private outbox: OutboxService,
     private inventory: InventoryService, private files: FilesService, private policy: PolicyService,
+    private collections: CollectionsService, private budgets: BudgetsService,
   ) {}
 
   onModuleInit() {
     this.files.registerOwner('client_payment', async (user) => this.policy.can(user, 'finance', 'view'));
+    this.files.registerOwner('requisition', (user, id) => this.canOpenRequisitionFile(user, id));
     this.approvals.register('offline_payment', {
       onApproved: async (req) => {
         const pay = await this.db.one(`SELECT * FROM client_payments WHERE id = $1`, [req.doc_id]);
@@ -217,47 +221,92 @@ export class FinanceService implements OnModuleInit {
     return { as_of: asOf, buckets, overdue_total_kobo: overdue.reduce((s: number, r: any) => s + r.outstanding_kobo, 0), items };
   }
 
-  /** Creates a follow-up task per overdue installment and escalates stale ones (assignee → line manager → department head). */
-  async runCollections(): Promise<{ created: number; escalated: number }> {
-    const a = await this.aging();
-    let created = 0, escalated = 0;
-    for (const i of a.items.filter((x: any) => x.days_overdue > 0)) {
-      const existing = await this.db.one(`SELECT id, escalation_level, created_at FROM tasks WHERE linked_type = 'installment' AND linked_id = $1 AND status IN ('open','in_progress')`, [i.id]);
-      if (!existing) {
-        const fallback = await this.db.one(`SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.key = 'company_executive' LIMIT 1`);
-        const assignee = i.officer_id ?? fallback?.user_id ?? null;
-        await this.db.query(
-          `INSERT INTO tasks (company_id, title, description, assignee_id, due_at, priority, linked_type, linked_id)
-           VALUES ($1,$2,$3,$4, now() + interval '48 hours', 'high', 'installment', $5)`,
-          [this.db.companyId, `Follow up overdue installment: ${i.client_name} (${i.sale_no})`,
-            `Installment ${i.seq} was due ${i.due_date}; ${i.outstanding_kobo} kobo outstanding.`, assignee, i.id]);
-        await this.notifications.notify([assignee], { type: 'collections.overdue', title: `Overdue installment: ${i.client_name}`, link: { sale_id: i.sale_id } });
-        created++;
-      } else {
-        const level = i.days_overdue >= 7 ? 2 : i.days_overdue >= 3 ? 1 : 0;
-        if (level > existing.escalation_level) {
-          const t = await this.db.one(`SELECT assignee_id FROM tasks WHERE id = $1`, [existing.id]);
-          const mgr = await this.db.one(`SELECT u.line_manager_id, d.head_user_id FROM users u LEFT JOIN departments d ON d.id = u.department_id WHERE u.id = $1`, [t?.assignee_id]);
-          await this.notifications.notify([level === 1 ? mgr?.line_manager_id : mgr?.head_user_id], {
-            type: 'collections.escalated', title: `Escalation: ${i.client_name} is ${i.days_overdue} days overdue`, critical: true, link: { sale_id: i.sale_id } });
-          await this.db.query(`UPDATE tasks SET escalation_level = $2 WHERE id = $1`, [existing.id, level]);
-          escalated++;
-        }
-      }
-    }
-    return { created, escalated };
+  /** The collections sweep (follow-up tasks, escalation, default review): see CollectionsService. */
+  async runCollections(): Promise<{ created: number; escalated: number; default_reviews: number; broken_promises: number }> {
+    return this.collections.sweep();
   }
 
   // ───────── Requisitions & manual journals ─────────
 
-  async createRequisition(input: { title: string; justification?: string; items: any[]; amount_kobo: number; expense_account_code?: string }, user: { id: string; departmentId: string | null }) {
+  async createRequisition(input: { title: string; justification?: string; items: any[]; amount_kobo: number; expense_account_code?: string; category?: string; quote_file?: string }, user: { id: string; departmentId: string | null }) {
+    if (input.quote_file) await this.files.assertUsable(input.quote_file, user);          // before a number is used
     const reqNo = await this.numbering.next('requisition', 'REQ');
+    const category = (input.category ?? /^Category: (.+)$/m.exec(input.justification ?? '')?.[1] ?? '').trim() || null;
+    const budgetCheck = await this.budgets.checkRequisition(user.departmentId, category, input.amount_kobo);          // before this one is counted: a warning, never a block
     const row = await this.db.one(
-      `INSERT INTO expense_requisitions (company_id, req_no, department_id, requested_by, title, justification, items, amount_kobo, expense_account_code)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '5200']);
+      `INSERT INTO expense_requisitions (company_id, req_no, department_id, requested_by, title, justification, items, amount_kobo, expense_account_code, category)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '5200', category]);
+    if (input.quote_file) await this.attachQuote(row.id, input.quote_file, user);
     const approval = await this.approvals.submit({ docType: 'expense_requisition', docId: row.id, title: `${reqNo}: ${input.title}`, amountKobo: input.amount_kobo }, user);
-    return { ...row, approval_request_id: approval.id };
+    return { ...(await this.requisitionRow(row.id)), approval_request_id: approval.id, budget_check: budgetCheck };
+  }
+
+  private async attachQuote(requisitionId: string, ref: string, user: Pick<AuthUser, 'id'>) {
+    const f = await this.files.attach(ref, 'requisition', requisitionId, user);
+    const entry = { file_id: f.id, name: f.name, content_type: f.content_type, size_bytes: f.size_bytes, attached_by: user.id, attached_at: new Date().toISOString() };
+    await this.db.query(`UPDATE expense_requisitions SET attachments = attachments || $2::jsonb WHERE id = $1`, [requisitionId, JSON.stringify([entry])]);
+    await this.audit.record({ action: 'requisition.quote_attached', entity: 'requisition', entityId: requisitionId, meta: { file: f.name, size_bytes: f.size_bytes } });
+    return entry;
+  }
+
+  /** The requester (or Finance) adds a quote to a requisition that is still open for decision or has been returned. */
+  async addRequisitionQuote(id: string, ref: string, user: AuthUser) {
+    const r = await this.db.one(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
+    if (!r) throw new NotFoundException('Requisition not found');
+    if (r.requested_by !== user.id && !this.policy.can(user, 'requisitions', 'pay')) throw new ForbiddenException('Only the person who raised the requisition, or Finance, can attach a quote');
+    if (!['pending', 'returned'].includes(r.status)) throw new ConflictException(`A quote cannot be added to a ${r.status} requisition`);
+    if ((r.attachments ?? []).length >= 5) throw new ConflictException('A requisition can carry up to 5 files');
+    await this.attachQuote(id, ref, user);
+    return this.requisitionRow(id);
+  }
+
+  decorate(r: any) {
+    return { ...r, attachments: (r.attachments ?? []).map((a: any) => ({ ...a, download_url: this.files.link(`file:${a.file_id}`) })) };
+  }
+
+  async requisitionRow(id: string) {
+    const r = await this.db.one(
+      `SELECT r.*, u.full_name AS requester_name, coalesce(d.name, ud.name) AS department_name, coalesce(r.department_id, u.department_id) AS effective_department_id,
+              (SELECT a.id FROM approval_requests a WHERE a.doc_type = 'expense_requisition' AND a.doc_id = r.id::text ORDER BY a.created_at DESC LIMIT 1) AS approval_id
+         FROM expense_requisitions r JOIN users u ON u.id = r.requested_by
+         LEFT JOIN departments d ON d.id = r.department_id LEFT JOIN departments ud ON ud.id = u.department_id WHERE r.id = $1`, [id]);
+    if (!r) throw new NotFoundException('Requisition not found');
+    return this.decorate(r);
+  }
+
+  /** One requisition with how it sits against its department's budget line. */
+  async requisitionDetail(id: string, user: AuthUser) {
+    const scope = this.policy.scope(user, 'requisitions', 'view');
+    if (!scope) throw new ForbiddenException('Missing permission requisitions.view');
+    const sc = this.policy.scopeSql(user, scope, 'r.requested_by', 2);
+    const ok = await this.db.one(`SELECT 1 AS x FROM expense_requisitions r WHERE r.id = $1 AND ${sc.sql}`, [id, ...sc.params]);
+    if (!ok) throw new NotFoundException('Requisition not found');
+    const r = await this.requisitionRow(id);
+    const category = r.category ?? (r.expense_account_code === '5300' ? 'Marketing' : r.expense_account_code === '5400' ? 'Salaries' : 'Other');
+    const check = await this.budgets.checkRequisition(r.effective_department_id, category, 0, new Date(r.created_at).toISOString().slice(0, 10));
+    return { ...r, budget_check: check };
+  }
+
+  /** The approval limits by amount, from the chains configured in Admin (who must approve at each band). */
+  async requisitionLimits(amountKobo?: number) {
+    const chains = await this.db.rows(`SELECT min_amount_kobo, max_amount_kobo, steps FROM approval_chains WHERE doc_type = 'expense_requisition' AND active ORDER BY min_amount_kobo`);
+    const roles = new Map((await this.db.rows(`SELECT key, name FROM roles`)).map((r: any) => [r.key, r.name]));
+    const bands = chains.map((c: any) => ({
+      min_kobo: c.min_amount_kobo, max_kobo: c.max_amount_kobo,
+      steps: c.steps.map((s: any) => ({ name: s.name, role: s.role ?? null, role_name: s.role ? (roles.get(s.role) ?? s.role) : null, line_manager: !!s.line_manager })),
+    }));
+    const match = amountKobo === undefined ? null : bands.find((b: any) => b.min_kobo <= amountKobo && (b.max_kobo === null || amountKobo < b.max_kobo)) ?? null;
+    return { bands, for_amount: match };
+  }
+
+  private async canOpenRequisitionFile(user: AuthUser, id: string): Promise<boolean> {
+    const r = await this.db.one(`SELECT requested_by FROM expense_requisitions WHERE id = $1`, [id]);
+    if (!r) return false;
+    if (r.requested_by === user.id || this.policy.can(user, 'finance', 'view') || this.policy.can(user, 'requisitions', 'pay') || this.policy.can(user, 'accounting', 'view')) return true;
+    const reqs = await this.db.rows(`SELECT steps FROM approval_requests WHERE doc_type = 'expense_requisition' AND doc_id = $1`, [id]);
+    const mgr = (await this.db.one(`SELECT line_manager_id FROM users WHERE id = $1`, [r.requested_by]))?.line_manager_id;
+    return reqs.some((q: any) => q.steps.some((s: any) => (s.role && user.roles.includes(s.role)) || (s.line_manager && mgr === user.id)));
   }
 
   async payRequisition(id: string) {
@@ -266,6 +315,8 @@ export class FinanceService implements OnModuleInit {
     if (r.status !== 'approved') throw new ConflictException(`Only approved requisitions can be paid (this one is ${r.status})`);
     await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: r.expense_account_code });
     await this.db.query(`UPDATE expense_requisitions SET status = 'paid', paid_at = now() WHERE id = $1`, [id]);
+    const who = await this.db.one(`SELECT coalesce($2::uuid, department_id) AS department_id FROM users WHERE id = $1`, [r.requested_by, r.department_id]);
+    await this.budgets.afterSpend(who?.department_id ?? null, r.category ?? (r.expense_account_code === '5300' ? 'Marketing' : r.expense_account_code === '5400' ? 'Salaries' : 'Other'), r.amount_kobo);
     await this.audit.record({ action: 'requisition.paid', entity: 'requisition', entityId: id, meta: { amount_kobo: r.amount_kobo } });
     await this.notifications.notify([r.requested_by], { type: 'requisition.paid', title: `Requisition ${r.req_no} has been paid`, link: { requisition_id: id } });
     return { id, status: 'paid' };
