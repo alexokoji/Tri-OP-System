@@ -26,6 +26,7 @@ function mapMessage(m) {
     text: m.deleted ? 'This message was deleted.' : m.body, deleted: m.deleted, del: m.deleted && !m.reply_count, pinned: m.pinned, replies: m.reply_count || 0,
     rx: m.reactions || [], files: (m.attachments || []).map(a => ({ id: a.id, name: a.name, url: a.download_url, type: a.content_type || '' })),
     rec: l && RX_TYPES[l.entity_type] ? { type: l.entity_type, id: l.entity_id, label: l.label } : null,
+    call: (CHAT.callByMsg || {})[m.id] || null,
   };
 }
 /* The channel the chat page shows: from the link, the last one opened, #general, or the first. */
@@ -35,6 +36,7 @@ function chatCurrent() {
   return chs.find(c => c.id === UI.chCur) || chs.find(c => c.name === 'general') || chs[0];
 }
 async function fetchChannelMsgs(ch) {
+  await chatLoadCalls(ch);
   const r = await API.get('/chat/channels/' + ch + '/messages', { limit: 100 });
   const t = UI.thread ? await API.maybe('/chat/channels/' + ch + '/messages', { thread: UI.thread, limit: 200 }) : null;
   const rows = r.data.concat(t ? t.data.filter(x => x.id !== UI.thread) : []).map(mapMessage);
