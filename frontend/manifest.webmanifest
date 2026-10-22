@@ -1,0 +1,21 @@
+{
+  "name": "Tri-OP Management System",
+  "short_name": "Tri-OP",
+  "description": "Sales, inventory, finance, HR, operations, chat and learning for Triconna Real Estate.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FCFFFC",
+  "theme_color": "#001F10",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "My work", "url": "./#/mywork" },
+    { "name": "Approvals", "url": "./#/approvals" },
+    { "name": "Team chat", "url": "./#/chat" }
+  ]
+}

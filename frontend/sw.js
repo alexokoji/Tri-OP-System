@@ -1,2 +1,21 @@
 'use strict';
-/* Registered by the boot script; a placeholder so the browser finds it. Tri-OP needs a connection and does not work offline. */
+/* Tri-OP service worker: makes the interface installable and lets the app shell open without a connection.
+   Only files under this folder (the interface itself) are handled. API calls, which live elsewhere on the server, always go to the network
+   and are never cached, so no business data is stored by the worker. Files are fetched from the network first so a new release is picked up
+   at once, with the last copy used when offline. */
+const CACHE = 'triop-shell-v1';
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'assets/css/app.css', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png'];
+
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('triop-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const req = e.request; if (req.method !== 'GET') return;
+  const url = new URL(req.url); const scope = new URL(self.registration.scope);
+  if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;   // not part of the interface: leave it to the network
+  e.respondWith(fetch(req).then(res => {
+    if (res && res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+    return res;
+  }).catch(async () => (await caches.match(req)) || (req.mode === 'navigate' ? (await caches.match('index.html')) || (await caches.match('./')) : Response.error())));
+});
