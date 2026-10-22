@@ -70,7 +70,7 @@ COLL.exceptions = COLL.exceptions || (async () => []);
 
 const ADM_NEEDS = {
   users: ['adminUsers'], roles: ['adminRoles', 'permCatalog'], org: [], rules: ['rules'], settings: ['company', 'schedules', 'reportKinds', 'seqs'], templates: ['templates', 'docsLog'], lookups: ['lookups'],
-  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus', 'apiTokens'], data: ['integrity', 'bin', 'dupes', 'importRuns'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
+  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus', 'apiTokens', 'roles'], data: ['integrity', 'bin', 'dupes', 'importRuns'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
 };
 NEEDS.admin = (parts) => { const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; return ADM_NEEDS[tab] || []; };
 
