@@ -39,6 +39,7 @@ class SettingsDto extends createZodDto(z.object({
   office_geofence: z.object({ lat: z.number(), lng: z.number(), radius_m: z.number().positive() }).nullable(),
   // PLT-05: settings that used to be fixed in the screens. Money in kobo, rates in percent.
   second_approval_amount_kobo: z.number().int().min(0).max(100_000_000_000), followup_hours: z.number().int().min(1).max(720),
+  collections_manager_days: z.number().int().min(1).max(365), collections_hod_days: z.number().int().min(1).max(365), collections_default_days: z.number().int().min(1).max(730),
   vat_rate: z.number().min(0).max(100), wht_rate: z.number().min(0).max(100),
   commission_rates: z.object({ associate: z.number().min(0).max(100), maverick: z.number().min(0).max(100), referral: z.number().min(0).max(100) }),
   company_address: z.string().max(300), company_phone: z.string().max(60), company_email: z.string().max(120),

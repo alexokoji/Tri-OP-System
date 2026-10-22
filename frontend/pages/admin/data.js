@@ -53,6 +53,7 @@ async function loadSharedSettings() {
   DB.setSetting('vatRate', s.vat_rate); DB.setSetting('whtRate', s.wht_rate); DB.setSetting('secondApprovalAmount', naira(s.second_approval_amount_kobo)); DB.setSetting('followupHours', s.followup_hours);
   DB.setSetting('commissionRates', { Associate: s.commission_rates.associate, Maverick: s.commission_rates.maverick, Referral: s.commission_rates.referral }); DB.setSetting('companyAddress', s.company_address || '');
   if (s.work_start) DB.setSetting('lateTime', s.work_start);
+  DB.setSetting('collectionsManagerDays', s.collections_manager_days); DB.setSetting('collectionsHodDays', s.collections_hod_days); DB.setSetting('collectionsDefaultDays', s.collections_default_days);
 }
 { const baseStart = startSession; startSession = async function () { const ok = await baseStart(); if (ok) { await Promise.all([DB.ensure(['lookups']), loadSharedSettings()]).catch(() => { }); } return ok; }; }
 
