@@ -2,12 +2,15 @@
 /* Accounting (M-ACC): chart of accounts, journals, payables, bank, statements, period close, tax, fixed assets, payroll */
 
 const ACC_TABS = [{ k: 'accounts', l: 'Chart of accounts' }, { k: 'journals', l: 'Journals' }, { k: 'payables', l: 'Payables' }, { k: 'bank', l: 'Bank' }, { k: 'statements', l: 'Statements' }, { k: 'periods', l: 'Period close' }, { k: 'tax', l: 'Tax' }, { k: 'assets', l: 'Fixed assets' }, { k: 'payroll', l: 'Payroll journal' }];
+/* People who only keep the asset register (HR, property) see that tab alone. */
+const accTabs = () => perm('accounting', 'view') ? ACC_TABS : ACC_TABS.filter(t => t.k === 'assets');
+const defaultAccTab = () => perm('accounting', 'view') ? 'accounts' : 'assets';
 const accW = () => modAccess('accounting') === 'write' && can('acc.journal');
 
 PAGES.accounting = (parts, q) => {
-  const tab = parts[0] || 'accounts'; const fy = fiscalYear();
+  const tab = parts[0] && accTabs().some(t => t.k === parts[0]) ? parts[0] : defaultAccTab(); const fy = fiscalYear();
   const pend = DB.q('journals').filter(j => j.status === 'pending').length;
   let body = ''; if (tab === 'accounts') body = accAccounts(); else if (tab === 'journals') body = accJournals(); else if (tab === 'payables') body = accPayables(); else if (tab === 'bank') body = accBank(); else if (tab === 'statements') body = accStatements(parts[1] || 'pnl'); else if (tab === 'periods') body = accPeriods(); else if (tab === 'tax') body = accTax(); else if (tab === 'assets') body = accAssets(); else if (tab === 'payroll') body = accPayroll();
   openFromQuery('j', id => openJournal(id));
-  return pageHead({ title: `Accounting${pi('calc', true)}built in`, sub: `${esc(company().name)} · ${fy.label} (1 July – 30 June) · double-entry ledger · ${pend} journals awaiting approval`, acts: accW() ? `<button class="btn primary" data-act="jv.new">${icon('plus', 'sm')} Manual journal</button>` : '' }) + tabs('accounting', ACC_TABS, tab) + body;
+  return pageHead({ title: `Accounting${pi('calc', true)}built in`, sub: `${esc(company().name)} · ${fy.label} (1 July – 30 June) · double-entry ledger · ${pend} journals awaiting approval`, acts: accW() ? `<button class="btn primary" data-act="jv.new">${icon('plus', 'sm')} Manual journal</button>` : '' }) + tabs('accounting', accTabs(), tab) + body;
 };
