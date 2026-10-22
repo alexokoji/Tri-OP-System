@@ -10,7 +10,7 @@ async function searchApi(q) {
   const L = (path, ok) => ok ? API.list(path, { q, page_size: 6 }).catch(() => []) : Promise.resolve([]);
   const crm = perm('crm', 'view');
   const salesList = async () => { if (!crm) return []; if (!SRCH.sales || Date.now() - SRCH.salesAt > 60000) { SRCH.sales = await API.list('/sales').catch(() => []); SRCH.salesAt = Date.now(); } return SRCH.sales; };
-  const [clients, leads, sales, plots, emps, tickets, tasks, realtors] = await Promise.all([L('/clients', crm), L('/leads', crm), salesList(), L('/plots', perm('inventory', 'view')), L('/hr/employees', perm('hr', 'view')), L('/cx/tickets', perm('cx', 'view')), L('/tasks', perm('tasks', 'view')), L('/realtors', perm('realtors', 'view'))]);
+  const [clients, leads, sales, plots, emps, tickets, tasks, realtors, invoices] = await Promise.all([L('/clients', crm), L('/leads', crm), salesList(), L('/plots', perm('inventory', 'view')), L('/hr/employees', perm('hr', 'view')), L('/cx/tickets', perm('cx', 'view')), L('/tasks', perm('tasks', 'view')), L('/realtors', perm('realtors', 'view')), L('/invoices', perm('invoices', 'view'))]);
   clients.slice(0, 5).forEach(c => add('Clients', c.name, c.phone, `crm/client/${c.id}`, 'user'));
   leads.slice(0, 4).forEach(c => add('Leads', c.name, STAGE_LBL(c.stage_key) + ' · ' + (c.phone || ''), `crm/leads?l=${c.id}`, 'target'));
   sales.filter(s => m(s.sale_no) || m(s.client_name)).slice(0, 3).forEach(s => add('Sales', s.sale_no, s.client_name, `crm/sales?s=${s.id}`, 'receipt'));
@@ -19,6 +19,7 @@ async function searchApi(q) {
   else DB.q('users').filter(u => !u.off && (m(u.name) || m(u.title) || m(u.email))).slice(0, 5).forEach(u => add('Staff', u.name, u.title + (u.dept ? ' · ' + u.dept : ''), u.employeeId ? `hr/directory?e=${u.employeeId}` : 'chat', 'users'));
   tickets.slice(0, 4).forEach(t => add('Tickets', t.ticket_no + ' · ' + t.subject, capWords(t.status), `cx/tickets?t=${t.id}`, 'headset'));
   tasks.slice(0, 4).forEach(t => add('Tasks', t.title, (t.assignee_name || userName(t.assignee_id)) + ' · ' + capWords(t.status), `work/tasks?t=${t.id}`, 'clipboard'));
+  invoices.filter(v => v.invoice_no).slice(0, 4).forEach(v => add('Invoices', v.invoice_no + ' · ' + (v.customer_name || ''), capWords(v.status) + ' · ' + money(naira(v.total_kobo)), `finance/invoices?i=${v.id}`, 'receipt'));
   realtors.slice(0, 4).forEach(r => add('Realtors', r.name, capWords(r.stage), `realtors/pipeline?r=${r.id}`, 'share'));
   SRCH.cache[key] = out; setTimeout(() => { delete SRCH.cache[key]; }, 60000);
   return out;
