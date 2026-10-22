@@ -1,6 +1,8 @@
 'use strict';
 /* ---------- period close (ACC-05) ---------- */
-async function loadChecklist(id) { const p = DB.get('periods', id); const c = await API.get('/accounting/period-close/' + p.pid + '/checklist'); p.cl = c; return c; }
+/* The checklist is kept apart from the period rows, which are replaced whenever the list reloads. */
+const PCL = {};
+async function loadChecklist(id) { const p = DB.get('periods', id); const c = await API.get('/accounting/period-close/' + p.pid + '/checklist'); PCL[id] = c; return c; }
 function accPeriods() {
   const ps = DB.q('periods').sort(by(p => p.id, -1)); const reqs = DB.q('reopenRequests');
   const act = p => {
@@ -14,14 +16,14 @@ function accPeriods() {
 }
 ACT['per.close'] = async el => {
   const id = el.dataset.id; try { await loadChecklist(id); } catch (e) { return toast(e.message, 'bad'); }
-  openDrawer(() => { const p = DB.get('periods', id); if (!p) return null; const c = p.cl; if (!c) return null; const canClose = accCan('close') && p.status === 'open';
+  openDrawer(() => { const p = DB.get('periods', id); if (!p) return null; const c = PCL[id]; if (!c) return null; const canClose = accCan('close') && p.status === 'open';
     const row = i => i.kind === 'auto' ? `<div class="row" style="gap:10px;align-items:flex-start">${i.ok ? icon('check') : icon('warn')}<span class="grow">${esc(i.label)}<br><span class="small ${i.ok ? 'muted' : ''}" style="${i.ok ? '' : 'color:var(--harvest)'}">${esc(i.detail)}</span></span></div>`
       : `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-act="per.tick" data-id="${id}" data-k="${i.key}" ${i.ok ? 'checked' : ''} ${canClose ? '' : 'disabled'}><span class="grow">${esc(i.label)}<br><span class="small muted">${i.ok ? 'Signed off by ' + esc(i.signed_by_name) + ' · ' + fmtDT(ms(i.signed_at)) + (i.note ? ' · ' + esc(i.note) : '') : 'Not signed off'}</span></span></label>`;
     return { title: 'Close ' + monthLabel(id), body: `<div class="stack" style="gap:12px">${c.items.map(row).join('')}</div>${p.status === 'closed' ? `<div class="alert info" style="margin-top:16px">This month is closed${p.closedAt ? ' by ' + esc(p.closedByName || userName(p.closedBy)) + ' on ' + fmtDate(isoDate(p.closedAt)) : ''}.</div>` : c.ready ? '<div class="alert ok" style="margin-top:16px">Ready to close.</div>' : `<div class="alert" style="margin-top:16px">${c.items.filter(i => !i.ok).length} item(s) open. Everything must be clear and signed to close the period.</div>`}${(c.period.reopen_log || []).length ? `<div class="sec"><h4>Reopened before</h4>${c.period.reopen_log.map(l => `<p class="small">${fmtDate(day(l.at))} · ${esc(l.actor_name || '')} · ${esc((l.meta || {}).reason || '')}</p>`).join('')}</div>` : ''}`,
       foot: '<button class="btn" data-act="ov.close">Close this window</button>' + (canClose ? `<button class="btn primary" ${c.ready ? '' : 'disabled'} data-act="per.lock" data-id="${id}">${icon('lock', 'sm')} Close and lock period</button>` : '') };
   });
 };
-ACT['per.tick'] = el => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/period-close/' + p.pid + '/checklist/' + el.dataset.k, { signed: el.checked }), { reload: ['periods'], ok: el.checked ? 'Signed off' : 'Sign-off removed' }).then(r => { if (r) { p.cl = r; refreshOverlays(); } else loadChecklist(p.id).then(refreshOverlays); }); };
+ACT['per.tick'] = el => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/period-close/' + p.pid + '/checklist/' + el.dataset.k, { signed: el.checked }), { reload: ['periods'], ok: el.checked ? 'Signed off' : 'Sign-off removed' }).then(r => { if (r) { PCL[p.id] = r; refreshOverlays(); } else loadChecklist(p.id).then(refreshOverlays); }); };
 ACT['per.lock'] = el => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/periods/' + p.pid + '/close'), { reload: ['periods', 'journals'], ok: monthLabel(el.dataset.id) + ' is closed' }).then(r => { if (r) closeAllOverlays(); }); };
 ACT['per.reopen'] = el => askText('Reopen ' + monthLabel(el.dataset.id), 'Reason (logged permanently)', n => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/periods/' + p.pid + '/reopen', { reason: n }), { reload: ['periods', 'reopenRequests'], ok: 'Period reopened and logged' }); }, { submit: 'Reopen period' });
 ACT['per.request'] = el => askText('Request reopen of ' + monthLabel(el.dataset.id), 'Why does it need reopening? The executives see this and decide.', n => { const p = DB.get('periods', el.dataset.id); apiAct(() => API.post('/accounting/periods/' + p.pid + '/reopen-requests', { reason: n }), { reload: ['periods', 'reopenRequests', 'approvals'], ok: 'Request sent to the executives' }); }, { submit: 'Send request' });
