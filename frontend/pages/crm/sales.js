@@ -43,6 +43,7 @@ function openSale(id) {
     ${comm.length ? `<div class="sec"><h4>Commissions</h4>${comm.map(c => `<div class="row" style="padding:4px 0"><span class="grow">${esc(commissionPayee(c))} · ${esc(c.type)}</span><b style="font-weight:500">${money(c.amount)}</b>${spill(c.status)}</div>`).join('')}</div>` : ''}
     <div class="sec"><h4>Documents</h4><div class="row wrap">${docs.map(d => `<button class="btn sm" data-act="doc.open" data-code="${d.code}">${icon('file', 'sm')} ${esc(d.title)}</button>`).join('') || '<span class="muted">None issued.</span>'}</div></div>
     ${saleRequestsHtml(s)}
+    ${driveLinksSection('sale', id)}
     ${(s.history || []).length ? `<div class="sec"><h4>History</h4><div class="tl">${s.history.map(h => `<div class="it">${esc(h.what)}<br><span class="small muted">${fmtDT(h.ts)}</span></div>`).join('')}</div></div>` : ''}`, foot: live && w ? (perm('plot_requests', 'create') ? `<button class="btn" data-act="sale.transfer" data-id="${id}">Transfer</button><button class="btn" data-act="sale.restructure" data-id="${id}">Restructure</button><button class="btn danger" data-act="sale.revoke" data-id="${id}">Revoke</button>` : '') + `<button class="btn" data-act="doc.sale" data-id="${id}" data-type="allocation">Allocation letter</button><button class="btn" data-act="doc.ack" data-id="${id}">Payment acknowledgement</button>` + (can('fin.confirm') ? `<button class="btn primary" data-act="pay.new" data-sale="${id}">Record payment</button>` : '') : '<button class="btn" data-act="ov.close">Close</button>' };
   }, { wide: true });
 }

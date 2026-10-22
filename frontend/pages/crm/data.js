@@ -38,7 +38,7 @@ COLL.clients = async () => (await API.list('/clients')).map(c => ({
 COLL.interactions = async () => DB.d.interactions || [];
 const mapInt = i => ({ id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', type: INT_IN[i.type] || capWords(i.type), note: i.summary, ts: ms(i.at), by: i.actor_id || 'system', direction: i.direction || '', minutes: i.duration_min == null ? null : Number(i.duration_min), outcome: i.outcome || '' });
 /* "Call, outbound, 12 min, answered": what a logged call adds to its note */
-const callInfo = i => i.type === 'Call' ? [i.direction ? capWords(i.direction) : '', i.minutes != null ? i.minutes + ' min' : '', i.outcome].filter(Boolean).join(', ') : '';
+const callInfo = i => i.type === 'WhatsApp' ? (i.direction ? capWords(i.direction) : '') : i.type === 'Call' ? [i.direction ? capWords(i.direction) : '', i.minutes != null ? i.minutes + ' min' : '', i.outcome].filter(Boolean).join(', ') : '';
 function intsColl(kind, id) {
   const name = 'ints:' + kind + ':' + id;
   COLL[name] = COLL[name] || (async () => {

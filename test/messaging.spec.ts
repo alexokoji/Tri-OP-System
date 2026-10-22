@@ -50,10 +50,12 @@ describe('Email and SMS delivery', () => {
       expect(r.sent_at).toBeTruthy();
     });
 
-    it('sends nothing to people who have switched everything off, and obeys a company-wide off switch', async () => {
+    it('sends nothing ordinary to people who have switched everything off, never lets critical alerts be switched off, and obeys a company-wide off switch', async () => {
       expect((await c.http.put('/notifications/preferences').set('authorization', `Bearer ${await c.as(S2)}`).send({ preferences: [{ type_prefix: '*', email: false, sms: false }] })).status).toBe(200);
-      await notify([S2], { type: 'test.alert', title: 'S2 alert', critical: true });
-      expect((await raw(`SELECT 1 FROM outbound_messages WHERE subject = 'S2 alert'`))).toHaveLength(0);
+      await notify([S2], { type: 'test.info', title: 'S2 info' });
+      expect((await raw(`SELECT 1 FROM outbound_messages WHERE subject = 'S2 info'`))).toHaveLength(0);
+      await notify([S2], { type: 'test.alert', title: 'S2 alert', critical: true });          // PLT-02: critical alerts cannot be switched off
+      expect((await raw(`SELECT 1 FROM outbound_messages WHERE subject = 'S2 alert' AND channel = 'email'`))).toHaveLength(1);
       await raw(`UPDATE companies SET settings = settings || '{"external_notifications": false}'::jsonb`);
       await notify([S1], { type: 'test.alert', title: 'Off switch', critical: true });
       await raw(`UPDATE companies SET settings = settings - 'external_notifications'`);
@@ -69,7 +71,7 @@ describe('Email and SMS delivery', () => {
       expect(subjects).toContain('Task for staff');
       expect(subjects).not.toContain('Chat for staff');
       const got = await c.get(STAFF, '/notifications/preferences');
-      expect(got.body.data).toEqual([{ type_prefix: '*', email: true, sms: false }, { type_prefix: 'chat.', email: false, sms: false }]);
+      expect(got.body.data).toEqual([{ type_prefix: '*', email: true, sms: false, whatsapp: false }, { type_prefix: 'chat.', email: false, sms: false, whatsapp: false }]);
       expect((await put(STAFF, [{ type_prefix: 'Bad Prefix!', email: true, sms: true }])).status).toBe(400);
       expect((await put(STAFF, [])).body.data).toEqual([]);
     });
