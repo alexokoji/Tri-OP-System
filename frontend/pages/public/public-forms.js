@@ -25,7 +25,17 @@ ACT['forma.submit'] = el => {
     .then(d => { $('#app').innerHTML = publicShell(d.already_registered ? card('Already registered', `<p>This phone number is already registered with the TARP network, so no new entry was created. Our team will contact you.</p>`) : card('Thank you', `<p style="font-size:16px;margin-bottom:8px">Your registration has been received, <b>${esc(v.name)}</b>.</p><p class="muted">We will contact you on ${esc(v.phone)} with your onboarding schedule. Reference ${esc(d.reference)}.</p>`)); })
     .catch(e => { el.disabled = false; toast(e.message, 'bad'); });
 };
+const VERIFY = { code: null, res: null };
 function publicVerify(code) {
-  /* There is no register of issued documents on the server yet, so a code cannot be checked here. */
-  return publicShell(`<div class="card white">${notYetNote('Online verification of document codes')}<div class="alert info">${icon('help', 'sm')}<span>To confirm that a document with the code <b>${esc(code || '')}</b> is genuine, contact Triconna Real Estate with the code.</span></div></div>`);
+  code = String(code || '').trim();
+  if (VERIFY.code !== code) {
+    VERIFY.code = code; VERIFY.res = null;
+    if (code) fetch(API_BASE + '/public/documents/' + encodeURIComponent(code)).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) })).catch(() => ({ status: 0, body: {} })).then(x => { if (VERIFY.code === code) { VERIFY.res = x; render(); } });
+  }
+  if (!code) return publicShell(card('Check a document', '<p>Open the link or scan the QR code printed on the document.</p>'));
+  if (!VERIFY.res) return publicShell('<p class="muted">Checking…</p>');
+  const { status, body: b } = VERIFY.res;
+  if (status === 200 && b.valid) return publicShell(`<div class="card white"><div class="alert ok" style="margin-bottom:14px">${icon('check', 'sm')}<span><b>This document is genuine.</b> It was issued by ${esc(b.company)}.</span></div>${kv([['Document', esc(b.title)], ['Issued to', esc(b.holder || '—')], ['Issued on', fmtDate(b.issued_on)], ['Register number', esc(b.reference_no || '—')], ['Verification code', `<code>${esc(b.code)}</code>`]])}<p class="small muted" style="margin-top:12px">For your safety this page shows only these details. If something on your copy of the document looks different, contact Triconna Real Estate.</p></div>`);
+  if (status === 200) return publicShell(`<div class="card white"><div class="alert bad" style="margin-bottom:14px">${icon('warn', 'sm')}<span><b>This document is no longer valid.</b> ${esc(b.note || 'It has been withdrawn.')}</span></div>${kv([['Document', esc(b.title)], ['Issued on', fmtDate(b.issued_on)], ['Verification code', `<code>${esc(b.code)}</code>`]])}<p class="small muted" style="margin-top:12px">Contact Triconna Real Estate if you have questions.</p></div>`);
+  return publicShell(`<div class="card white"><div class="alert bad">${icon('warn', 'sm')}<span><b>We could not confirm this document.</b> ${status === 404 ? 'No document with the code ' + esc(code) + ' was issued by Triconna. Check the code, and take care with the document you were given.' : status === 0 ? 'The check could not be made. Try again in a moment.' : esc(b.message || 'The check failed.')}</span></div></div>`);
 }
