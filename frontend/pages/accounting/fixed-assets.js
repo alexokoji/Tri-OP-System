@@ -33,8 +33,8 @@ async function assigneeOptions() { return (await API.list('/accounting/asset-ass
 
 ACT['asset.new'] = async () => {
   const people = await assigneeOptions(); const post = accCan('post'); const banks = bankOptions();
-  openForm({ title: 'Add asset', submit: 'Add asset', fields: [
-    { n: 'name', l: 'Asset', req: true, ph: 'e.g. Toyota Hilux, Dell laptop' }, { n: 'category', l: 'Category', t: 'select', req: true, blank: false, o: ASSET_CATS, half: true }, { n: 'acquired_on', l: 'Date acquired', t: 'date', req: true, v: today(), half: true },
+  openForm({ title: 'Add asset', submit: 'Add asset', vals: { funding: post ? 'bank' : 'none', category: 'Equipment' }, fields: [
+    { n: 'name', l: 'Asset', req: true, ph: 'e.g. Toyota Hilux, Dell laptop' }, { n: 'category', l: 'Category', t: 'select', req: true, blank: false, o: ASSET_CATS, v: 'Equipment', half: true }, { n: 'acquired_on', l: 'Date acquired', t: 'date', req: true, v: today(), half: true },
     { n: 'cost', l: 'Cost (₦)', t: 'money', req: true, min: 1, step: '0.01', half: true }, { n: 'residual', l: 'Residual value (₦)', t: 'money', min: 0, step: '0.01', v: 0, half: true },
     { n: 'years', l: 'Useful life (years)', t: 'number', req: true, min: 0.1, step: 'any', v: 5, half: true, hint: 'Straight line: (cost less residual) spread evenly over the life, a month at a time.' }, { n: 'location', l: 'Location', half: true },
     { n: 'serial_no', l: 'Serial number', half: true }, { n: 'supplier', l: 'Supplier', half: true },
@@ -64,8 +64,8 @@ ACT['asset.return'] = el => {
 ACT['asset.dispose'] = el => {
   const a = DB.get('assets', el.dataset.id); const banks = bankOptions();
   openForm({ title: 'Dispose of ' + a.tag, submit: 'Dispose and post', fields: [{ n: 'h', t: 'html', html: `<p>Book value is <b>${money(a.nbv)}</b>. Anything received above or below it is posted as a gain or loss.</p>` }, { n: 'on', l: 'Date of disposal', t: 'date', req: true, v: today(), half: true }, { n: 'proceeds', l: 'Proceeds received (₦)', t: 'money', min: 0, step: '0.01', v: 0, half: true },
-    { n: 'bank', l: 'Proceeds paid into', t: 'select', blank: false, o: banks, show: v => Number(v.proceeds) > 0 }, { n: 'reason', l: 'Reason', t: 'textarea', req: true, ph: 'Sold, scrapped, stolen…' }],
-    onSubmit: v => { apiAct(() => API.post('/accounting/assets/' + a.id + '/dispose', { disposed_on: v.on, proceeds_kobo: kobo(v.proceeds), bank_account_id: Number(v.proceeds) > 0 ? v.bank : undefined, reason: v.reason }), { reload: ASSET_RELOAD, ok: r => a.tag + ' disposed of: ' + (r.gain_kobo >= 0 ? 'gain ' : 'loss ') + money(naira(Math.abs(r.gain_kobo))) }).then(afterAsset(a.id)); } });
+    { n: 'bank', l: 'Proceeds paid into (when there are proceeds)', t: 'select', blank: 'No proceeds', o: banks }, { n: 'reason', l: 'Reason', t: 'textarea', req: true, ph: 'Sold, scrapped, stolen…' }],
+    onSubmit: v => { apiAct(() => API.post('/accounting/assets/' + a.id + '/dispose', { disposed_on: v.on, proceeds_kobo: kobo(v.proceeds), bank_account_id: Number(v.proceeds) > 0 && v.bank ? v.bank : undefined, reason: v.reason }), { reload: ASSET_RELOAD, ok: r => a.tag + ' disposed of: ' + (r.gain_kobo >= 0 ? 'gain ' : 'loss ') + money(naira(Math.abs(r.gain_kobo))) }).then(afterAsset(a.id)); } });
 };
 ACT['depr.post'] = () => {
   const months = [0, 1, 2].map(i => monthKey(addMonths(monthKey(today()) + '-01', -i)));
