@@ -1,6 +1,8 @@
 'use strict';
 /* Admin, Integrations tab: WhatsApp Business, Google Drive and Google Meet status; WhatsApp templates, opt-outs and replies nobody could be matched to. */
 const ADMIN_CH = () => perm('admin', 'manage_settings');
+/* The store keeps [] for a status the role may not read; only a real status object is used. */
+const chObj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : null);
 COLL.waStatus = async () => ADMIN_CH() ? await API.maybe('/admin/channels/whatsapp/status') : null;
 COLL.driveStatus = async () => ADMIN_CH() ? await API.maybe('/admin/channels/drive/status') : null;
 COLL.meetStatus = async () => ADMIN_CH() ? await API.maybe('/admin/channels/meet/status') : null;
@@ -11,7 +13,7 @@ if (typeof ADM_NEEDS !== 'undefined') ADM_NEEDS.integrations = ADM_NEEDS.integra
 
 /* The three status cards, in the shape the Integrations tab uses: [name, icon, status, tone, detail] */
 function admChannelCards() {
-  const w = DB.d.waStatus, d = DB.d.driveStatus, m = DB.d.meetStatus; const none = ['Not visible to your role', 'mute'];
+  const w = chObj(DB.d.waStatus), d = chObj(DB.d.driveStatus), m = chObj(DB.d.meetStatus); const none = ['Not visible to your role', 'mute'];
   const ws = !w ? none : !w.configured ? ['Not configured', 'bad'] : ['memory', 'log'].includes(w.driver) ? ['Test mode (' + (w.driver === 'memory' ? 'kept in memory' : 'logged') + ', not sent)', 'warn'] : ['Connected (' + w.driver + ')', 'ok'];
   const wd = !w ? '' : (w.configured ? '' : 'Missing: ' + w.missing.join(', ') + '. ') + `${w.templates.approved || 0} approved templates · ${w.replies_24h} replies in 24 hours · ${w.opted_out} opted out` + (w.unmatched ? ` · ${w.unmatched} replies not matched` : '');
   const ds = !d ? none : d.configured ? ['Connected (files are checked)', 'ok'] : ['Links only (no Google account set)', 'warn'];
@@ -22,7 +24,7 @@ function admChannelCards() {
 }
 const waTplTone = s => ({ approved: 'ok', pending: 'warn', rejected: 'bad', paused: 'warn', disabled: 'mute', draft: 'mute' }[s] || 'mute');
 function admChannelTables() {
-  const w = DB.d.waStatus; if (!w) return '';
+  const w = chObj(DB.d.waStatus); if (!w) return '';
   const tpl = table({ id: 'watpl', title: 'WhatsApp message templates', rows: () => DB.q('waTemplatesAdm'), ps: 6, empty: 'No templates yet.', tools: `<button class="btn sm primary" data-act="watpl.new">${icon('plus', 'sm')} New template</button>`,
     filters: [{ k: 'status', l: 'Status', o: ['draft', 'pending', 'approved', 'rejected', 'paused', 'disabled'], get: t => t.status }],
     cols: [{ k: 'title', l: 'Template', r: t => `<div class="cellmain"><b>${esc(t.title)}</b><span>${esc(t.name)} · ${esc(t.language)} · ${esc(t.category)}</span></div>`, x: t => t.title },
@@ -37,7 +39,7 @@ function admChannelTables() {
   return `<div style="margin-top:16px">${card('WhatsApp message templates', tpl, { ic: 'chat' })}</div><div style="margin-top:16px">${card('People who opted out of WhatsApp', opt, { ic: 'lock' })}</div>${un ? `<div style="margin-top:16px">${card('Replies not matched to a client or realtor', un, { ic: 'inbox' })}</div>` : ''}`;
 }
 function admChannelDetails() {
-  const w = DB.d.waStatus, d = DB.d.driveStatus, m = DB.d.meetStatus; if (!w) return '';
+  const w = chObj(DB.d.waStatus), d = chObj(DB.d.driveStatus), m = chObj(DB.d.meetStatus); if (!w) return '';
   const rows = [['Driver', esc(w.driver) + ' (set WHATSAPP_DRIVER to meta, twilio, memory or log)'], ['Meta webhook address', `<code style="word-break:break-all">${esc(w.webhooks.meta)}</code>`], ['Twilio webhook address', `<code style="word-break:break-all">${esc(w.webhooks.twilio)}</code>`], ['Delivery queue', Object.entries(w.queue).map(([k, v]) => k + ' ' + v).join(' · ') || 'empty'], ['Staff alert template', `<code>${esc(w.alert_template)}</code> (used for alerts to people who have not written in 24 hours)`]];
   const mem = (w.memory_sent || []).length ? `<div class="sec"><h4>Last messages sent (test mode)</h4>${w.memory_sent.map(s => `<div class="small" style="padding:3px 0">${esc(s.to)} · ${esc(s.text || '')}</div>`).join('')}</div>` : '';
   const actions = `<div class="row wrap" style="margin-top:12px"><button class="btn sm primary" data-act="wa.test">Send a test message</button>${w.driver === 'memory' ? `<button class="btn sm" data-act="wa.sim">Act out a reply</button>` : ''}${d ? `<button class="btn sm" data-act="drive.test">Test a Drive link</button>` : ''}</div>`;
@@ -56,6 +58,6 @@ ACT['watpl.disable'] = el => confirmDlg('Stop using this template? Nobody can se
 ACT['waopt.add'] = () => openForm({ title: 'Do not send WhatsApp to a number', fields: [{ n: 'a', l: 'Phone number', req: true, t: 'tel' }], submit: 'Add', onSubmit: v => { apiAct(() => API.post('/admin/channels/whatsapp/optouts', { address: v.a.trim() }), { reload: ['waOptouts', 'waStatus'], ok: 'Added' }); } });
 ACT['waopt.remove'] = el => apiAct(() => API.del('/admin/channels/whatsapp/optouts/' + el.dataset.id), { reload: ['waOptouts', 'waStatus'], ok: 'WhatsApp messages are allowed again' });
 ACT['waun.assign'] = async el => { await DB.ensure(['clients']); const id = el.dataset.id; openForm({ title: 'Attach the reply to a client', fields: [{ n: 'c', l: 'Client', t: 'select', req: true, o: DB.q('clients').map(c => [c.id, c.name + ' · ' + c.phone]) }], submit: 'Attach', onSubmit: v => { apiAct(() => API.post('/admin/channels/whatsapp/inbound/' + id + '/assign', { client_id: v.c }), { reload: ['waUnmatched', 'waStatus'], ok: 'Logged on the client' }); } }); };
-ACT['wa.test'] = async () => { await waLoadTemplates(true); openForm({ title: 'Send a WhatsApp test message', fields: [{ n: 'to', l: 'Phone number', t: 'tel', req: true }, { n: 'tpl', l: 'Template (optional)', t: 'select', blank: 'Plain test text' + (DB.d.waStatus && DB.d.waStatus.driver === 'meta' ? ' (Meta sample template)' : ''), o: (WA.templates || []).filter(t => !t.fields.some(f => !WA_KNOWN.includes(f))).map(t => [t.id, t.title]) }], submit: 'Send', onSubmit: v => { apiAct(() => API.post('/admin/channels/whatsapp/test', { to: v.to.trim(), template_id: v.tpl || undefined }), { reload: ['waStatus'] }).then(r => { if (r) toast(r.sent ? 'Test message sent through ' + r.provider : (r.error || 'The test message was not sent'), r.sent ? '' : 'bad'); }); } }); };
+ACT['wa.test'] = async () => { await waLoadTemplates(true); openForm({ title: 'Send a WhatsApp test message', fields: [{ n: 'to', l: 'Phone number', t: 'tel', req: true }, { n: 'tpl', l: 'Template (optional)', t: 'select', blank: 'Plain test text' + (chObj(DB.d.waStatus) && chObj(DB.d.waStatus).driver === 'meta' ? ' (Meta sample template)' : ''), o: (WA.templates || []).filter(t => !t.fields.some(f => !WA_KNOWN.includes(f))).map(t => [t.id, t.title]) }], submit: 'Send', onSubmit: v => { apiAct(() => API.post('/admin/channels/whatsapp/test', { to: v.to.trim(), template_id: v.tpl || undefined }), { reload: ['waStatus'] }).then(r => { if (r) toast(r.sent ? 'Test message sent through ' + r.provider : (r.error || 'The test message was not sent'), r.sent ? '' : 'bad'); }); } }); };
 ACT['wa.sim'] = () => openForm({ title: 'Act out a WhatsApp reply (test mode)', fields: [{ n: 'from', l: 'From (a client or realtor\'s number)', t: 'tel', req: true }, { n: 'text', l: 'What they write', t: 'textarea', req: true }], submit: 'Deliver', onSubmit: v => { apiAct(() => API.post('/admin/channels/whatsapp/simulate', { from: v.from.trim(), text: v.text.trim() }), { reload: ['waStatus', 'waUnmatched'], ok: r => r.logged ? 'Reply logged on the record' : r.opt_out ? 'Opt-out recorded' : r.opt_in ? 'Opt-in recorded' : 'Not matched to anyone' }); } });
 ACT['drive.test'] = () => openForm({ title: 'Test a Drive link', fields: [{ n: 'url', l: 'Link', req: true, ph: 'https://drive.google.com/…' }], submit: 'Test', onSubmit: v => { API.post('/admin/channels/drive/test', { url: v.url.trim() }).then(r => openModal({ title: 'Drive link', body: kv([['Looks like', esc(DL_KIND[r.kind] || r.kind)], ['Checked in Drive', r.checked ? (r.ok ? spill('Found', 'ok') : spill('Not found', 'bad')) : 'Not checked: no Google account is connected'], ['Name in Drive', esc(r.name || '—')], ['Problem', esc(r.error || '—')]]), foot: '<button class="btn primary" data-act="ov.close">Close</button>', live: false })).catch(e => toast(e.message, 'bad')); } });
