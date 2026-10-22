@@ -80,3 +80,20 @@ export class LookupsController {
   @Put(':key') @Can('admin', 'manage_settings')
   set(@Param('key') key: string, @Body() dto: LookupDto) { return this.svc.set(key, dto.values); }
 }
+
+/** The few company settings every screen needs to show the right figures (VAT, WHT, approval limit...), readable by any signed-in person. Changing them is an administrator's job (PATCH /admin/company/settings). */
+@ApiTags('Admin') @ApiBearerAuth() @Controller('settings')
+export class SharedSettingsController {
+  constructor(private db: DbService) {}
+
+  @Get('shared')
+  async shared() {
+    const c = await this.db.one<any>(`SELECT name, settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const s = c?.settings ?? {};
+    return {
+      company_name: c?.name, company_address: s.company_address ?? '', second_approval_amount_kobo: s.second_approval_amount_kobo ?? 500_000_000, followup_hours: s.followup_hours ?? 48,
+      vat_rate: s.vat_rate ?? 7.5, wht_rate: s.wht_rate ?? 5, commission_rates: s.commission_rates ?? { associate: 5, maverick: 7, referral: 3 },
+      work_start: s.work_start ?? '08:30', reservation_days: s.reservation_days ?? 7,
+    };
+  }
+}

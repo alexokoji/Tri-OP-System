@@ -195,7 +195,9 @@ describe('Platform: documents, admin console, scheduled reports', () => {
     expect((await c.patch('admin@triconna.demo', '/admin/company/settings', { vat_rate: 150 })).status).toBe(400);
     expect((await c.patch('admin@triconna.demo', '/admin/company/settings', { commission_rates: { associate: 5 } })).status).toBe(400);
     expect((await c.patch('sales1@triconna.demo', '/admin/company/settings', { vat_rate: 5 })).status).toBe(403);
-    // the address now appears on letters
+    // every signed-in person can read the figures the screens need
+    expect((await c.get('sales1@triconna.demo', '/settings/shared')).body).toMatchObject({ vat_rate: 7.5, wht_rate: 10, followup_hours: 24, second_approval_amount_kobo: 750000000, company_address: '12 Admiralty Way, Lekki' });
+    // the address appears on letters
     const d = await c.post('finance1@triconna.demo', '/documents/issue', { type: 'offer', sale_id: saleId, data: { company: { address: 'x' } } });
     expect(d.status).toBe(201);
   });

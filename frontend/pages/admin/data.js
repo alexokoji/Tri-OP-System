@@ -21,6 +21,7 @@ COLL.company = async () => {
   Object.entries(SETTING_MAP).forEach(([k, a]) => { if (s[a] != null) DB.setSetting(k, s[a]); });
   DB.setSetting('assignRule', s.assignment_mode === 'manual' ? 'manual' : 'round-robin');
   if (s.office_networks) DB.setSetting('officeIp', s.office_networks.join(', '));
+  await loadSharedSettings();
   return c;
 };
 /* Audit trail (GET /audit), oldest first like the prototype's log; the latest 1,000 entries */
@@ -33,42 +34,45 @@ COLL.audit = async () => {
 COLL.chatAdminChannels = async () => perm('chat', 'manage') ? (await API.list('/chat/admin/channels')).map(c => ({ id: c.id, name: c.name, type: c.kind, members: c.members, n: c.messages, retention: c.retention_days, archived: !!c.archived_at, last: ms(c.last_message_at) })) : [];
 COLL.msgStatus = async () => perm('admin', 'manage_settings') ? await API.maybe('/admin/messaging/status') : null;
 
-/* Not on the server yet: document templates are the built-in defaults below; lookups, schedules and exceptions are empty. */
-COLL.templates = async () => DOC_TEMPLATES.map(t => ({ ...t }));
-COLL.lookups = async () => [];
-COLL.schedules = async () => [];
-COLL.exceptions = async () => [];
-const DOC_TEMPLATES = [
-  { id: 'tpl_receipt', type: 'receipt', name: 'Payment receipt', body: '<p>{{date}}</p><p>Received from <b>{{client.name}}</b> the sum of <b>{{payment.amountF}}</b> on {{payment.dateF}} towards sale {{sale.no}} ({{estate.name}}, plot {{plotsText}}).</p><p>Contract value {{sale.totalF}} · paid to date {{sale.paidF}} · balance {{balanceF}}.</p><p>Receipt no. {{payment.receiptNo}}</p>' },
-  { id: 'tpl_offer', type: 'offer', name: 'Offer letter', body: '<p>{{date}}</p><p>Dear {{client.name}},</p><p>We are pleased to offer you plot {{plotsText}} at {{estate.name}} for {{sale.totalF}}, payable as agreed in your payment plan. A deposit of {{sale.depositF}} secures the offer.</p><p>Your sales officer is {{officer}}.</p><p>Yours faithfully,<br>{{company.name}}</p>' },
-  { id: 'tpl_allocation', type: 'allocation', name: 'Allocation letter', body: '<p>{{date}}</p><p>Dear {{client.name}},</p><p>This is to confirm that plot {{plotsText}} at {{estate.name}} has been allocated to you under sale {{sale.no}}.</p><p>Yours faithfully,<br>{{company.name}}</p>' },
-  { id: 'tpl_revocation', type: 'revocation', name: 'Revocation notice', body: '<p>{{date}}</p><p>Dear {{client.name}},</p><p>Sale {{sale.no}} for plot {{plotsText}} at {{estate.name}} has been revoked. A refund of {{refund}} will be processed.</p><p>Yours faithfully,<br>{{company.name}}</p>' },
-  { id: 'tpl_ack', type: 'ack', name: 'Acknowledgement', body: '<p>{{date}}</p><p>Dear {{client.name}},</p><p>We acknowledge your purchase under sale {{sale.no}} ({{estate.name}}, plot {{plotsText}}). Balance outstanding: {{balanceF}}.</p><p>{{company.name}}</p>' },
-];
+/* ---- PLT-03 document templates and the register of issued documents ---- */
+let MERGE_FIELDS = [];
+COLL.templates = async () => {
+  if (!perm('documents', 'templates')) return [];
+  const r = await API.get('/documents/templates'); MERGE_FIELDS = r.merge_fields || [];
+  return r.data.map(t => ({ id: t.type, type: t.type, name: t.name, body: t.body, isDefault: !!t.is_default, upd: ms(t.updated_at) }));
+};
+COLL.docsLog = async () => perm('documents', 'view') ? (await API.list('/documents', { page_size: 200 })).map(mapDoc) : [];
+
+/* ---- PLT-05 lookup lists, numbering, API tokens; settings every screen needs ---- */
+COLL.lookups = async () => (await API.list('/lookups')).map(l => ({ id: l.key, key: l.key, label: l.label, hint: l.hint, values: l.values, custom: l.customised }));
+COLL.seqs = async () => perm('admin', 'manage_settings') ? (await API.list('/admin/numbering')).map(n => ({ id: n.key, key: n.key, name: n.label, prefix: n.prefix, pad: n.pad, policy: n.reset_policy, fy: n.fy, next: n.next_value, last: n.last_used, nextNo: n.next_number })) : [];
+COLL.apiTokens = async () => perm('integrations', 'manage') ? (await API.list('/admin/api-tokens')).map(t => ({ id: t.id, name: t.name, prefix: t.token_prefix, role: t.role_key, created: ms(t.created_at), by: t.created_by_name || '', expires: ms(t.expires_at), lastUsed: ms(t.last_used_at), uses: Number(t.use_count), revoked: ms(t.revoked_at) })) : [];
+/* The company-wide figures (VAT, WHT, approval limit, commission rates) are read by every role and filled into DB.setting() for the screens. */
+async function loadSharedSettings() {
+  const s = await API.maybe('/settings/shared'); if (!s) return;
+  DB.setSetting('vatRate', s.vat_rate); DB.setSetting('whtRate', s.wht_rate); DB.setSetting('secondApprovalAmount', naira(s.second_approval_amount_kobo)); DB.setSetting('followupHours', s.followup_hours);
+  DB.setSetting('commissionRates', { Associate: s.commission_rates.associate, Maverick: s.commission_rates.maverick, Referral: s.commission_rates.referral }); DB.setSetting('companyAddress', s.company_address || '');
+  if (s.work_start) DB.setSetting('lateTime', s.work_start);
+}
+{ const baseStart = startSession; startSession = async function () { const ok = await baseStart(); if (ok) { await Promise.all([DB.ensure(['lookups']), loadSharedSettings()]).catch(() => { }); } return ok; }; }
+
+/* ---- DSH-05 scheduled reports ---- */
+COLL.schedules = async () => perm('scheduled_reports', 'view') ? (await API.list('/scheduled-reports')).map(s => ({ id: s.id, name: s.name, key: s.report_key, frequency: s.frequency, time: s.send_time, weekday: s.weekday, dom: s.day_of_month, recipients: (s.recipient_user_ids || []), emails: s.recipient_emails || [], who: (s.recipients || []).map(r => r.name), active: !!s.active, next: ms(s.next_run_at), last: ms(s.last_run_at), lastStatus: s.last_status || '' })) : [];
+COLL.reportKinds = async () => perm('scheduled_reports', 'view') ? (await API.list('/scheduled-reports/kinds')) : [];
+
+/* ---- PLT-06 data administration ---- */
+COLL.integrity = async () => perm('data', 'integrity') ? ((await API.maybe('/data/integrity')) || { checks: [] }).checks.map(c => ({ id: c.key, key: c.key, label: c.label, count: c.count, items: c.items })) : [];
+COLL.bin = async () => perm('data', 'bin') ? (await API.list('/data/bin')).map(b => ({ id: b.id, entity: b.entity, c: b.type, name: b.name, at: ms(b.deleted_at), by: b.deleted_by || '', byName: b.deleted_by_name || '' })) : [];
+COLL.dupes = async () => perm('data', 'merge') ? (await API.list('/data/duplicates/clients')).map(g => ({ id: g.phone, phone: g.phone, clients: g.clients })) : [];
+COLL.importRuns = async () => perm('data', 'import') || perm('data', 'migrate') ? (await API.list('/data/imports')).map(r => ({ id: r.id, kind: r.kind, mode: r.mode, file: r.filename, status: r.status, total: r.total_rows, ok: r.ok_rows, bad: r.error_rows, created: r.created_count, updated: r.updated_count, at: ms(r.created_at), by: r.by_name || '' })) : [];
+COLL.exceptions = COLL.exceptions || (async () => []);
 
 const ADM_NEEDS = {
-  users: ['adminUsers'], roles: ['adminRoles', 'permCatalog'], org: [], rules: ['rules'], settings: ['company', 'schedules'], templates: ['templates', 'docsLog'], lookups: ['lookups'],
-  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus'], data: ['sales', 'plots', 'payments', 'journals', 'clients', 'estates', 'accounts'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
+  users: ['adminUsers'], roles: ['adminRoles', 'permCatalog'], org: [], rules: ['rules'], settings: ['company', 'schedules', 'reportKinds', 'seqs'], templates: ['templates', 'docsLog'], lookups: ['lookups'],
+  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus', 'apiTokens'], data: ['integrity', 'bin', 'dupes', 'importRuns'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
 };
 NEEDS.admin = (parts) => { const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; return ADM_NEEDS[tab] || []; };
 
 /* After a change to people or departments, the directory (names, roles, managers) is fetched again;
    list 'users', 'depts' and 'companies' in the action's reload so they are refilled from it. */
 function reloadDirectory() { directory(true); }
-
-/* ---- documents engine (engine/documents.js): letters are generated in the browser from loaded records.
-   There is no register of issued documents on the server yet, so a verification code only opens in this browser. ---- */
-function issueDoc(type, o) {
-  const tpl = (DB.q('templates').length ? DB.q('templates') : DOC_TEMPLATES).find(t => t.type === type); let ctx; try { ctx = docContext(type, o); } catch (e) { console.warn(e); ctx = { client: o.client || {}, sale: {}, payment: {} }; }
-  const code = 'TRC-' + (Math.random().toString(36).slice(2, 6) + Date.now().toString(36).slice(-4)).toUpperCase();
-  const html = tpl ? fillTpl(tpl.body, ctx) : '<p>No template configured for ' + esc(type) + '.</p>';
-  return DB.add('docsLog', { code, type, title: tpl ? tpl.name : capWords(type), ref: (o.payment?.id) || (o.sale?.id) || '', html, ts: Date.now(), issuedBy: SESS.uid || 'system', client: (ctx.client && ctx.client.name) || '', saleNo: (ctx.sale && ctx.sale.no) || '' });
-}
-function docSheet(d) {
-  const c = company();
-  return `<div class="doc"><div class="lh"><div class="row" style="gap:12px"><span style="width:42px;display:block">${logoSvg('#008C38').replace('#001F10', '#fff')}</span><b>${esc(c.name)}</b></div><span class="small">${esc(c.address || '')}</span></div><div class="qr">${qrSvg(verifyUrl(d.code))}<div class="small" style="text-align:center;margin-top:2px">${esc(d.code)}</div></div><h2 style="font-size:19px;margin-bottom:12px">${esc(d.title)}</h2>${d.html}<div class="foot">Reference ${esc(d.code)} · Issued ${fmtDT(d.ts)}</div></div>`;
-}
-function openDoc(code) {
-  const d = (DB.d.docsLog || []).find(x => x.code === code); if (!d) return toast('This document was issued in another session. Issued documents are not kept on the Tri-OP server yet.', 'warn');
-  openModal({ title: esc(d.title), xl: true, body: docSheet(d), foot: `<button class="btn" data-act="ov.close">Close</button><button class="btn primary" data-act="doc.print" data-code="${code}">${icon('download', 'sm')} Print or save PDF</button>`, live: false });
-}

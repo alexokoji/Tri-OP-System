@@ -1,5 +1,5 @@
 import { DashboardsSchedulesModuleParts } from '../modules/dashboards/schedules.parts';
-import { LookupsController, LookupsService } from '../platform/admin/lookups.controller';
+import { LookupsController, LookupsService, SharedSettingsController } from '../platform/admin/lookups.controller';
 import { NumberingAdmin, NumberingController } from '../platform/admin/numbering.controller';
 import { ApiTokensController, ApiTokensService } from '../platform/admin/tokens.controller';
 import { DataController } from '../platform/data/data.controller';
@@ -18,7 +18,7 @@ import { controllers, providers } from './platform';
  * by modules/dashboards/dashboards.controller.ts, because ./platform is imported by the permission catalog and importing these classes
  * from there would create a circular import.
  */
-controllers.push(DocumentsController, NumberingController, LookupsController, ApiTokensController, DataController, ...DashboardsSchedulesModuleParts.controllers);
+controllers.push(DocumentsController, NumberingController, LookupsController, SharedSettingsController, ApiTokensController, DataController, ...DashboardsSchedulesModuleParts.controllers);
 providers.push(
   DocumentsService, NumberingAdmin, LookupsService, ApiTokensService, ImportService, ExportService, MaintenanceService, MigrationService, PlatformSeedService,
   ...DashboardsSchedulesModuleParts.providers,
