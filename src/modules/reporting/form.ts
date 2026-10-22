@@ -48,6 +48,27 @@ export function validateSections(sections: unknown): Issue[] {
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** Rows a person adds to a figures table beyond the template's own (for example "Site visits made"), kept with the submission under this key. */
+export const EXTRA = '_extra';
+export interface ExtraFigure { label: string; value: number | null; unit?: 'count' | 'kobo' | 'percent'; note?: string }
+export const MAX_EXTRA_ROWS = 20;
+function validateExtraRows(section: string, rows: unknown, final: boolean): Issue[] {
+  if (rows === undefined || rows === null) return [];
+  if (!Array.isArray(rows)) return [{ section, message: 'Extra figures must be a list' }];
+  const issues: Issue[] = [];
+  if (rows.length > MAX_EXTRA_ROWS) issues.push({ section, message: `At most ${MAX_EXTRA_ROWS} extra rows can be added` });
+  rows.slice(0, MAX_EXTRA_ROWS).forEach((r: any, i: number) => {
+    const at = `Extra row ${i + 1}`;
+    if (!r || typeof r !== 'object' || typeof r.label !== 'string' || !r.label.trim()) issues.push({ section, message: `${at} needs a name` });
+    else if (r.label.length > 80) issues.push({ section, message: `${at}: the name is too long (80 characters at most)` });
+    if (r?.value !== undefined && r.value !== null && (!isNum(r.value) || r.value < 0)) issues.push({ section, message: `${at} must be a number of zero or more` });
+    else if (final && (r?.value === undefined || r.value === null)) issues.push({ section, message: `${at} needs a figure, or remove the row` });
+    if (r?.unit !== undefined && !['count', 'kobo', 'percent'].includes(r.unit)) issues.push({ section, message: `${at}: the unit must be count, kobo or percent` });
+    if (r?.note !== undefined && (typeof r.note !== 'string' || r.note.length > 200)) issues.push({ section, message: `${at}: the note is too long (200 characters at most)` });
+  });
+  return issues;
+}
+
 /**
  * Checks a person's answers against the form. A draft only has to be well formed; a final submission must also be complete
  * (required text filled, every required figure given, declarations ticked).
@@ -82,7 +103,8 @@ export function validateContent(sections: Section[], content: Record<string, any
       case 'figures': {
         if (!missing && (typeof v !== 'object' || Array.isArray(v))) { issues.push({ section: s.key, message: 'Must be an object of figures' }); break; }
         const rows = new Set(s.rows.map((r) => r.key));
-        for (const k of Object.keys(v ?? {})) if (!rows.has(k)) issues.push({ section: s.key, message: `Unknown figure ${k}` });
+        for (const k of Object.keys(v ?? {})) if (k !== EXTRA && !rows.has(k)) issues.push({ section: s.key, message: `Unknown figure ${k}` });
+        issues.push(...validateExtraRows(s.key, (v ?? {})[EXTRA], final));
         for (const r of s.rows) {
           const fv = (v ?? {})[r.key] as FigureValue | undefined;
           if (fv?.value !== undefined && fv.value !== null && !isNum(fv.value)) issues.push({ section: s.key, message: `${r.label} must be a number` });

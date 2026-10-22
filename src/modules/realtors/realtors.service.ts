@@ -65,7 +65,7 @@ export class RealtorsService implements OnModuleInit {
 
   // ───────── Registration (Form A) ─────────
 
-  async register(input: { name: string; phone: string; email?: string; how_heard?: string; onboarding_batch?: string } & SourceInput, actorId: string | null) {
+  async register(input: { name: string; phone: string; email?: string; how_heard?: string; onboarding_batch?: string; address?: string } & SourceInput, actorId: string | null) {
     const phone = normalizePhone(input.phone);
     if (!phone) throw new BadRequestException('A valid phone number is required');
     const existing = await this.db.one(`SELECT id, name, stage FROM realtors WHERE phone_norm = $1`, [phone]);
@@ -74,10 +74,10 @@ export class RealtorsService implements OnModuleInit {
     const src = await this.resolveSource(input, actorId);
     const r = await this.db.one(
       `INSERT INTO realtors (company_id, name, phone, phone_norm, email, how_heard, onboarding_batch, upline_id, source, source_realtor_id, source_campaign_id, source_staff_id,
-                             referral_earner_type, referral_earner_realtor_id, referral_earner_campaign_id, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+                             referral_earner_type, referral_earner_realtor_id, referral_earner_campaign_id, created_by, home_address)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [this.db.companyId, input.name, input.phone, phone, normalizeEmail(input.email), input.how_heard ?? null, input.onboarding_batch ?? null, src.upline_id, src.source,
-        src.source_realtor_id, src.source_campaign_id, src.source_staff_id, src.referral_earner_type, src.referral_earner_realtor_id, src.referral_earner_campaign_id, actorId]);
+        src.source_realtor_id, src.source_campaign_id, src.source_staff_id, src.referral_earner_type, src.referral_earner_realtor_id, src.referral_earner_campaign_id, actorId, input.address?.trim() || null]);
     for (const i of ONBOARDING_ITEMS) await this.db.query(`INSERT INTO onboarding_items (realtor_id, company_id, item_key) VALUES ($1,$2,$3)`, [r.id, this.db.companyId, i.key]);
     await this.db.query(`INSERT INTO realtor_stage_history (company_id, realtor_id, from_stage, to_stage, actor_id) VALUES ($1,$2,NULL,'entry_registered',$3)`, [this.db.companyId, r.id, actorId]);
     await this.audit.record({ action: 'realtor.registered', entity: 'realtor', entityId: r.id, after: { name: r.name, source: r.source, earner: r.referral_earner_type, ignored: src.ignored } });

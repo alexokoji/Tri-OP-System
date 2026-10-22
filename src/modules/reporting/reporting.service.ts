@@ -7,6 +7,7 @@ import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { PROVIDERS } from '../performance/providers';
 import { finish } from '../performance/scoring';
+import { DigestService } from './digest.service';
 import { FigureRow, FollowUp, Section, validateContent, validateSections } from './form';
 import { Cadence, dueAt, periodContaining, previousPeriod, ReportPeriod } from './periods';
 
@@ -26,7 +27,7 @@ export interface TemplateInput {
  */
 @Injectable()
 export class ReportingService {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private digest: DigestService) {}
 
   private async settings(): Promise<any> { return (await this.db.one(`SELECT settings, fy_start_month FROM companies WHERE id = $1`, [this.db.companyId])) ?? { settings: {}, fy_start_month: 7 }; }
   private async offset(): Promise<number> { return Number(((await this.settings()).settings as any)?.utc_offset_minutes ?? 60); }
@@ -355,7 +356,7 @@ export class ReportingService {
 
   // ───────── Deadlines: reminders, overdue notices and escalation (RPT-03) ─────────
 
-  async runJobs(): Promise<{ raised: number; reminded: number; overdue: number; escalated: number }> {
+  async runJobs(): Promise<{ raised: number; reminded: number; overdue: number; escalated: number; digest: { compiled: number; emailed: number } }> {
     const { raised } = await this.ensureObligations();
     const set = (await this.settings()).settings as any;
     const remindHours = Number(set.report_reminder_hours ?? 24), escalateHours = Number(set.report_escalate_hours ?? 48);
@@ -375,6 +376,6 @@ export class ReportingService {
       await this.notifications.notify(to, { type: 'report.escalated', title: `Still not submitted: ${s.title}`, body: `More than ${escalateHours} hours past the deadline.`, link: { submission_id: s.id }, critical: true });
       await this.db.query(`UPDATE report_submissions SET escalated_at = now() WHERE id = $1`, [s.id]); escalated++;
     }
-    return { raised, reminded, overdue, escalated };
+    return { raised, reminded, overdue, escalated, digest: await this.digest.runJobs() };
   }
 }

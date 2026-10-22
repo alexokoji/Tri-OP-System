@@ -16,7 +16,33 @@ function chatRefresh() {
   chatImgs($('.chat')); return true;
 }
 ACT['chat.open'] = el => { UI.chCur = el.dataset.id; UI.thread = null; if (ROUTE.parts[1] || ROUTE.q.c) location.hash = '#/chat'; else render(); };
-ACT['chat.dnd'] = el => { el.checked = false; notYet('Do not disturb'); };
+/* Do not disturb (CHAT-06): stored on the server for the person; while it is on their chat alerts are held back (the messages still arrive). */
+const chatDnd = () => CHAT.dnd || { enabled: false, active: false, until: null, quiet_from: null, quiet_to: null };
+function chatDndNote() {
+  const d = chatDnd(); const bits = [];
+  if (d.enabled && d.active) bits.push(d.until ? 'On until ' + fmtTime(ms(d.until)) : 'On until you switch it off');
+  if (d.quiet_from) bits.push('Quiet hours ' + d.quiet_from + ' to ' + d.quiet_to);
+  return bits.join(' · ') || 'Alerts for new messages are on.';
+}
+const chatDndSave = (body, ok) => apiAct(async () => { CHAT.dnd = await API.put('/chat/dnd', body); return CHAT.dnd; }, { ok, render: false }).then(r => { if (r) { chatListRefresh(); } else chatListRefresh(); });
+ACT['chat.dnd'] = el => {
+  if (!el.checked) return chatDndSave({ enabled: false }, 'Do not disturb is off. You will be notified of new messages again.');
+  el.checked = false; ACT['chat.dndset'](true);
+};
+ACT['chat.dndset'] = turnOn => {
+  const d = chatDnd();
+  openForm({ title: 'Do not disturb', fields: [
+    { n: 'on', l: 'Hold back chat alerts now', t: 'check', reform: true },
+    { n: 'for', l: 'For how long', t: 'select', blank: false, show: v => v.on, o: [['30', '30 minutes'], ['60', '1 hour'], ['240', '4 hours'], ['tomorrow', 'Until tomorrow morning (08:00)'], ['off', 'Until I switch it off']] },
+    { n: 'qf', l: 'Quiet hours from (every day)', t: 'time', half: true }, { n: 'qt', l: 'Quiet hours until', t: 'time', half: true, hint: 'Leave both empty for no daily quiet hours. Messages still arrive; only the alerts are held back.' },
+  ], vals: { on: turnOn === true || (d.active && d.enabled), for: '60', qf: d.quiet_from || '', qt: d.quiet_to || '' }, submit: 'Save', onSubmit: v => {
+    if (!!v.qf !== !!v.qt) { toast('Give both the start and the end of the quiet hours, or leave both empty.', 'bad'); return false; }
+    const body = { enabled: !!v.on, quiet_from: v.qf || null, quiet_to: v.qt || null };
+    if (v.on && /^\d+$/.test(v.for)) body.minutes = +v.for;
+    else if (v.on && v.for === 'tomorrow') { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(8, 0, 0, 0); body.until = t.toISOString(); }
+    chatDndSave(body, v.on ? 'Do not disturb is on' : 'Settings saved');
+  } });
+};
 ACT['chat.mute'] = el => { const c = DB.get('channels', el.dataset.id); apiAct(() => API.put('/chat/channels/' + c.id + '/mute', { muted: !c.muted }), { reload: ['channels'], ok: c.muted ? 'Channel unmuted' : 'Channel muted' }).then(() => refreshCounters(true)); };
 ACT['chat.closethr'] = () => { UI.thread = null; render(); };
 ACT['chat.thread'] = el => { UI.thread = el.dataset.id; render(); };
@@ -61,11 +87,10 @@ ACT['msg.task'] = async el => {
     }, { reload: ['messages', 'tasks'], ok: 'Task created' });
   } });
 };
-/* Tasks and tickets can be shared as a linked record; the server has no shared-record link for clients or sales yet. */
+/* Tasks, clients, tickets and sales can be shared into the conversation as a linked record. */
 ACT['chat.share'] = async () => {
   await DB.ensure(['tasks', 'projects', 'tickets', 'clients', 'sales']);
-  openForm({ title: 'Share a record', fields: [{ n: 'type', l: 'Record type', t: 'select', req: true, reform: true, blank: false, o: [['task', 'Task'], ['client', 'Client'], ['ticket', 'Ticket'], ['sale', 'Sale']], v: 'task' }, { n: 'id', l: 'Record', t: 'select', req: true, o: v => v.type === 'client' ? DB.q('clients').map(c => [c.id, c.name]) : v.type === 'ticket' ? DB.q('tickets').map(t => [t.id, t.no + ' · ' + t.subject]) : v.type === 'sale' ? DB.q('sales').map(s => [s.id, s.no]) : visibleTasks().map(t => [t.id, t.title]) }, { n: 'note', l: 'Message (optional)' }], vals: { type: 'task' }, submit: 'Share', onSubmit: v => {
-    if (v.type === 'client' || v.type === 'sale') return notYet('Sharing clients and sales in chat');
+  openForm({ title: 'Share a record', fields: [{ n: 'type', l: 'Record type', t: 'select', req: true, reform: true, blank: false, o: [['task', 'Task'], ['client', 'Client'], ['ticket', 'Ticket'], ['sale', 'Sale']].filter(x => !['client', 'sale'].includes(x[0]) || perm('crm', 'view')), v: 'task' }, { n: 'id', l: 'Record', t: 'select', req: true, o: v => v.type === 'client' ? DB.q('clients').map(c => [c.id, c.name]) : v.type === 'ticket' ? DB.q('tickets').map(t => [t.id, t.no + ' · ' + t.subject]) : v.type === 'sale' ? DB.q('sales').map(s => [s.id, s.no]) : visibleTasks().map(t => [t.id, t.title]) }, { n: 'note', l: 'Message (optional)' }], vals: { type: 'task' }, submit: 'Share', onSubmit: v => {
     postMsg(UI.chCur, v.note || 'Shared a ' + v.type, { link: { entity_type: v.type, entity_id: v.id } });
   } });
 };

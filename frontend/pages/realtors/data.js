@@ -24,7 +24,7 @@ COLL.realtors = async () => (await API.all('/realtors')).map(r => {
   return {
     id: r.id, name: r.name, phone: r.phone || '', email: r.email || '', stage: ready ? 'Ready for induction' : RLT_STAGE_IN[r.stage] || capWords(r.stage), apiStage: r.stage,
     source: RLT_SRC_IN[r.source] || capWords(r.source), sourceRef: r.source_realtor_id || r.source_campaign_id || r.source_staff_id || '', earnerType: r.referral_earner_type,
-    upline: r.upline_id || '', batch: r.onboarding_batch || '', code: r.referral_code || '', level: rltLevel(r), heard: r.how_heard || '', checklist, apiItems: r.items || {},
+    upline: r.upline_id || '', batch: r.onboarding_batch || '', code: r.referral_code || '', level: rltLevel(r), heard: r.how_heard || '', address: r.home_address || '', checklist, apiItems: r.items || {},
     created: ms(r.created_at), lastActivity: ms(r.last_activity_at), inductedAt: ms(r.inducted_at), inductionRequested: !!r.induction_requested_at,
     tripayRef: r.tripay_realtor_ref || '', registeredBy: r.created_by || '', locked: true, ...(RLT_DETAIL[r.id] || {}),
   };
@@ -77,3 +77,15 @@ async function rltSetItem(id, k, done) {
   for (const key of RLT_ITEMS[k]) { const has = !!(r && r.apiItems[key]); if (done !== has) out = await API.post('/realtors/' + id + '/checklist/' + key, { done }); }
   return out;
 }
+
+/* Form A also asks for the home address; the public page's own submit did not send it, so it is replaced here (this file loads after it). */
+ACT['forma.submit'] = el => {
+  const form = $('#forma'); const fields = [{ n: 'name', l: 'Full name', req: true }, { n: 'phone', l: 'Phone number', req: true }, { n: 'email', l: 'Email', req: true }, { n: 'address', l: 'Address' }, { n: 'refcode', l: 'Referral code' }, { n: 'heard', l: 'Heard' }, { n: 'agree', l: 'Consent', t: 'check', req: true }];
+  const v = readForm(form, fields); if (!v) return; if (!v.agree) { toast('Please accept the data consent.', 'warn'); return; }
+  const body = { name: v.name, phone: v.phone, email: v.email || undefined, address: (v.address || '').trim() || undefined, how_heard: v.heard || undefined, ref: (v.refcode || '').trim().toUpperCase() || undefined, c: el.dataset.camp || undefined };
+  el.disabled = true;
+  fetch(API_BASE + '/public/realtor-signup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-form-key': el.dataset.k }, body: JSON.stringify(body) })
+    .then(async r => { const d = await r.json().catch(() => null); if (!r.ok) throw new ApiError(r.status, d); return d; })
+    .then(d => { $('#app').innerHTML = publicShell(d.already_registered ? card('Already registered', `<p>This phone number is already registered with the TARP network, so no new entry was created. Our team will contact you.</p>`) : card('Thank you', `<p style="font-size:16px;margin-bottom:8px">Your registration has been received, <b>${esc(v.name)}</b>.</p><p class="muted">We will contact you on ${esc(v.phone)} with your onboarding schedule. Reference ${esc(d.reference)}.</p>`)); })
+    .catch(e => { el.disabled = false; toast(e.message, 'bad'); });
+};

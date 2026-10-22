@@ -35,8 +35,8 @@ COLL.assignments = async () => { if (!perm('learning', 'view')) return []; const
 /* The person's own submissions (a marker sees everyone's in the assignment drawer). */
 COLL.submissions = async () => { await DB.ensure(['assignments']); return DB.q('assignments').filter(a => a.mySub).map(a => ({ id: a.mySub.id, asgId: a.id, userId: SESS.uid, text: '', link: '', file: '', ts: a.mySub.ts, grade: a.mySub.grade, feedback: a.mySub.feedback, late: a.mySub.late, status: a.mySub.status })); };
 COLL.assessments = async () => !perm('learning', 'view') ? [] : (await API.list('/learning/assessments')).map(a => ({
-  id: a.id, programmeId: a.programme_id, prog: a.programme, title: a.title, instructions: a.instructions || '', kind: 'Online', minutes: a.duration_minutes, pass: a.pass_mark, count: a.question_count, bank: [], bankSize: a.bank_questions ?? a.question_count,
-  status: a.status, open: a.open, opens: day(a.opens_at), closes: day(a.closes_at), maxAttempts: a.max_attempts, attemptsLeft: a.attempts_left, inProgress: a.in_progress_attempt_id, taken: a.taken ?? null,
+  id: a.id, programmeId: a.programme_id, prog: a.programme, title: a.title, instructions: a.instructions || '', kind: a.kind === 'paper' ? 'Paper exam' : 'Online', minutes: a.duration_minutes, pass: a.pass_mark, count: a.question_count, bank: [], bankSize: a.bank_questions ?? a.question_count,
+  status: a.status, paper: a.kind === 'paper', maxScore: a.max_score, heldOn: day(a.held_on), open: a.open, opens: day(a.opens_at), closes: day(a.closes_at), maxAttempts: a.max_attempts, attemptsLeft: a.attempts_left, inProgress: a.in_progress_attempt_id, taken: a.taken ?? null,
   myAttempts: (a.my_attempts || []).map(t => ({ id: t.id, no: t.attempt_no, status: t.status, passed: t.passed, score: t.percent, submitted: ms(t.submitted_at) })), created: null,
 }));
 /* Marked attempts: everyone the person may see results for, plus their own. Attempts waiting for a marker are left out (they have no score yet). */
@@ -50,13 +50,24 @@ COLL.certs = async () => !perm('learning', 'view') ? [] : (await API.list('/lear
   id: c.id, userId: c.user_id, person: c.person || '', programmeId: c.programme_id, title: c.programme + ' · ' + lndQ(c.quarter), programme: c.programme, quarter: lndQ(c.quarter), code: c.number, score: c.score == null ? null : Number(c.score), ts: ms(c.issued_at),
 }));
 /* Required reading from the person's programmes (the API keeps a done mark, not a percentage). */
-COLL.readings = async () => !perm('learning', 'view') ? [] : (await API.list('/learning/reading-list')).map(r => ({ id: r.id, userId: SESS.uid, book: r.title, programme: r.programme, programmeId: r.programme_id, url: r.url, target: '', progress: r.completed ? 100 : 0, done: r.completed, summary: '', checkins: [] }));
+COLL.readings = async () => {
+  if (!perm('learning', 'view')) return [];
+  const [mats, books] = await Promise.all([API.list('/learning/reading-list'), API.list('/learning/reading-assignments')]);
+  return mats.map(r => ({ id: r.id, kind: 'material', userId: SESS.uid, book: r.title, programme: r.programme, programmeId: r.programme_id, url: r.url, target: '', progress: r.completed ? 100 : 0, done: r.completed, summary: '', checkins: [] }))
+    .concat(books.map(b => ({ id: b.id, kind: 'book', userId: b.user_id, person: b.person, book: b.book, author: b.author || '', programme: '', programmeId: b.programme_id || '', url: b.url || '', target: day(b.target_date), progress: b.progress, done: b.status === 'completed', status: b.status, overdue: !!b.overdue, summary: b.summary || '', nCheckins: b.checkins, completedAt: ms(b.completed_at), assignedBy: b.assigned_by_name || '' })));
+};
 /* The API's own continuous assessment: the person's (lndMe) and, for those who may see results, each programme's cohort (lndResults). */
 COLL.lndMe = async () => { if (!perm('learning', 'view')) return []; const m = await API.maybe('/learning/me'); return m ? [{ id: SESS.uid, ...m }] : []; };
 COLL.lndResults = async () => { if (!perm('learning', 'results')) return []; await DB.ensure(['programmes']); return (await Promise.all(DB.q('programmes').filter(p => p.status !== 'draft').map(p => API.maybe('/learning/programmes/' + p.id + '/results')))).filter(Boolean).map(r => ({ id: r.programme.id, ...r })); };
 COLL.lndQueue = async () => perm('learning', 'grade') ? API.list('/learning/grading-queue') : [];
 
+/* Learning data is refreshed each time a person comes back to the page from another one (it would otherwise keep what was loaded on the first visit).
+   LND_ARRIVED stops the reload from repeating while the page is drawn again after loading. */
+const LND_COLLS = ['programmes', 'sessions', 'assignments', 'submissions', 'assessments', 'attempts', 'certs', 'readings', 'lndMe', 'lndResults', 'lndQueue', 'events'];
+let LND_ARRIVED = false;
 NEEDS.learning = parts => {
+  if (typeof lastRoute === 'string' && lastRoute.split('/')[0] === 'learning') LND_ARRIVED = false;
+  else if (!LND_ARRIVED) { LND_ARRIVED = true; DB.invalidate(LND_COLLS); }
   const t = parts[0] || 'mine';
   const by = { mine: ['sessions', 'assignments', 'submissions', 'assessments', 'attempts', 'certs', 'lndMe'], programmes: ['sessions'], calendar: ['sessions', 'events'], assignments: ['assignments', 'submissions'],
     assessments: ['assessments', 'attempts', 'lndQueue'], reading: ['readings'], reports: ['lndResults', 'assignments'], certs: ['certs'] };

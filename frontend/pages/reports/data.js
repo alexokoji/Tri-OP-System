@@ -20,7 +20,15 @@ COLL.reports = async () => {
   rev.forEach(r => { const m = all.get(r.id) || mapReport(r); m.canRev = true; all.set(r.id, m); });
   return [...all.values()];
 };
-NEEDS.reports = () => ['reports'];
+/* The executive weekly digest for the week on screen (RPT-04), with the company's digest settings. */
+const rptMonday = d => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return isoDate(x); };
+const rptDigestWeek = () => UI.digestWeek || rptMonday(addDays(today(), -7));
+COLL.rptDigest = async () => {
+  if (!perm('digest', 'view')) return [];
+  const week = rptDigestWeek(); const [d, set] = await Promise.all([API.maybe('/reports/digest', { week }), API.maybe('/reports/digest/settings')]);
+  return d ? [{ id: 'cur', ...d, settings: set, loadedFor: week }] : [];
+};
+NEEDS.reports = parts => ['reports'].concat((parts[0] || 'submissions') === 'digest' ? ['rptDigest'] : []);
 
 /* The report as a form: template sections, answers so far, the system's figures, reviews. */
 async function loadReportDetail(id) {

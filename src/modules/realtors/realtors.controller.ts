@@ -10,11 +10,11 @@ import { RealtorsService } from './realtors.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const sourceFields = { referral_code: z.string().max(40).optional(), campaign_slug: z.string().max(40).optional() };
-const person = { name: z.string().min(2), phone: z.string().min(7), email: z.string().email().optional(), how_heard: z.string().max(200).optional() };
+const person = { name: z.string().min(2), phone: z.string().min(7), email: z.string().email().optional(), how_heard: z.string().max(200).optional(), address: z.string().trim().max(300).optional() };
 
 class RegisterDto extends createZodDto(z.object({ ...person, ...sourceFields, walk_in: z.boolean().optional(), received_by: z.string().uuid().optional(), onboarding_batch: z.string().max(40).optional() })) {}
 class PublicSignupDto extends createZodDto(z.object({ ...person, ref: z.string().max(40).optional(), c: z.string().max(40).optional() })) {}
-class RealtorPatchDto extends createZodDto(z.object({ name: z.string().min(2), email: z.string().email(), onboarding_batch: z.string().max(40).nullable(), how_heard: z.string().max(200) }).partial()) {}
+class RealtorPatchDto extends createZodDto(z.object({ name: z.string().min(2), email: z.string().email(), onboarding_batch: z.string().max(40).nullable(), how_heard: z.string().max(200), home_address: z.string().trim().max(300).nullable() }).partial()) {}
 class ItemDto extends createZodDto(z.object({ done: z.boolean().default(true), done_on: date.optional(), note: z.string().max(500).optional() })) {}
 class SideStateDto extends createZodDto(z.object({ state: z.enum(['inactive', 'exited', 'reactivate']), reason: z.string().min(3) })) {}
 class CorrectionDto extends createZodDto(z.object({ ...sourceFields, walk_in: z.boolean().optional(), received_by: z.string().uuid().optional(), reason: z.string().min(10, 'Explain the obvious error') })) {}
@@ -49,7 +49,7 @@ export class RealtorsController {
     if (!company) throw new UnauthorizedException('Invalid form key');
     return this.db.runInTenant(company.id, undefined, async () => {
       try {
-        const r = await this.svc.register({ name: dto.name, phone: dto.phone, email: dto.email, how_heard: dto.how_heard, referral_code: dto.ref, campaign_slug: dto.c }, null);
+        const r = await this.svc.register({ name: dto.name, phone: dto.phone, email: dto.email, how_heard: dto.how_heard, address: dto.address, referral_code: dto.ref, campaign_slug: dto.c }, null);
         return { received: true, reference: r.id.slice(0, 8).toUpperCase() };
       } catch (e: any) {
         if (e?.status === 409) return { received: true, already_registered: true };   // do not reveal who is registered
@@ -91,7 +91,7 @@ export class RealtorsController {
     if (q.q) add('(r.name ILIKE ? OR r.phone ILIKE ? OR r.email ILIKE ? OR r.referral_code ILIKE ?)', `%${q.q}%`);
     const rows = await this.db.rows(
       `SELECT r.id, r.name, r.phone, r.email, r.stage, r.source, r.onboarding_batch, r.referral_code, r.created_at, r.last_activity_at,
-              r.upline_id, r.source_realtor_id, r.source_campaign_id, r.source_staff_id, r.referral_earner_type, r.how_heard, r.created_by,
+              r.upline_id, r.source_realtor_id, r.source_campaign_id, r.source_staff_id, r.referral_earner_type, r.how_heard, r.created_by, r.home_address,
               r.stage_before_inactive, r.induction_requested_at, r.inducted_at, r.tripay_realtor_ref,
               up.name AS upline_name, c.name AS campaign_name,
               (SELECT count(*)::int FROM onboarding_items i WHERE i.realtor_id = r.id AND i.done_on IS NOT NULL) AS items_done,
@@ -194,7 +194,7 @@ export class RealtorsController {
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
     if (!sets.length) return { id };
-    const r = await this.db.one(`UPDATE realtors SET ${sets.join(', ')}, last_activity_at = now() WHERE id = $1 RETURNING id, name, email, onboarding_batch`, p);
+    const r = await this.db.one(`UPDATE realtors SET ${sets.join(', ')}, last_activity_at = now() WHERE id = $1 RETURNING id, name, email, onboarding_batch, home_address`, p);
     if (!r) throw new NotFoundException('Realtor not found');
     return r;
   }

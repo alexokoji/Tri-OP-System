@@ -60,9 +60,20 @@ COLL.targets = async () => {
   return out;
 };
 
-COLL.appraisals = async () => [];   // appraisals (PRF-03) are not built on the server yet
+/* Appraisals (PRF-03): one row per person per cycle, as the server shows them to this person (the manager's rating stays hidden from the person until calibration). */
+const APR_ST_IN = { pending: 'Pending', self_submitted: 'Self-review submitted', manager_done: 'Manager review done', calibrated: 'Calibrated' };
+COLL.appraisals = async () => (await API.list('/performance/appraisals')).map(a => ({
+  id: a.id, userId: a.user_id, cycleId: a.cycle_id, cycle: a.cycle, cycleOpen: a.cycle_status === 'open', status: APR_ST_IN[a.status] || capWords(a.status), apiStatus: a.status, mgrId: a.manager_id || '',
+  mgrName: a.manager || '', rating: a.manager_rating, selfRating: a.self_rating, final: a.final_rating, overdue: !!a.overdue, periodStart: day(a.period_start), periodEnd: day(a.period_end),
+  selfDue: day(a.self_due), managerDue: day(a.manager_due), calibrationDue: day(a.calibration_due), name: a.person, dept: a.department || '',
+}));
+COLL.apprCycles = async () => (await API.list('/performance/appraisal-cycles')).map(c => ({
+  id: c.id, name: c.name, description: c.description || '', start: day(c.period_start), end: day(c.period_end), selfDue: day(c.self_due), managerDue: day(c.manager_due), calibrationDue: day(c.calibration_due),
+  open: c.status === 'open', n: c.participants, pending: c.pending, selfSubmitted: c.self_submitted, managerDone: c.manager_done, calibrated: c.calibrated,
+}));
+const APRX = {};   // appraisal details fetched when a drawer opens
 
-NEEDS.performance = (parts) => { const t = parts[0] || 'scorecards'; return ['kpis', ...(t === 'scorecards' ? ['kpiVals'] : t === 'alerts' ? ['perfAlerts'] : t === 'appraisals' ? ['appraisals'] : [])]; };
+NEEDS.performance = (parts) => { const t = parts[0] || 'scorecards'; return ['kpis', ...(t === 'scorecards' ? ['kpiVals'] : t === 'alerts' ? ['perfAlerts'] : t === 'appraisals' ? ['appraisals', 'apprCycles'] : [])]; };
 
 /* Engine overrides: actuals and traffic lights come from the server's scorecards. */
 function kpiActual(k, userId, month) { const v = DB.q('kpiVals').find(x => x.kpi === k.id && x.userId === userId && x.month === month); return v ? v.value : null; }

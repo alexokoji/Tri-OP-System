@@ -18,7 +18,7 @@ const attachment = z.object({ file_id: uuid.optional(), name: z.string().min(1).
   .refine((a) => a.file_id || (a.name && a.url), 'Attach an uploaded file (file_id) or give a name and link');
 class PostDto extends createZodDto(z.object({
   body: z.string().max(4000), parent_id: uuid.optional(), mentions: z.array(uuid).max(50).optional(), mention_all: z.boolean().optional(), attachments: z.array(attachment).max(5).optional(),
-  link: z.object({ entity_type: z.enum(['task', 'project', 'ticket', 'lead']), entity_id: uuid }).optional(),
+  link: z.object({ entity_type: z.enum(['task', 'project', 'ticket', 'lead', 'client', 'sale']), entity_id: uuid }).optional(),
 })) {}
 class EditDto extends createZodDto(z.object({ body: z.string().max(4000), mentions: z.array(uuid).max(50).optional() })) {}
 class EmojiDto extends createZodDto(z.object({ emoji: z.string().min(1).max(16) })) {}
