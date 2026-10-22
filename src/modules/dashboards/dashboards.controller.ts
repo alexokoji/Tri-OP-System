@@ -26,7 +26,7 @@ export class DashboardsController {
       one(`SELECT coalesce(sum(amount_kobo),0)::bigint AS total_kobo FROM client_payments WHERE status = 'confirmed' AND confirmed_at::date = current_date`),
       this.db.rows(`SELECT status, count(*)::int AS n FROM plots GROUP BY status`),
       this.db.rows(`SELECT stage_key, count(*)::int AS n FROM leads WHERE deleted_at IS NULL GROUP BY stage_key`),
-      one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks`),
+      one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks WHERE deleted_at IS NULL`),
       one(`SELECT count(*)::int AS n FROM reservations WHERE status = 'active' AND expires_at < now() + interval '48 hours'`),
       this.finance.aging(),
       this.approvals.inbox(u),
@@ -70,7 +70,7 @@ export class DashboardsController {
   @Get('me') @Can('dashboards', 'view')
   async me(@CurrentUser() u: AuthUser) {
     const [tasks, unread, approvals, account] = await Promise.all([
-      this.db.one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks WHERE assignee_id = $1`, [u.id]) as any,
+      this.db.one(`SELECT count(*) FILTER (WHERE status IN ('open','in_progress'))::int AS open, count(*) FILTER (WHERE due_at < now() AND status IN ('open','in_progress'))::int AS overdue FROM tasks WHERE assignee_id = $1 AND deleted_at IS NULL`, [u.id]) as any,
       this.db.one(`SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL`, [u.id]) as any,
       this.policy.can(u, 'approvals', 'view') ? this.approvals.inbox(u) : [],
       this.db.one(`SELECT u.totp_enabled, u.phone, u.expires_at, coalesce(bool_or(r.requires_mfa), false) AS mfa_required
