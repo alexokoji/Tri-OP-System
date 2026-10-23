@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# First install on the server. Run from the repository folder:   cd deploy/aws && ./install.sh [your.domain.com] [--real]
+# First install on the server. Run from the repository folder:   cd deploy/aws && ./install.sh [your.domain.com] [--demo]
 #   no domain  -> uses <this server's public IP>.sslip.io, which gets a free HTTPS certificate with no domain purchase
-#   --real     -> real-data mode (no demo data, two-factor on). Without it you get the demo system for client testing.
+#   (default)  -> a clean system: a normal sign-in form, no demo data. You are asked for the company name and the first
+#                 Super Administrator, who then creates everyone else under Admin console > Users.
+#   --demo     -> fills the system with made-up demo data and lists demo logins on the sign-in screen (for showcasing only).
 # Safe to run again: an existing .env (and its secrets) is kept.
 . "$(dirname "$0")/lib.sh"
 need_docker
 
-domain=""; real=false
-for a in "$@"; do case "$a" in --real) real=true;; -*) echo "Unknown option $a"; exit 2;; *) domain="$a";; esac; done
+domain=""; demo=false
+for a in "$@"; do case "$a" in --demo) demo=true;; --real) ;; -*) echo "Unknown option $a"; exit 2;; *) domain="$a";; esac; done
 
+fresh=false
 if [ ! -f .env ]; then
+  fresh=true
   cp .env.example .env; chmod 600 .env
   gen() { openssl rand -hex 24; }
   env_set DB_PASSWORD "$(gen)"; env_set JWT_SECRET "$(gen)"; env_set DATA_ENCRYPTION_KEY "$(gen)"
@@ -25,7 +29,8 @@ elif [ -z "$(env_get DOMAIN)" ]; then
   env_set DOMAIN "$(echo "$ip" | tr . -).sslip.io"
 fi
 env_set PUBLIC_BASE_URL "https://$(env_get DOMAIN)"
-if $real; then env_set DEMO_MODE false; env_set MFA_ENFORCE true; fi
+# The mode is chosen on the first install only; running this again never switches a system between demo and clean.
+if $fresh; then if $demo; then env_set DEMO_MODE true; env_set MFA_ENFORCE false; else env_set DEMO_MODE false; env_set MFA_ENFORCE true; fi; fi
 
 echo "Building and starting (the first build takes 5 to 10 minutes on a small server)..."
 $DC up -d --build
@@ -36,8 +41,23 @@ here=$(pwd)
 ( crontab -l 2>/dev/null | grep -v "$here/backup.sh" || true; echo "30 2 * * * $here/backup.sh >> \$HOME/backups/backup.log 2>&1" ) | crontab -
 mkdir -p "$HOME/backups"
 
+# A clean system needs its company and first Super Administrator.
+if [ "$(env_get DEMO_MODE)" != true ] && [ "$($DC exec -T db psql -U triop -d triop -tAc 'select count(*) from companies' 2>/dev/null | tr -d '[:space:]')" = 0 ]; then
+  echo
+  if [ -t 0 ]; then
+    echo "Now the company and the first Super Administrator (they create everyone else in the app)."
+    read -r -p "Company name [Triconna Real Estate]: " cn; cn=${cn:-Triconna Real Estate}
+    read -r -p "Short company code [TRC]: " cc; cc=${cc:-TRC}
+    read -r -p "Administrator's full name: " an
+    read -r -p "Administrator's email: " ae
+    ./first-install.sh --company-name "$cn" --company-code "$cc" --admin-name "$an" --admin-email "$ae"
+  else
+    echo "Run ./first-install.sh --help to create the company and the first Super Administrator."
+  fi
+fi
+
 echo
 echo "Tri-OP is running:  https://$(env_get DOMAIN)/app/"
 if [ "$(env_get DEMO_MODE)" = true ]; then echo "Demo mode: pick an account on the sign-in screen (password TriOP-Demo-2026!)."
-else echo "Real mode: now create the company and the first administrator with  ./first-install.sh --help"; fi
+else echo "Sign in with the Super Administrator details printed above."; fi
 echo "Keep a copy of .env somewhere safe (password manager). DATA_ENCRYPTION_KEY cannot be recovered if lost."

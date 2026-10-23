@@ -199,7 +199,10 @@ cd Tri-OP-System/deploy/aws
 What it does: creates `.env` with new random secrets, works out your address as `3-250-10-20.sslip.io`, builds the app (5 to 10 minutes on a small server; this is normal), starts everything, and installs the nightly backup job. At the end it prints the address.
 
 - **With your own domain:** first create a DNS **A record** pointing the name (for example `ops.yourcompany.com`) to the Elastic IP, wait a few minutes, then run `./install.sh ops.yourcompany.com`.
-- **For real data instead of the demo:** add `--real` (for example `./install.sh ops.yourcompany.com --real`), then do step 6f.
+- **What the installer asks:** it installs a **clean system** with a normal sign-in form and no demo data. When the app is running it asks for the company name, a short code (for example `TRC`) and the **first Super Administrator's** name and email. It prints a one-time password for that person.
+- **Only for showing off made-up data:** `./install.sh --demo` fills the system with demo data and lists demo logins on the sign-in screen. Do not use it for the real client test.
+
+The first sign-in: open the address, enter that email and password, set up an authenticator app when asked (two-factor is required for administrators), and change the password. From then on the Super Administrator creates everyone else under **Admin console, Users, Add user**: choose their roles, department and manager, and the app shows a temporary password to give them. Create a **second** Super Administrator straight away, so one lost phone cannot lock you out.
 
 ### 6e. Turn on backups to S3
 
@@ -217,32 +220,20 @@ You should see `copied to s3://your-bucket` and `backup finished`. Open the buck
 
 > **Save a copy of `.env` in a password manager now** (`cat .env`). It holds `DATA_ENCRYPTION_KEY`, which protects salary, ID and bank details. Without it a backup cannot be read.
 
-### 6f. Real data only: create the company and the first administrator
-
-```bash
-./first-install.sh --company-name "Triconna Real Estate" --company-code TRC \
-    --admin-name "Ada Admin" --admin-email ada@triconna.com
-```
-
-It prints a one-time password. Sign in at the address, set up the authenticator app when asked, change the password, then create everyone else under **Admin console, Users**. Create a **second** Super Administrator straight away, so one lost phone cannot lock you out.
-
 ---
 
 ## 7. Check it works and share it with the client
 
 1. Open the address printed by the installer, for example `https://3-250-10-20.sslip.io/app/`. The first load can take up to a minute while the certificate is issued; refresh once if you see a warning.
-2. **Demo mode:** pick any account on the sign-in screen (password `TriOP-Demo-2026!`). Click through a few pages.
+2. You see a normal **sign-in form** (email and password), with no list of demo users. Sign in as the Super Administrator, then open **Admin console, Users, Add user** and create a test user for yourself. Sign in as that user in a private window to see their view.
 3. Open `/docs` on the same address to see the API documentation, and `/health` to see `"status":"ok"`.
 4. Run `./status.sh` on the server: all three containers should say *running* / *healthy*, and `Health:` should print the JSON.
 
 ### Who can see the test site?
 
-The address is on the public internet, and in demo mode anyone who finds it can read the demo logins (the data is made up, but it is your server). Choose one:
+The address is on the public internet, but nobody can get past the sign-in form without an account the Super Administrator created, and administrators need an authenticator app as well. If you want to narrow it further, in the `triop-sg` security group change the **HTTPS 443** source from Anywhere to the client's and your office addresses. Keep port **80** open (the certificate needs it).
 
-- **Keep the demo list, share the link only with the client.** Simplest. Fine for a short test.
-- **Hide the demo accounts from the sign-in screen:** in `.env` set `HIDE_DEMO_ACCOUNTS=true`, run `docker compose up -d`, and give the client the individual email and password yourself.
-- **Limit who can reach it:** in the `triop-sg` security group, change the **HTTPS 443** source from Anywhere to the client's and your office addresses. Keep port **80** open (the certificate needs it).
-- **Use real mode** (step 6f) and give the client their own accounts.
+Giving the client access: create their accounts under **Admin console, Users**, choosing the roles they should see (the app shows a temporary password to pass on).
 
 ---
 
@@ -258,8 +249,7 @@ All commands run on the server in `Tri-OP-System/deploy/aws`.
 | Read the app's log | `docker compose logs -f --tail=100 app` (Ctrl+C to stop) |
 | Restart the app | `docker compose restart app` |
 | Restart everything | `docker compose up -d` |
-| Start empty again (demo) | `./wipe-data.sh` (asks you to type the server name; takes a backup first) |
-| Switch from demo to real data | `./wipe-data.sh --real`, then step 6f |
+| Start completely empty again | `./wipe-data.sh --real`, then `./first-install.sh --help` (asks you to type the server name; takes a backup first) |
 
 After a server reboot everything starts by itself.
 
@@ -303,7 +293,7 @@ The package is the same; you run steps 3 to 7 in **Triconna's** account. Decide 
 
 ### Decision: carry the test data across, or start clean?
 
-- **Start clean (recommended for go-live).** The test month holds demo or trial entries. Install on the new server with `./install.sh their.domain --real`, run step 6f, and enter or import the real data (**Admin console, Data administration** has the import tools for the old sheets). Nothing from the test month is carried across, which is usually what you want.
+- **Start clean (recommended for go-live).** The test month holds demo or trial entries. Install on the new server with `./install.sh their.domain`, which asks for the company and the first Super Administrator, and enter or import the real data (**Admin console, Data administration** has the import tools for the old sheets). Nothing from the test month is carried across, which is usually what you want.
 - **Carry the data across.** Use this if the client has entered real information during the test month that must survive.
 
 ### Carry-over procedure
@@ -326,7 +316,7 @@ The package is the same; you run steps 3 to 7 in **Triconna's** account. Decide 
 
 ### Go-live checklist for Triconna
 
-- [ ] Real mode (`DEMO_MODE=false`), two-factor on (`MFA_ENFORCE=true`).
+- [ ] Clean system (`DEMO_MODE=false`), two-factor on (`MFA_ENFORCE=true`): this is what `./install.sh` sets up by default.
 - [ ] Two Super Administrators, each with an authenticator app.
 - [ ] Their domain, HTTPS working, `PUBLIC_BASE_URL` correct.
 - [ ] Email and SMS providers configured and a test message received.
