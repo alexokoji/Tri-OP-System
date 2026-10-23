@@ -1,0 +1,71 @@
+# Tri-OP on one small server: the app, its PostgreSQL database, and Caddy (automatic HTTPS).
+# Start it with ./install.sh (first time) or ./update.sh (later). Settings come from the .env file next to this one.
+name: triop
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: triop
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is missing from .env}
+      POSTGRES_DB: triop
+    # Small settings for a 1 GB server.
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=40", "-c", "work_mem=4MB", "-c", "effective_cache_size=384MB"]
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U triop -d triop"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: &logs
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://triop:${DB_PASSWORD}@db:5432/triop
+      PORT: "3000"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /data/files
+      DB_POOL_MAX: "8"
+      NODE_OPTIONS: --max-old-space-size=384
+    volumes:
+      - files:/data/files
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+    logging: *logs
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app: { condition: service_started }
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is missing from .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    logging: *logs
+
+volumes:
+  dbdata:
+  files:
+  caddydata:
+  caddyconfig:

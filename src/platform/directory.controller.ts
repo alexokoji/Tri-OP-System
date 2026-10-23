@@ -35,6 +35,6 @@ export class DirectoryController {
   /** Demo sign-in cards for the login screen; empty unless the server runs in demo mode. */
   @Public() @Get('public/demo-accounts')
   demoAccounts() {
-    return cfg.demoMode ? { password: DEMO_PASSWORD, accounts: DEMO_USERS } : { password: null, accounts: [] };
+    return cfg.demoMode && !cfg.hideDemoAccounts ? { password: DEMO_PASSWORD, accounts: DEMO_USERS } : { password: null, accounts: [] };
   }
 }

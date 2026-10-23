@@ -10,6 +10,7 @@ import { Public } from './auth/decorators';
 export class PreviewController {
   @Public() @Get() @Header('content-type', 'text/html; charset=utf-8')
   home() {
+    const showDemo = cfg.demoMode && !cfg.hideDemoAccounts;
     const rows = DEMO_USERS.map((u) => `<tr><td><code>${u.email}</code></td><td>${u.name}</td><td>${u.role}</td></tr>`).join('');
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tri-OP backend preview</title>
@@ -30,7 +31,7 @@ ol li{margin:4px 0}.tbl{overflow-x:auto}
 <main><div class="wrap">
 <p>This is the live backend of the Tri-OP Management System running on synthetic data. Use the interactive API explorer to try the real endpoints with the demo accounts below.</p>
 <p><a class="btn" href="/app/">Open the web app</a><a class="btn" href="/docs">Open the API explorer</a><a class="btn" href="/health">Health</a><a class="btn" href="/openapi.json">OpenAPI spec</a></p>
-${cfg.demoMode ? '' : '<p class="warn">Demo accounts are disabled in this environment.</p>'}
+${showDemo ? '' : '<p class="warn">Demo accounts are disabled in this environment.</p>'}
 <h2>What is working so far</h2>
 <div class="card"><ul>
 <li><b>Platform:</b> multi-company tenancy (row-level security), sign-in with 2FA, roles and permissions as data, data scopes (own / team / department / company), approvals with delegation, tamper-evident audit log, sequential numbering, notifications.</li>
@@ -47,8 +48,8 @@ ${cfg.demoMode ? '' : '<p class="warn">Demo accounts are disabled in this enviro
 <li>Check <code>GET /accounting/trial-balance</code> and, as <code>coo@triconna.demo</code>, <code>GET /dashboards/executive</code>.</li>
 </ol>
 <h2>Demo accounts</h2>
-<p>Password for all: <code>${cfg.demoMode ? DEMO_PASSWORD : '(disabled)'}</code>. Two-factor sign-in is switched off in the preview so you can log in quickly.</p>
-<div class="card tbl"><table><tr><th>Email</th><th>Name</th><th>Role</th></tr>${cfg.demoMode ? rows : ''}</table></div>
+<p>Password for all: <code>${showDemo ? DEMO_PASSWORD : '(disabled)'}</code>. Two-factor sign-in is switched off in the preview so you can log in quickly.</p>
+<div class="card tbl"><table><tr><th>Email</th><th>Name</th><th>Role</th></tr>${showDemo ? rows : ''}</table></div>
 <p class="warn">Preview data is synthetic and resets when the server restarts.</p>
 </div></main></body></html>`;
   }

@@ -75,6 +75,6 @@ export class ProvisioningService {
     }
     await this.db.query(
       `UPDATE companies SET settings = $2::jsonb || settings WHERE id = $1`,
-      [cid, JSON.stringify({ reservation_days: 7, assignment_mode: 'round_robin', stale_lead_hours: 24, realtor_protection_days: 30, work_start: '08:30', late_grace_minutes: 0, utc_offset_minutes: 60, doc_expiry_alert_days: 30, ops_escalate_manager_hours: 24, ops_escalate_hod_hours: 72, cx_hours: { start: '08:30', end: '17:30' }, cx_auto_close_days: 3, public_base_url: 'https://app.triconna.example', office_networks: [], web_form_key: randomBytes(16).toString('hex') })]);
+      [cid, JSON.stringify({ reservation_days: 7, assignment_mode: 'round_robin', stale_lead_hours: 24, realtor_protection_days: 30, work_start: '08:30', late_grace_minutes: 0, utc_offset_minutes: 60, doc_expiry_alert_days: 30, ops_escalate_manager_hours: 24, ops_escalate_hod_hours: 72, cx_hours: { start: '08:30', end: '17:30' }, cx_auto_close_days: 3, public_base_url: (process.env.PUBLIC_BASE_URL || 'https://app.triconna.example').replace(/\/$/, ''), office_networks: [], web_form_key: randomBytes(16).toString('hex') })]);
   }
 }
