@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && mkdir -p dist/src/db && cp -r src/db/migrations dist/src/db/",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/db/migrations','dist/src/db/migrations',{recursive:true})\"",
     "start": "node dist/src/main.js",
     "start:demo": "DEMO_MODE=true MFA_ENFORCE=false node dist/src/main.js",
     "dev": "npm run build && npm run start:demo",
