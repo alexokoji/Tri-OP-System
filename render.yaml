@@ -1,21 +1,36 @@
-# One-click preview on Render (Blueprint). Data is synthetic and in-memory; add DATABASE_URL to persist.
+# One-click preview on Render (Blueprint): the web app plus a managed PostgreSQL database, so data survives restarts.
+# The data is synthetic (DEMO_MODE seeds sample companies, people and records on the first start).
+# Open the app at <your-url>/app/ ; the API explorer is at <your-url>/docs.
+databases:
+  - name: tri-op-db
+    plan: free
+    databaseName: triop
+    user: triop
+
 services:
   - type: web
-    name: tri-op-backend-preview
+    name: tri-op
     runtime: docker
     plan: free
     healthCheckPath: /health
     envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tri-op-db
+          property: connectionString
       - key: DEMO_MODE
         value: "true"
       - key: MFA_ENFORCE
         value: "false"
       - key: JWT_SECRET
         generateValue: true
+      - key: DATA_ENCRYPTION_KEY
+        generateValue: true
       - key: TRIPAY_WEBHOOK_SECRET
         generateValue: true
-      # For a real installation, also set (see docs/files-email-sms.md):
+      # For a real installation, also set (see docs/files-email-sms.md and docs/channels.md):
       #   STORAGE_DRIVER=s3 with S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION (and S3_ENDPOINT for non-AWS stores)
       #   EMAIL_DRIVER=smtp|sendgrid with its credentials, EMAIL_FROM
       #   SMS_DRIVER=termii|africastalking|twilio with its credentials, SMS_SENDER_ID
+      #   WhatsApp, Google Drive and Meet: see docs/channels.md
       #   MESSAGING_WEBHOOK_SECRET (long random string) if delivery reports are used

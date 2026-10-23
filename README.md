@@ -68,12 +68,14 @@ Every requirement in the Developer Brief (P1, P2 and P3) is built, backend and s
 
 The web interface in [`frontend/`](frontend/README.md) covers all of the above and is served at `/app`.
 
-## Preview deployment
+## Putting it online (preview for a client)
 
-The preview runs this code with the embedded demo database, so **its data is synthetic and resets when the server restarts**. To keep data permanently, set `DATABASE_URL` to a managed PostgreSQL database; migrations run automatically on start.
+The app is one container: the API, and the web interface at `/app`. Data is synthetic when `DEMO_MODE=true` (sample company, people and records are created on the first start, and the sign-in page lists the demo accounts).
 
-Ways to host it (all read the repo's `master` branch):
+**Use a real PostgreSQL database (`DATABASE_URL`).** Without one the server uses an embedded database that lives inside the process: it needs about 700 MB of memory and its data is lost on every restart or redeploy. With PostgreSQL the server uses about 170 to 230 MB, starts in a few seconds, and keeps its data. This path has been checked with a clean production install against PostgreSQL 16 as an ordinary database owner (not a superuser) with the right to create one role (`CREATEROLE`), through a full page-by-page test for every demo role and a restart that kept the data and did not duplicate the demo content. The database user must be allowed to create the `triop_app` role on the first start; if your host's user cannot, the first start stops with a role error.
 
-- **Render:** *New → Blueprint*, pick this repo; `render.yaml` sets everything up. The URL it gives you shows the preview page and `/docs`.
-- **Any container host** (Fly.io, Railway, Azure/AWS container services): build the `Dockerfile`, set `DEMO_MODE=true`, `MFA_ENFORCE=false`, `JWT_SECRET`.
-- **Vercel:** `vercel.json` and `api/index.js` are included. Note that serverless instances each hold their own demo database, so a container host is the better choice for a shared preview.
+- **Render (easiest):** *New → Blueprint*, pick this repository (it reads `master`). `render.yaml` creates the web service and a free PostgreSQL database, wires them together and generates the secrets. Open `https://<your-service>.onrender.com/app/`. Notes: Render's free web service sleeps after about 15 minutes without traffic (the first visit then takes a few seconds), and its free database is deleted after 30 days; use the paid plans for anything you want to keep.
+- **Any container host** (Fly.io, Railway, Azure or AWS container services): build the `Dockerfile`, add a PostgreSQL database, and set `DATABASE_URL`, `DEMO_MODE=true`, `MFA_ENFORCE=false`, `JWT_SECRET` and `DATA_ENCRYPTION_KEY` (long random strings), plus `TRIPAY_WEBHOOK_SECRET`.
+- **Vercel is not recommended:** `vercel.json` is included for a quick API check, but serverless instances each start their own database and the app's background jobs (reminders, scheduled reports, WhatsApp delivery) need a long-running process.
+
+For production (real data), set `DEMO_MODE` off, `MFA_ENFORCE` on, real secrets, and the storage, email and SMS settings in `docs/files-email-sms.md` and `docs/channels.md`. Keep `DATA_ENCRYPTION_KEY` safe: losing it makes the encrypted salary, ID and bank data unreadable.
