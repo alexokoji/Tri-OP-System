@@ -3,13 +3,13 @@
 function admTemplates() {
   const canEdit = perm('documents', 'templates');
   const tpls = DB.q('templates'), docs = DB.q('docsLog'); const edited = tpls.filter(t => !t.isDefault).length, voided = docs.filter(d => d.status === 'void').length;
-  const fields = MERGE_FIELDS.map(f => `<code title="${esc(f.about)}">{{${esc(f.field)}}}</code>`).join(' ');
+  const fields = MERGE_FIELDS.slice(0, 6).map(f => `<code title="${esc(f.about)}">{{${esc(f.field)}}}</code>`).join(' ');
   const kpis = admKpis(
     tile({ ic: 'file', title: 'Document templates', value: tpls.length, unit: 'templates', sub: `${edited} with edited wording · ${tpls.length - edited} standard` }),
     tile({ cls: 'lime', ic: 'receipt', title: 'Documents issued', value: docs.length, unit: 'documents', sub: `${docs.length - voided} valid` }),
     admDark({ ic: 'shield', title: voided ? `${voided} ${voided === 1 ? 'document was' : 'documents were'} withdrawn` : 'No document has been withdrawn', sub: 'Anyone who scans the QR code sees whether a document is genuine.' }));
   const list = card('Templates', tpls.length ? tpls.map(t => lrow({ ic: 'file', tone: t.isDefault ? 'sage' : '', title: esc(t.name), sub: esc(textOf(t.body).slice(0, 110)) + '…', right: `<span class="tag">${esc(t.type)}</span> ${spill(t.isDefault ? 'Standard' : 'Edited', t.isDefault ? 'mute' : 'ok')}`, act: canEdit ? 'tpl.open' : '', data: `data-id="${esc(t.id)}"` })).join('') : emptyState('No templates yet.', 'file'), { ic: 'file' });
-  return kpis + admNote('file', `Branded documents (offer letters, allocation letters, receipts) are made on the server from these templates as PDF with a QR code. Merge fields such as ${fields.split(' ').slice(0, 6).join(' ')} are filled in when a document is issued.`)
+  return kpis + admNote('file', `Branded documents (offer letters, allocation letters, receipts) are made on the server from these templates as PDF with a QR code. Merge fields such as ${fields} are filled in when a document is issued.`)
     + list
     + `<div class="adm-gap">${table({ id: 'docs', title: 'Issued documents', rows: () => DB.q('docsLog').slice().sort(by(d => d.ts, -1)), ps: 10, ph: 'Search by code, client or sale', onRow: d => openDoc(d.code),
       filters: [{ k: 'type', l: 'Type', o: uniq(DB.q('docsLog').map(d => d.type)).map(t => [t, capWords(t)]), get: d => d.type }, { k: 'status', l: 'Status', o: [['valid', 'Valid'], ['void', 'Withdrawn']], get: d => d.status }],

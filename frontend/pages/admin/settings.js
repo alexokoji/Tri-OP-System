@@ -7,19 +7,19 @@ function admSettings() {
   const vals = { reservationDays: S('reservationDays'), secondApprovalAmount: S('secondApprovalAmount'), lateTime: S('lateTime'), staleLeadHours: S('staleLeadHours'), followupHours: S('followupHours'), collMgr: S('collectionsManagerDays'), collHod: S('collectionsHodDays'), collDefault: S('collectionsDefaultDays'), realtorStallDays: S('realtorStallDays'), protectionDays: S('protectionDays'), assignRule: S('assignRule') || 'round-robin', vatRate: S('vatRate'), whtRate: S('whtRate'), cr_a: c.Associate, cr_m: c.Maverick, cr_r: c.Referral, officeIp: S('officeIp'), retentionDays: S('retentionDays'), address: co.company_address || '', verifyUrl: co.verify_base_url || '' };
   const F = n => fields.find(f => f.n === n);
   const group = (title, ic, names, extra = '') => card(title, formHtml(names.map(F), vals, 'st') + extra, { ic });
-  const forms = group('Sales and reservations', 'target', ['reservationDays', 'assignRule', 'staleLeadHours', 'realtorStallDays', 'protectionDays'])
-    + group('Payments and tax', 'coins', ['secondApprovalAmount', 'vatRate', 'whtRate'])
+  const colA = group('Sales and reservations', 'target', ['reservationDays', 'assignRule', 'staleLeadHours', 'realtorStallDays', 'protectionDays'])
     + group('Collections', 'clock', ['followupHours', 'collMgr', 'collHod', 'collDefault'])
-    + group('Commission rates', 'trend', ['cr_a', 'cr_m', 'cr_r'], '<p class="small muted" style="margin-top:10px">Commission rates take effect on Tri-Pay once the Commission Distribution Policy (TR-POL-COM-001) values are agreed; Tri-OP keeps them for reference and reports.</p>')
-    + group('Workplace and chat', 'building', ['lateTime', 'officeIp', 'retentionDays'])
     + group('Shown on letters and receipts', 'file', ['address', 'verifyUrl']);
+  const colB = group('Payments and tax', 'coins', ['secondApprovalAmount', 'vatRate', 'whtRate'])
+    + group('Commission rates', 'trend', ['cr_a', 'cr_m', 'cr_r'], '<p class="small muted" style="margin-top:10px">Commission rates take effect on Tri-Pay once the Commission Distribution Policy (TR-POL-COM-001) values are agreed; Tri-OP keeps them for reference and reports.</p>')
+    + group('Workplace and chat', 'building', ['lateTime', 'officeIp', 'retentionDays']);
   const seqCard = card('Numbering sequences', `<p class="small muted" style="margin-bottom:8px">The prefix, the number of digits and whether the count starts again each financial year (1 July) can be changed. Numbers already issued are never reused: the next number can only go up.</p>` + table({ id: 'seqs', title: 'Numbering', rows: () => DB.q('seqs'), export: false, ps: 20, cols: [{ k: 'name', l: 'Sequence', r: s => esc(s.name) }, { k: 'format', l: 'Format', r: s => `<code>${esc(s.prefix)}${s.policy === 'never' ? '' : '-FY'}-${'0'.repeat(Math.max(0, s.pad - 1))}1</code>`, x: s => s.prefix }, { k: 'policy', l: 'Restarts', r: s => s.policy === 'never' ? 'Never' : 'Each year', x: s => s.policy }, { k: 'last', l: 'Last used', num: true }, { k: 'nextNo', l: 'Next number', r: s => `<code>${esc(s.nextNo)}</code>`, x: s => s.nextNo }, { k: 'a', l: '', r: s => can('admin.config') ? `<button class="btn sm" data-act="seq.edit" data-id="${esc(s.id)}">Change</button>` : '', x: () => '' }] }), { ic: 'tag' });
   const slaCard = card('SLA hours', `<div class="adm-sla">${['Urgent', 'High', 'Medium', 'Low'].map(p => `<div class="lrow"><span class="lead sage">${icon('clock')}</span><div class="lm"><b>${p}</b></div><div class="rt">${sla[p]} h</div></div>`).join('')}</div><p class="small muted" style="margin-top:8px">Edit these on Customer experience → SLA.</p>`, { ic: 'clock' });
   const kpis = admKpis(
     tile({ cls: 'lime', ic: 'settings', title: 'Company settings', value: '<span class="adm-name">' + esc(company().name) + '</span>', sub: 'Settings are per company.' }),
     tile({ ic: 'tag', title: 'Numbering sequences', value: DB.q('seqs').length, unit: 'sequences', sub: 'The next number can only go up' }),
     admDark({ ic: 'mail', title: `${DB.q('schedules').filter(x => x.active).length} scheduled ${DB.q('schedules').filter(x => x.active).length === 1 ? 'report' : 'reports'} running`, sub: 'Compiled from the live figures and emailed at the time set.' }));
-  return kpis + `<div class="grid g2 adm-set" style="align-items:start"><div class="stack" id="setform">${forms}</div><div class="stack">${seqCard}${schedulesCard()}${slaCard}</div></div>${admBar('adm-setbar', 'adm.setdiscard', 'set.save')}`;
+  return kpis + `<div class="grid g2 adm-set" id="setform" style="align-items:start"><div class="stack">${colA}</div><div class="stack">${colB}</div></div><div class="stack adm-gap">${seqCard}${schedulesCard()}${slaCard}</div>${admBar('adm-setbar', 'adm.setdiscard', 'set.save')}`;
 }
 ACT['set.save'] = () => {
   if (!can('admin.config')) return toast('Only an administrator can change settings.', 'bad');

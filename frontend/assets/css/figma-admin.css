@@ -119,7 +119,8 @@
 
 /* ---------- settings ---------- */
 .pg-adm .adm-set .fgrid{gap:14px 12px}
-.pg-adm .adm-sla .lrow{margin-bottom:8px}
+.pg-adm .adm-sla{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.pg-adm .adm-sla .lrow{margin:0}
 
 /* ---------- action cards (data administration) ---------- */
 .pg-adm .adm-qls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -137,6 +138,10 @@
 /* ---------- integrations ---------- */
 .pg-adm .lrow .rt .btn{margin-left:6px}
 .pg-adm .lrow .lead.dark{background:var(--ever);color:#fff}
+
+/* grid children may shrink, so a wide table scrolls inside its card instead of widening the page */
+.pg-adm .grid>*{min-width:0}
+@media(max-width:1200px){.pg-adm .g21{grid-template-columns:minmax(0,1fr)}}
 
 /* ---------- narrow screens ---------- */
 @media(max-width:860px){
