@@ -1,1 +1,114 @@
-/* Figma restyle: dash pages. Only this area's selectors go here (prefix them with .pg-dash or the page's own classes). */
+/* Figma restyle: dash pages (dashboards, My work, Notifications, Search).
+   Only this area's selectors go here: everything is scoped under .pg-dash so other areas cannot collide. */
+
+/* ---------- layout: a wide column of cards beside a narrow column of action cards ---------- */
+.pg-dash .dx{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+.pg-dash .dx>.stack{min-width:0}
+.pg-dash .gt3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pg-dash .gt4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.pg-dash .g2{align-items:stretch}
+.pg-dash .card .ch h3{white-space:nowrap}
+.pg-dash .tile{min-height:176px}
+.pg-dash .tile .th>span:not(.ci):not(.pc){white-space:normal;overflow:visible}
+.pg-dash .tile .small{line-height:1.4}
+.pg-dash .tile .caps{margin-top:2px}
+
+/* small chips used on tiles, cards and action cards */
+.pg-dash .dMchip{display:inline-flex;align-items:center;height:24px;padding:0 11px;border-radius:999px;background:#fff;color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap;margin:2px 4px 2px 0}
+.pg-dash .dMchip.lime{background:var(--lawn);color:var(--ink)}
+.pg-dash .dMchip.tea{background:var(--tea);color:var(--deep)}
+.pg-dash .dMchip.dark{background:var(--ever);color:#fff}
+.pg-dash .dMchip.dash{background:transparent;border:1.5px dashed #A9BFA9;color:var(--muted);height:26px}
+.pg-dash .tile.lime .dMchip{background:rgba(255,255,255,.6)}
+.pg-dash .card .ch .dMchip{margin:0 0 0 auto}
+.pg-dash .card .ch .dMchip+.btn.sm{margin-left:8px}
+.pg-dash .card .ch .seg{margin-left:auto}
+
+/* dark summary tile */
+.pg-dash .sumtile{display:flex;flex-direction:column}
+.pg-dash .sumtile .stext{color:#C9DAD0;font-size:13.5px;line-height:1.5;margin:14px 0 14px;font-weight:500}
+.pg-dash .sumtile .big{margin:14px 0 6px}
+.pg-dash .sumtile .big small{color:#9fb7a8;font-size:16px;font-weight:500}
+.pg-dash .sumtile .srows{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
+.pg-dash .sumtile .srows>div{display:flex;justify-content:space-between;gap:12px;align-items:center;background:rgba(255,255,255,.08);border-radius:999px;padding:9px 16px;font-size:13px;transition:background .2s,transform .2s var(--ease)}
+.pg-dash .sumtile .srows>div:hover{background:rgba(255,255,255,.15);transform:translateX(3px)}
+.pg-dash .sumtile .srows span{color:#B4CABB}
+.pg-dash .sumtile .srows b{color:#fff}
+.pg-dash .sumtile .btn.wht{margin-top:auto;background:#fff;color:var(--ink);border:0;height:46px;justify-content:center;font-weight:700;width:100%}
+.pg-dash .sumtile .btn.wht:hover{background:var(--lawn)}
+
+/* action cards (the narrow column) */
+.pg-dash .acards2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pg-dash .dAcard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--card);border:0;border-radius:var(--r-card);padding:16px 18px;color:var(--ink);position:relative;cursor:pointer;font:inherit;transition:transform .3s var(--ease),box-shadow .3s var(--ease),background .25s}
+.pg-dash .dAcard .ci{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none;color:var(--ever);transition:transform .35s var(--spring),background .25s,color .25s}
+.pg-dash .dAcard .ci svg{width:18px;height:18px}
+.pg-dash .dAcard .am{min-width:0;flex:1}
+.pg-dash .dAcard b{display:block;font-weight:700;font-size:14px}
+.pg-dash .dAcard .d{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.35;font-weight:500}
+.pg-dash .dAcard .ach{display:block;margin-top:8px}
+.pg-dash .dAcard .ar{position:absolute;right:16px;top:16px;color:var(--muted);transition:transform .3s var(--ease),color .2s}
+.pg-dash .dAcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-2);background:color-mix(in srgb,var(--tea) 55%,var(--card))}
+.pg-dash .dAcard:hover .ci{transform:rotate(-10deg) scale(1.1);background:var(--tea)}
+.pg-dash .dAcard:hover .ar{transform:translate(3px,-3px);color:var(--ink)}
+.pg-dash .dAcard:active{transform:translateY(-1px) scale(.99)}
+.pg-dash .dAcard.sq{flex-direction:column;align-items:flex-start;gap:12px;min-height:132px;padding:16px}
+.pg-dash .dAcard.sq .am{flex:none;width:100%}
+.pg-dash .dAcard.dark{background:var(--ever);color:#fff}
+.pg-dash .dAcard.dark .ci{background:rgba(255,255,255,.12);color:var(--lawn)}
+.pg-dash .dAcard.dark .d,.pg-dash .dAcard.dark .ar{color:#9fb7a8}
+.pg-dash .dAcard.dark:hover{background:#0A2A19}
+.pg-dash .dAcard.dark:hover .ci{background:var(--lawn);color:var(--ever)}
+.pg-dash .dAcard.dark:hover .ar{color:#fff}
+.pg-dash .dAcard .am{padding-right:18px}
+
+/* horizontal pill rows: label, bar, count (CRM pipeline, lead sources) */
+.pg-dash .dHrows{display:flex;flex-direction:column;gap:10px}
+.pg-dash .dHrows.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 36px}
+.pg-dash .dHrows .dhr{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) auto;align-items:center;gap:14px;font-size:13px;font-weight:600;color:var(--ink);min-height:26px}
+.pg-dash .dHrows.cols2 .dhr{grid-template-columns:minmax(72px,30%) minmax(0,1fr) auto}
+.pg-dash .dHrows .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-dash .dHrows .tr{height:22px;border-radius:999px;background:#fff;overflow:hidden;display:block}
+.pg-dash .dHrows .tr i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--ever);animation:growx .9s var(--ease) both;animation-delay:calc(var(--k,0)*60ms + .15s);transition:filter .2s}
+.pg-dash .dHrows.lime .tr i{background:var(--lawn)}
+.pg-dash .dHrows .dhr.warn .tr i{background:var(--harvest)}
+.pg-dash .dHrows .ct{text-align:right;min-width:36px;font-weight:700;font-variant-numeric:tabular-nums}
+.pg-dash .dHrows .dhr:hover .tr i{filter:brightness(1.25)}
+.pg-dash a.dhr:hover .lb{text-decoration:underline}
+
+/* chart cards */
+.pg-dash .pbars{height:260px}
+.pg-dash .pbars .xl{max-width:100%;overflow:hidden;text-overflow:ellipsis;flex:none}
+.pg-dash .pbars .pb .bar{min-height:24px}
+.pg-dash .legend span{font-weight:600}
+
+/* filter card: chips on top, four white figure boxes below */
+.pg-dash .dfilter{margin-bottom:14px;gap:10px;flex-wrap:wrap}
+.pg-dash .dfilter .chip{background:#fff;border-color:transparent}
+.pg-dash .fstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.pg-dash .fstats>div{background:#fff;border-radius:20px;padding:13px 16px;transition:transform .25s var(--ease),box-shadow .25s}
+.pg-dash .fstats>div:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
+.pg-dash .fstats b{display:block;font-size:20px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.pg-dash .fstats span{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-top:2px}
+
+/* list rows inside cards: a status or amount at the right */
+.pg-dash .lrow .rt small{font-weight:600}
+.pg-dash .lrow .rt .pill{margin:0}
+
+@media(max-width:1200px){
+  .pg-dash .dx{grid-template-columns:minmax(0,1fr)}
+  .pg-dash .gt4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:900px){
+  .pg-dash .gt3{grid-template-columns:minmax(0,1fr)}
+  .pg-dash .fstats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pg-dash .dHrows.cols2{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:560px){
+  .pg-dash .gt4{grid-template-columns:minmax(0,1fr)}
+  .pg-dash .pbars{gap:4px;padding-left:34px}
+  .pg-dash .acards2{gap:10px}
+  .pg-dash .card .ch{flex-wrap:wrap}
+  .pg-dash .card .ch .seg{margin-left:0;width:100%}
+  .pg-dash .card .ch .seg button{flex:1;padding:0 8px}
+  .pg-dash .dHrows .dhr{grid-template-columns:minmax(64px,36%) minmax(0,1fr) auto;gap:10px}
+}
