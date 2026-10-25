@@ -1,1 +1,123 @@
-/* Figma restyle: finance pages. Only this area's selectors go here (prefix them with .pg-finance or the page's own classes). */
+/* Figma restyle: Finance and Accounting pages. Every selector is scoped under .pg-fin (set by fxPage in pages/finance/ui.js). */
+
+/* ---------- page rhythm ---------- */
+.pg-fin>.card,.pg-fin>.tcard,.pg-fin>.grid,.pg-fin>.fx-note,.pg-fin>.fx-noterow,.pg-fin>.cta{margin-bottom:16px}
+.pg-fin>.fx-seg,.pg-fin>.pagehead+.fx-seg{margin-bottom:18px}
+.pg-fin .fx-seg{display:flex;max-width:100%}
+.pg-fin .fx-seg .seg{max-width:100%}
+.pg-fin .fx-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-4px 0 16px}
+.pg-fin .fx-bar .fx-seg{margin:0}
+.pg-fin .fx-pair{align-items:start}
+.pg-fin .fx-tiles{align-items:stretch}
+.pg-fin .tile .big{overflow-wrap:anywhere}
+.pg-fin .tile .big small{color:inherit;opacity:.65}
+.pg-fin .tile.lime .small.muted,.pg-fin .tile.lime .muted{color:var(--deep)}
+.pg-fin .tile.lime .caps i.off{border-color:rgba(0,31,16,.45)}
+.pg-fin .tile .caps{margin-top:2px}
+
+/* ---------- note: round icon + text on a white pill card ---------- */
+.fx-note{display:flex;align-items:center;gap:14px;background:#fff;border:1.5px solid var(--line);border-radius:26px;padding:10px 20px 10px 10px;color:var(--ink);font-size:13.5px;font-weight:500;line-height:1.5;transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.fx-note:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
+.fx-note .lead{width:40px;height:40px;border-radius:50%;background:var(--tea);color:var(--ever);display:grid;place-items:center;flex:none}
+.fx-note .lead svg{width:18px;height:18px}
+.fx-note .nt{min-width:0;overflow-wrap:anywhere}
+.fx-note.warn .lead{background:var(--harvest);color:#fff}
+.fx-note.bad .lead{background:var(--err);color:#fff}
+.fx-note.ok .lead{background:var(--lawn)}
+.fx-noterow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.fx-noterow .fx-note{flex:1;min-width:260px;margin:0}
+.fx-noterow .btn{flex:none}
+
+/* ---------- table card header (round icon, title, count pill) ---------- */
+.fx-th{display:flex;align-items:center;gap:12px;padding:10px 10px 8px}
+.fx-th .ci{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;color:var(--ever);flex:none;transition:transform .35s var(--spring),background .25s}
+.fx-th .ci svg{width:18px;height:18px}
+.tcard:hover .fx-th .ci{transform:rotate(-8deg) scale(1.08);background:var(--tea)}
+.fx-th h3{font-size:16px;font-weight:700;letter-spacing:-.01em;margin:0}
+.fx-count{background:#fff;border-radius:999px;font-size:12px;font-weight:600;padding:5px 12px;white-space:nowrap}
+.card .ch .fx-count{margin-left:auto}
+
+/* ---------- capsule meter ---------- */
+.fx-caps{display:flex;gap:5px;height:16px;margin-top:8px;width:100%}
+.fx-caps i{flex:1;min-width:4px;border-radius:999px;background:var(--ever);animation:capin .5s var(--spring) both;animation-delay:calc(var(--k,0)*28ms + .15s);transition:filter .2s}
+.fx-caps i.off{background:transparent;border:1.5px dashed #A9BFA9}
+.fx-caps.warn i:not(.off){background:var(--harvest)}
+.lrow:hover .fx-caps i:not(.off){filter:brightness(1.25)}
+
+/* budget utilisation row: lead, text with the meter under it, percent, action */
+.fx-brow{align-items:center;gap:14px;padding:12px 16px}
+.fx-brow .lm{display:block}
+.fx-brow .lm b,.fx-brow .lm span{display:block}
+.fx-brow .rt{text-align:right;min-width:104px}
+.fx-brow .rt small{margin-top:3px}
+.fx-brow .btn{flex:none}
+
+/* ---------- confirm payments: one white card per payment ---------- */
+.fx-paygrid{gap:14px}
+.fx-pay{background:#fff;border-radius:24px;padding:16px 18px 18px;display:flex;flex-direction:column;gap:12px;transition:transform .28s var(--ease),box-shadow .28s var(--ease)}
+.fx-pay:hover{transform:translateY(-3px);box-shadow:var(--shadow-1)}
+.fx-pay-h{display:flex;align-items:center;gap:12px}
+.fx-pay-h .av{width:44px;height:44px;font-size:13px}
+.fx-pay-h .lm{flex:1;min-width:0}
+.fx-pay-h .lm b{display:block;font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-pay-h .lm span{display:block;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-pay-h .rt{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}
+.fx-pay-h .amt{font-size:22px;font-weight:500;letter-spacing:-.03em}
+.fx-pay .kv{background:var(--porcelain);border-radius:18px;padding:12px 14px;margin:0}
+.fx-pay .fx-proof{margin:0}
+.fx-pay .fx-proof img{border-radius:16px}
+.fx-pay-act{margin-top:2px}
+
+/* ---------- dark call-to-action (Tri-Pay simulator) ---------- */
+.fx-cta{min-height:220px;justify-content:flex-end;gap:0;align-items:flex-start;position:relative}
+.fx-cta .ci{position:absolute;left:24px;top:22px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);color:var(--lawn);display:grid;place-items:center}
+.fx-cta .ci svg{width:18px;height:18px}
+.fx-cta h3{font-size:26px;font-weight:500;letter-spacing:-.03em;margin:0 0 8px;max-width:420px}
+.fx-cta p{color:#B4CABB;max-width:440px;margin:0 0 16px;font-size:13.5px}
+.fx-cta .btn{background:var(--lawn);color:var(--ever)}
+
+.pg-fin .fx-wrapt .lm b{white-space:normal}
+.pg-fin .fx-pair>.cta{align-self:stretch}
+
+.fx-agetot{margin-top:12px;background:#fff;border-radius:20px;padding:12px 18px}
+.fx-acts{display:inline-flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.fx-checklist{display:flex;flex-direction:column}
+.fx-checklist label.lrow{cursor:pointer}
+.fx-checklist .lrow .lm span{white-space:normal}
+.fx-stmt .ch{margin-bottom:14px}
+
+.fx-stat+.prog{margin-bottom:12px}
+.fx-stmt .tbl tr:last-child th{color:var(--ink);font-size:14px;font-weight:700;padding-top:12px}
+.pg-acc-bank #tb-bank td:last-child{white-space:nowrap}
+
+/* ---------- misc ---------- */
+.fx-fy{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1.5px solid var(--line);border-radius:999px;padding:3px}
+.fx-fy b{padding:0 8px;font-weight:700;font-size:13px}
+.fx-fy .btn.sm{border-color:transparent}
+.fx-stat{margin-bottom:14px}
+.fx-stat b{font-size:30px;font-weight:500;letter-spacing:-.04em}
+.pg-fin .card .tbl td,.pg-fin .card .tbl th{font-size:13px}
+.pg-fin .card .tbl th[colspan]{font-size:12.5px;color:var(--ink);padding-top:14px}
+.pg-fin .stmt-chip{background:#fff;border-radius:999px;font-size:12px;font-weight:600;padding:5px 12px;white-space:nowrap}
+
+@media(max-width:700px){
+  .pg-fin .fx-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .pg-fin .fx-tiles>.tile:last-child:nth-child(odd){grid-column:1/-1}
+  .pg-fin .fx-tiles .tile{padding:16px;min-height:0;border-radius:24px}
+  .pg-fin .fx-tiles .tile .th{font-size:13px;gap:8px}
+  .pg-fin .fx-tiles .tile .th .ci{width:34px;height:34px}
+  .pg-fin .fx-tiles .tile .big{font-size:28px;margin:12px 0 8px}
+  .pg-fin .fx-tiles .caps{height:22px;gap:4px}
+  .pg-fin .fx-tiles .tile .th>span:not(.ci):not(.pc){white-space:normal;overflow:visible;line-height:1.2}
+  .pg-fin .lrow .lm b{white-space:normal}
+  .pg-fin .lrow .lm span{white-space:normal}
+  .fx-pay .kv{grid-template-columns:84px 1fr}
+  .stmt-chip{white-space:normal}
+  .fx-brow{flex-wrap:wrap}
+  .fx-brow .lm{flex:1 1 calc(100% - 64px)}
+  .fx-brow .rt{text-align:left;min-width:0}
+  .fx-pay-h{flex-wrap:wrap}
+  .fx-pay-h .rt{align-items:flex-start;text-align:left;width:100%}
+  .fx-note{border-radius:22px}
+  .fx-cta h3{font-size:22px}
+}
