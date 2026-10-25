@@ -152,3 +152,99 @@ tr:hover .pp-lead,.lrow:hover .pp-lead,.pp-pick:hover .pp-lead{transform:scale(1
 .pp-chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:13px;font-weight:500}
 @media(max-width:700px){.pp-mini{display:none}}
 .pp-star span:not(.x) svg{fill:currentColor}
+
+/* Learning */
+.pg-lnd .pp-kpis.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1200px){.pg-lnd .pp-kpis.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pg-lnd .pp-kpis.four{grid-template-columns:minmax(0,1fr)}}
+.pp-progs{display:flex;flex-direction:column;gap:10px}
+.pp-prog{background:#fff;border-radius:22px;padding:16px 18px;transition:transform .25s var(--ease),box-shadow .25s}
+.pp-prog:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pp-prog .hd{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.pp-prog .hd b{font-weight:700}
+.pp-prog .hd strong{font-size:18px;font-weight:700}
+.pp-prog .prog{background:var(--card);height:12px}
+.pp-chips2{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
+.pp-chips2 span{background:var(--card);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:500;color:var(--muted)}
+.pp-chips2 b{color:var(--ink);font-weight:700}
+.pp-objs{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500}
+.pp-objs li{display:flex;gap:10px;align-items:flex-start}
+.pp-objs li svg{flex:none;width:16px;height:16px;margin-top:2px;padding:2px;border-radius:50%;background:var(--tea);color:var(--ever)}
+.pp-sec .pp-objs li svg,.card .pp-objs li svg{background:#fff}
+.pp-prog .pp-objs li svg{background:var(--tea)}
+/* test taking and results */
+.pp-q{background:var(--card);border-radius:24px;padding:16px 18px;margin-bottom:12px}
+.pp-q>b{font-weight:600}
+.pp-opt{display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:10px 14px;cursor:pointer;font-weight:500;transition:transform .2s var(--ease),box-shadow .2s}
+.pp-opt:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pp-score{text-align:center;padding:22px;background:var(--card);border-radius:28px;margin-bottom:12px;align-items:center}
+.pp-score.pass{background:var(--tea)}
+.pp-score b{font-weight:500;letter-spacing:-.04em}
+.pp-sub{display:flex;gap:12px;align-items:flex-start;background:#fff;border-radius:20px;padding:12px 16px;margin-bottom:8px}
+.pp-sub .grow{flex:1;min-width:0}
+
+.pp-cols.rev{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+@media(max-width:1100px){.pp-cols.rev{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- Team chat: three panes, each a sage card with white pill rows ---------- */
+.pg-chat .chat{display:grid;grid-template-columns:284px minmax(0,1fr) 320px;gap:16px;background:none;border:0;border-radius:0;overflow:visible;height:calc(100vh - 240px);min-height:540px}
+.pg-chat .chat.nothr{grid-template-columns:284px minmax(0,1fr)}
+.pg-chat .chat>*{min-height:0}
+.pg-chat .cl,.pg-chat .cm,.pg-chat .thr{background:var(--card);border:0;border-radius:var(--r-card)}
+.pg-chat .cl{padding:16px 14px;overflow:auto}
+.pg-chat .cl-top{display:flex;align-items:center;gap:10px;padding:2px 6px 8px}
+.pg-chat .cl-top b{font-size:16px;font-weight:700;letter-spacing:-.01em}
+.pg-chat .cl h5{margin:16px 8px 6px;font-size:11.5px;letter-spacing:.06em;font-weight:700;color:var(--muted);text-transform:uppercase;display:flex;align-items:center}
+.pg-chat .ci2{background:#fff;border-radius:999px;padding:6px 14px 6px 6px;margin-bottom:6px;gap:10px;font-weight:600;font-size:13.5px;transition:transform .22s var(--ease),box-shadow .22s,background .2s}
+.pg-chat .ci2:hover{transform:translateX(4px);box-shadow:var(--shadow-1);background:#fff}
+.pg-chat .ci2.on{background:var(--ever);color:#fff;box-shadow:0 8px 18px rgba(0,31,16,.22)}
+.pg-chat .ci2.on .pp-lead{background:var(--lawn);color:var(--ever)}
+.pg-chat .ci2 .u{background:var(--lawn);color:var(--ink);border-radius:999px;font-size:11px;font-weight:700;padding:1px 8px;animation:pop .35s var(--spring) both}
+.pg-chat .ci2 .muted-ic{opacity:.5;display:inline-flex}
+.pg-chat .ci2 .pp-lead.online{position:relative}
+.pg-chat .ci2 .pp-lead.online::after{content:"";position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:var(--lawn);border:2px solid #fff}
+.pg-chat .cl-dnd{display:flex;align-items:center;gap:12px;background:#fff;border-radius:20px;padding:10px 14px;cursor:pointer;margin:0 0 6px}
+.pg-chat .cl-dnd b{display:block;font-size:13.5px;font-weight:600}
+.pg-chat .cl-dnd small{display:block;font-size:12px;color:var(--muted);font-weight:500}
+.pg-chat .cl-links{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 8px}
+.pg-chat .cl-links a{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:var(--forest)}
+.pg-chat .cm{display:flex;flex-direction:column;overflow:hidden}
+.pg-chat .cmh{padding:14px 18px;border-bottom:0;gap:12px;flex-wrap:wrap}
+.pg-chat .cmh b{font-size:16px;font-weight:700}
+.pg-chat .cmh .chip{background:#fff;border-color:transparent;height:38px}
+.pg-chat .cmh .iconbtn{background:#fff;border-color:transparent;width:38px!important;height:38px!important}
+.pg-chat .msgs{padding:4px 18px 14px;gap:12px}
+.pg-chat .msg{gap:12px;align-items:flex-start;animation:rise .35s var(--ease) both}
+.pg-chat .msg .bd{background:#fff;border-radius:20px 20px 20px 6px;padding:10px 16px 12px;max-width:min(680px,100%);transition:box-shadow .2s}
+.pg-chat .msg:hover .bd{box-shadow:var(--shadow-1)}
+.pg-chat .msg.mine{flex-direction:row-reverse}
+.pg-chat .msg.mine .bd{background:var(--tea);border-radius:20px 20px 6px 20px}
+.pg-chat .msg.pinned .bd{box-shadow:inset 0 0 0 1.5px var(--forest)}
+.pg-chat .msg .nm{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px}
+.pg-chat .msg .nm b{font-weight:700}
+.pg-chat .msg .nm span{font-weight:500}
+.pg-chat .msg .ma button{border:0;background:var(--card);border-radius:999px;font-weight:600;padding:3px 10px;transition:background .15s,transform .15s var(--spring)}
+.pg-chat .msg .ma button:hover{background:var(--lawn);transform:translateY(-1px)}
+.pg-chat .msg .rx button{border:0;background:var(--card);border-radius:999px;font-weight:600;padding:2px 10px}
+.pg-chat .msg .rx button.me{background:var(--ever);color:#fff}
+.pg-chat .msg .attach{background:var(--card);border:0;border-radius:999px;padding:7px 14px;font-weight:600}
+.pg-chat .msg .rec{background:var(--card);border-left:0;border-radius:18px;padding:8px 14px}
+.pg-chat .msg .rec.callcard{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px}
+.pg-chat .msg .rec.callcard.live{background:var(--tea)}
+.pg-chat .msg.mine .rec{background:#fff}
+.pg-chat .empty{margin:auto}
+.pg-chat .composer{border:0;padding:6px 14px 14px;gap:8px;align-items:center}
+.pg-chat .composer textarea{border:1.5px solid var(--line);border-radius:999px;padding:12px 20px;background:#fff;min-height:46px;font-weight:500;transition:border-color .2s,box-shadow .2s}
+.pg-chat .composer textarea:focus{border-color:var(--forest);box-shadow:0 0 0 4px rgba(0,140,56,.13);outline:none}
+.pg-chat .composer .iconbtn{background:#fff;border-color:transparent;flex:none}
+.pg-chat .composer .btn.primary{height:46px}
+.pg-chat .thr{display:flex;flex-direction:column;overflow:hidden}
+.pg-chat .thr .cmh{border:0}
+@media(max-width:1200px){.pg-chat .chat{grid-template-columns:240px minmax(0,1fr)}.pg-chat .chat:not(.nothr){grid-template-columns:240px minmax(0,1fr) 280px}}
+@media(max-width:860px){.pg-chat .chat,.pg-chat .chat.nothr,.pg-chat .chat:not(.nothr){grid-template-columns:minmax(0,1fr);height:auto}.pg-chat .cl{max-height:260px}.pg-chat .cm{min-height:480px}.pg-chat .thr{min-height:360px}}
+.pg-chat .msg.mine .bd{background:var(--ever);color:#fff}
+.pg-chat .msg.mine .nm span,.pg-chat .msg.mine .small.muted,.pg-chat .msg.mine .tx.muted{color:#9FB7A8}
+.pg-chat .msg.mine .tx a,.pg-chat .msg.mine a.small{color:var(--lawn)}
+.pg-chat .msg.mine .rx button{background:rgba(255,255,255,.14);color:#fff}
+.pg-chat .msg.mine .rx button.me{background:var(--lawn);color:var(--ever)}
+.pg-chat .msg.mine .attach{background:rgba(255,255,255,.14);color:#fff}
