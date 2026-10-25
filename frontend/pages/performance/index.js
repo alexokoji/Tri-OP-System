@@ -8,5 +8,5 @@ const fmtKpi = (k, v) => v == null ? '—' : k.unit === '₦' ? moneyShort(v) : 
 PAGES.performance = (parts, q) => {
   const tl = PRF_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : 'scorecards';
   let body = ''; if (tab === 'scorecards') body = prfScorecards(); else if (tab === 'kpis') body = prfKpis(); else if (tab === 'appraisals') body = prfAppraisals(); else if (tab === 'alerts') body = prfAlerts();
-  return pageHead({ title: `Performance${pi('trophy', true)}scorecards`, sub: 'KPIs per role, pulled automatically from module data where possible' }) + tabs('performance', tl, tab) + body;
+  return pplPage('pg-prf pg-prf-' + tab, pageHead({ title: `Performance${pi('trophy', true)}scorecards`, sub: 'KPIs per role, pulled automatically from module data where possible' }) + seg(tl, tab, { base: 'performance' }) + body);
 };
