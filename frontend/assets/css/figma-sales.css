@@ -80,7 +80,8 @@
 .pg-sales .board .kc .meta .tag{border:0;background:var(--card);font-size:11.5px;padding:3px 10px}
 .pg-sales .board .kc .meta .pill{height:24px;font-size:11.5px;margin-left:auto}
 .pg-sales .board .kc .meta .pill svg{width:12px;height:12px}
-.pg-sales .board .kc .meta .prog{flex:none}
+.pg-sales .board .kc .meta .prog{flex:none;width:84px;height:10px;border:0;background:var(--card)}
+.pg-sales .board .kc .meta .prog i{background:var(--ever)}
 
 /* ---------- list rows used by several pages ---------- */
 .pg-sales .lrow .lead.sm{width:34px;height:34px}
@@ -104,7 +105,7 @@
 .pg-sales .pbars{margin-bottom:34px}
 
 /* ---------- inventory ---------- */
-.pg-sales .sg-estates{gap:16px}
+.pg-sales .sg-estates{gap:16px;align-items:stretch}
 .pg-sales .sg-estate{display:block;color:var(--ink);text-decoration:none}
 .pg-sales .sg-estate .ch{margin-bottom:10px}
 .pg-sales .sg-estate .sg-es-num{display:flex;align-items:baseline;gap:10px;margin:6px 0 14px}
@@ -117,6 +118,9 @@
 .pg-sales .sg-estate .sg-es-foot .go{width:34px;height:34px;border-radius:50%;background:var(--ever);color:#fff;display:grid;place-items:center;flex:none;transition:transform .3s var(--spring),background .2s,color .2s}
 .pg-sales .sg-estate:hover .sg-es-foot .go{transform:rotate(45deg) scale(1.1);background:var(--lawn);color:var(--ever)}
 .pg-sales .sg-estate:hover .sg-es-foot{background:var(--porcelain)}
+.pg-sales .sg-qr{background:#fff;border-radius:22px;padding:14px;width:fit-content;transition:transform .3s var(--spring)}
+.pg-sales .card:hover .sg-qr{transform:scale(1.04) rotate(-1.5deg)}
+.pg-sales .sg-qr svg{display:block;width:120px;height:120px}
 .pg-sales .leg{gap:8px}
 .pg-sales .leg .sg-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1.5px solid transparent;border-radius:999px;padding:5px 12px;font-weight:600;color:var(--ink);transition:transform .2s var(--ease),border-color .2s,background .2s}
 .pg-sales .leg .sg-chip:hover{transform:translateY(-1px);border-color:var(--forest)}
