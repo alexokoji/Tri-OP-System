@@ -1,7 +1,15 @@
 'use strict';
 function invPlots() {
   const rows = () => DB.q('plots').map(p => ({ ...p, estName: estateOf(p.estate)?.name || p.estateName || '' }));
-  return table({ id: 'plots', title: 'Plots', rows, ph: 'Search plots, estates or owners', onRow: p => openPlot(p.id), sort: { k: 'estName', dir: 1 }, filters: [{ k: 'estate', l: 'Estate', o: DB.q('estates').map(e => [e.id, e.name]), get: p => p.estate }, { k: 'status', l: 'Status', o: PLOT_STATUSES.map(s => [s, PLOT_LABEL[s]]), get: p => p.status }, { k: 'sqm', l: 'Size', o: ['300', '450', '500', '600'], get: p => String(p.sqm) }], cols: [{ k: 'estName', l: 'Estate' }, { k: 'no', l: 'Plot', sv: p => p.block + p.no.padStart(3, '0'), r: p => esc(p.block + p.no) }, { k: 'sqm', l: 'Size', num: true, r: p => p.sqm + ' sqm' }, { k: 'price', l: 'Price', num: true, r: p => money(p.price) }, { k: 'status', l: 'Status', r: p => spill(PLOT_LABEL[p.status], tone(p.status)), x: p => PLOT_LABEL[p.status] }, { k: 'clientName', l: 'Owner', r: p => esc(p.clientName || '—') }] });
+  const all = DB.q('plots'); const pc = Stat.plots();
+  const tiles = sgTiles([
+    { ic: 'grid', title: 'All plots', value: all.length, sub: DB.q('estates').length + ' estates' },
+    { cls: 'lime', ic: 'check', title: 'Available', value: pc.available, sub: moneyShort(sum(all.filter(p => p.status === 'available'), p => p.price)) + ' to sell' },
+    { ic: 'clock', title: 'Reserved', value: pc.reserved, sub: 'Held for a lead or client' },
+    { cls: 'dark', ic: 'shield', title: 'Sold', value: pc.allocated + pc.paid + pc.documented, sub: pc.paid + pc.documented + ' fully paid' }
+  ]);
+  const seg = sgFilter('plots', 'status', PLOT_STATUSES.map(st => [st, PLOT_LABEL[st], pc[st] || 0]).filter(r => r[2]), 'All plots');
+  return tiles + sgBar(seg) + table({ id: 'plots', title: 'Plots', rows, ph: 'Search plots, estates or owners', onRow: p => openPlot(p.id), sort: { k: 'estName', dir: 1 }, filters: [{ k: 'estate', l: 'Estate', o: DB.q('estates').map(e => [e.id, e.name]), get: p => p.estate }, { k: 'status', l: 'Status', o: PLOT_STATUSES.map(s => [s, PLOT_LABEL[s]]), get: p => p.status }, { k: 'sqm', l: 'Size', o: ['300', '450', '500', '600'], get: p => String(p.sqm) }], cols: [{ k: 'estName', l: 'Estate' }, { k: 'no', l: 'Plot', sv: p => p.block + p.no.padStart(3, '0'), r: p => esc(p.block + p.no) }, { k: 'sqm', l: 'Size', num: true, r: p => p.sqm + ' sqm' }, { k: 'price', l: 'Price', num: true, r: p => money(p.price) }, { k: 'status', l: 'Status', r: p => spill(PLOT_LABEL[p.status], tone(p.status)), x: p => PLOT_LABEL[p.status] }, { k: 'clientName', l: 'Owner', r: p => esc(p.clientName || '—') }] });
 }
 async function openPlot(id) {
   try { await loadPlotDetail(id); } catch (e) { return toast(e.message, 'bad'); }
