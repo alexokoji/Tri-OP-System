@@ -25,5 +25,8 @@ function dHrows(items, { tone = '', fmt = v => v, cols = 1 } = {}) {
 /* the same two-line empty state everywhere: an icon, a line of guidance, and optionally a button */
 const dEmpty = (msg, ic = 'inbox', btn = '') => `<div class="empty">${icon(ic)}<div>${esc(msg)}</div>${btn}</div>`;
 
+/* one bar row written by hand: label, bar (v of max), text at the right. Wrap rows in <div class="dHrows">. */
+const dBarRow = (l, v, max, text, { warn = false, k = 0, href } = {}) => `<${href ? 'a' : 'div'} class="dhr ${warn ? 'warn' : ''}" ${href ? `href="${href}"` : ''}><span class="lb">${esc(l)}</span><span class="tr"><i style="width:${v > 0 ? Math.min(100, Math.max(6, v / (max || 1) * 100)) : 0}%;--k:${k}"></i></span><b class="ct">${text}</b></${href ? 'a' : 'div'}>`;
+
 /* initials for list rows whose lead is a name or a code */
 const dLc = s => String(s || '').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
