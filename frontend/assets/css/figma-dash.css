@@ -6,7 +6,8 @@
 .pg-dash .dx>.stack{min-width:0}
 .pg-dash .gt3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .pg-dash .gt4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.pg-dash .g2{align-items:stretch}
+.pg-dash .g2{align-items:start}
+.pg-dash .empty{padding:30px 16px}
 .pg-dash .card .ch h3{white-space:nowrap}
 .pg-dash .tile{min-height:176px}
 .pg-dash .tile .th>span:not(.ci):not(.pc){white-space:normal;overflow:visible}
@@ -112,3 +113,37 @@
   .pg-dash .card .ch .seg button{flex:1;padding:0 8px}
   .pg-dash .dHrows .dhr{grid-template-columns:minmax(64px,36%) minmax(0,1fr) auto;gap:10px}
 }
+
+/* ---------- department ---------- */
+.pg-dash .dpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.pg-dash .dpick .chip{background:#fff}
+.pg-dash .drows2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.pg-dash .sigs{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.pg-dash .sig{width:12px;height:12px;vertical-align:-1px}
+.pg-dash .dcaps{height:28px}
+
+/* ---------- my work ---------- */
+.pg-dash-mywork .tile{min-height:140px}
+.pg-dash .lrow.todo{cursor:pointer}
+.pg-dash .lrow.todo.done .lm b{text-decoration:line-through;color:var(--muted);font-weight:500}
+.pg-dash .lrow.todo .btn.ghost{opacity:0;transition:opacity .2s;padding:0 8px;height:30px}
+.pg-dash .lrow.todo:hover .btn.ghost,.pg-dash .lrow.todo .btn.ghost:focus-visible{opacity:1}
+.pg-dash .dtodoadd{margin-top:12px;gap:8px}
+.pg-dash .dtodoadd .chip{background:#fff;border-color:transparent}
+
+/* ---------- notifications ---------- */
+.lrow.notif.unread{box-shadow:inset 4px 0 0 var(--lawn)}
+.lrow.notif .ndot{display:block;width:10px;height:10px;border-radius:50%;background:var(--lawn);box-shadow:0 0 0 4px rgba(143,235,15,.25)}
+.lrow.notif .lm span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lrow.notif:not(.unread) .lm b{font-weight:500}
+
+/* ---------- search, quick create and menu rows ---------- */
+.pg-dash .sform{margin-bottom:16px;gap:10px}
+.pg-dash .sform .chip{height:52px;background:#fff;border-color:transparent;box-shadow:var(--shadow-1)}
+.pg-dash .sform .btn{height:52px;padding:0 28px}
+.sresults .lrow{margin-bottom:2px;padding:8px 10px}
+.sresults .lrow .lead{width:34px;height:34px}
+.sresults .sres-all{width:100%;justify-content:center;margin-top:6px}
+.sresults .empty{padding:24px 12px}
+.lrow.btnrow{width:100%;border:0;text-align:left;font:inherit;cursor:pointer}
+@media(max-width:700px){.pg-dash .drows2{grid-template-columns:minmax(0,1fr)}}
