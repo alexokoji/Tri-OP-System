@@ -13,5 +13,5 @@ PAGES.crm = (parts, q) => {
   const stages = LEAD_STAGES(); const open = DB.q('leads').filter(l => !['Won', 'Lost'].includes(l.stage));
   let body = ''; if (tab === 'pipeline') body = crmBoard(); else if (tab === 'leads') body = crmLeads(); else if (tab === 'clients') body = crmClients(); else if (tab === 'sales') body = crmSales(); else if (tab === 'calls') body = crmCalls(); else if (tab === 'targets') body = crmTargets();
   openFromQuery('l', id => openLead(id)); openFromQuery('s', id => openSale(id));
-  return pageHead({ title: `Sales${pi('users', true)}and CRM`, sub: `${open.length} open leads · ${DB.q('clients').length} clients · ${DB.q('sales').filter(s => ['active', 'pending'].includes(s.status)).length} active sales`, acts }) + tabs('crm', CRM_TABS, tab) + body;
+  return sgPage('crm pg-sales-crm-' + tab, pageHead({ title: `Sales${pi('users', true)}and CRM`, sub: `${open.length} open leads · ${DB.q('clients').length} clients · ${DB.q('sales').filter(s => ['active', 'pending'].includes(s.status)).length} active sales`, acts }) + tabs('crm', CRM_TABS, tab) + body);
 };

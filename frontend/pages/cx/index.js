@@ -13,5 +13,5 @@ PAGES.cx = (parts, q) => {
   const tab = parts[0] || 'tickets'; const open = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
   let body = ''; if (tab === 'tickets') body = cxTickets(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
   openFromQuery('t', id => openTicket(id));
-  return pageHead({ title: `Customer${pi('headset', true)}experience`, sub: `${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts: cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '' }) + tabs('cx', CX_TABS, tab) + body;
+  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: `Customer${pi('headset', true)}experience`, sub: `${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts: cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '' }) + tabs('cx', CX_TABS, tab) + body);
 };

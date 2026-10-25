@@ -1,1 +1,164 @@
-/* Figma restyle: sales pages. Only this area's selectors go here (prefix them with .pg-sales or the page's own classes). */
+/* Figma restyle: sales pages (CRM, inventory, realtors, customer experience).
+   Everything is scoped under .pg-sales so other areas cannot collide. Colours come from the tokens in app.css only. */
+
+/* ---------- shared widgets ---------- */
+.pg-sales .sg-tiles{margin-bottom:18px}
+.pg-sales .sg-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.pg-sales .sg-bar .sp{flex:1}
+.pg-sales .sg-hint{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--muted)}
+.pg-sales .sg-hint svg{width:14px;height:14px}
+.pg-sales .sg-seg{flex-wrap:nowrap}
+.pg-sales .stack{gap:16px}
+
+/* info banner: round icon, text, optional action */
+.pg-sales .sg-banner{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:24px;padding:12px 16px;margin-bottom:16px;transition:box-shadow .25s var(--ease),transform .25s var(--ease)}
+.pg-sales .sg-banner:hover{box-shadow:var(--shadow-1)}
+.pg-sales .sg-banner .ci{width:40px;height:40px;border-radius:50%;background:#fff;color:var(--ever);display:grid;place-items:center;flex:none}
+.pg-sales .sg-banner .ci svg{width:18px;height:18px}
+.pg-sales .sg-banner .bt{flex:1;min-width:0;font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
+.pg-sales .sg-banner .bt b{font-weight:700}
+.pg-sales .sg-banner .btn{flex:none}
+
+/* horizontal bar rows: label, bar, count */
+.pg-sales .sg-rows{display:flex;flex-direction:column;gap:8px}
+.pg-sales .sg-r{display:grid;grid-template-columns:minmax(96px,34%) minmax(0,1fr) auto;align-items:center;gap:14px;background:#fff;border-radius:20px;padding:10px 16px;transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.pg-sales .sg-r:hover{transform:translateX(4px);box-shadow:var(--shadow-1)}
+.pg-sales .sg-r .l{font-size:13.5px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-sales .sg-r .l small{display:block;font-size:11.5px;font-weight:500;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.pg-sales .sg-r .bar{height:14px;border-radius:999px;background:var(--card);overflow:hidden;display:block}
+.pg-sales .sg-r .bar i{display:block;height:100%;border-radius:999px;background:var(--ever);animation:growx .9s var(--ease) both;animation-delay:.2s;transition:filter .2s}
+.pg-sales .sg-r:hover .bar i{filter:brightness(1.25)}
+.pg-sales .sg-r.warn .bar i{background:var(--harvest)}
+.pg-sales .sg-r.zero .bar{background:transparent;border:1.5px dashed #A9BFA9}
+.pg-sales .sg-r .v{font-size:14px;font-weight:700;min-width:28px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* stacked status bar and its legend */
+.pg-sales .sg-stack{display:flex;gap:3px;height:12px}
+.pg-sales .sg-stack i{display:block;border-radius:999px;min-width:8px;transform-origin:left;animation:growx .9s var(--ease) both;animation-delay:.25s}
+.pg-sales .sg-stack i.dark,.pg-sales .sg-leg i.dark{background:var(--ever)}
+.pg-sales .sg-stack i.lime,.pg-sales .sg-leg i.lime{background:var(--lawn)}
+.pg-sales .sg-stack i.tea,.pg-sales .sg-leg i.tea{background:var(--tea);box-shadow:inset 0 0 0 1.5px var(--forest)}
+.pg-sales .sg-stack i.hon,.pg-sales .sg-leg i.hon{background:var(--harvest)}
+.pg-sales .sg-stack i.forest,.pg-sales .sg-leg i.forest{background:var(--forest)}
+.pg-sales .sg-stack i.none,.pg-sales .sg-leg i.none{background:transparent;border:1.5px dashed #A9BFA9}
+.pg-sales .sg-leg{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:10px;font-size:12px;font-weight:600;color:var(--muted)}
+.pg-sales .sg-leg span{display:inline-flex;align-items:center;gap:6px}
+.pg-sales .sg-leg i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pg-sales .sg-leg b{color:var(--ink)}
+
+/* empty state inside a column or card */
+.sg-none{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 8px;color:var(--muted);font-size:12.5px;font-weight:600;border:1.5px dashed #A9BFA9;border-radius:20px;margin:2px 0}
+.sg-none svg{width:22px;height:22px;opacity:.6}
+
+/* sage cards sit in a grid with equal gaps */
+.pg-sales .grid{align-items:start}
+.pg-sales .grid>*{min-width:0}
+.pg-sales .card .tbl{margin-top:-8px}
+.pg-sales .card .twrap{padding:0}
+
+/* ---------- boards (CRM pipeline and realtor pipeline) ---------- */
+.pg-sales .board{grid-auto-columns:minmax(272px,1fr);gap:14px;padding:2px 2px 14px;scroll-snap-type:x proximity}
+.pg-sales .board .col{background:var(--card);border-radius:var(--r-card);padding:14px 12px;min-height:260px;scroll-snap-align:start;transition:outline-color .2s,background .2s;outline:2px dashed transparent;outline-offset:-4px}
+.pg-sales .board .col.over{outline-color:var(--forest);background:color-mix(in srgb,var(--tea) 40%,var(--card))}
+.pg-sales .board .col .chd{gap:10px;padding:2px 4px 14px;font-size:14px}
+.pg-sales .board .col .chd .ci{width:34px;height:34px;border-radius:50%;background:#fff;color:var(--ever);display:grid;place-items:center;flex:none;transition:transform .3s var(--spring),background .2s}
+.pg-sales .board .col .chd .ci svg{width:16px;height:16px}
+.pg-sales .board .col:hover .chd .ci{transform:rotate(-8deg) scale(1.08);background:var(--tea)}
+.pg-sales .board .col .chd b{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-sales .board .col .chd .n{background:var(--ever);color:#fff;font-weight:700;padding:2px 9px;font-size:11.5px}
+.pg-sales .board .col .chd .v{background:var(--lawn);color:var(--ink);border-radius:999px;font-size:11.5px;font-weight:700;padding:2px 9px}
+.pg-sales .board .col.won .chd .ci{background:var(--lawn)}
+.pg-sales .board .col.lost .chd .ci{background:#fff;color:var(--muted)}
+.pg-sales .board .kc{border:0;border-radius:20px;padding:12px 14px;margin-bottom:8px;box-shadow:none;transition:transform .25s var(--ease),box-shadow .25s var(--ease);animation:rise .45s var(--ease) both;animation-delay:calc(var(--n,0)*30ms)}
+.pg-sales .board .kc:hover{transform:translateY(-3px);box-shadow:var(--shadow-1);border:0}
+.pg-sales .board .kc:active{cursor:grabbing;transform:scale(.99)}
+.pg-sales .board .kc .kt{display:flex;align-items:center;gap:10px}
+.pg-sales .board .kc .km{flex:1;min-width:0}
+.pg-sales .board .kc .km b{margin:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-sales .board .kc .km span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-sales .board .kc em{font-style:normal;font-weight:700;font-size:12.5px;background:var(--card);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pg-sales .board .kc .meta{margin-top:10px;gap:8px}
+.pg-sales .board .kc .meta .tag{border:0;background:var(--card);font-size:11.5px;padding:3px 10px}
+.pg-sales .board .kc .meta .pill{height:24px;font-size:11.5px;margin-left:auto}
+.pg-sales .board .kc .meta .pill svg{width:12px;height:12px}
+.pg-sales .board .kc .meta .prog{flex:none;width:84px;height:10px;border:0;background:var(--card)}
+.pg-sales .board .kc .meta .prog i{background:var(--ever)}
+
+/* ---------- list rows used by several pages ---------- */
+.pg-sales .lrow .lead.sm{width:34px;height:34px}
+.pg-sales .lrow .rt .pill{margin-left:6px}
+.pg-sales .lrow .rt .btn{margin-left:6px}
+.pg-sales .lrow .rt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pg-sales .lrow .prog{width:90px;flex:none}
+.pg-sales .lrow .lm span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pg-sales .lrow .lm b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pg-sales .lrow input.sw{margin-left:auto}
+
+/* filters that are shown as a segmented control above the table are not repeated inside the table's toolbar */
+.pg-sales .ttools label.chip:has(select[data-tf="leads|stage"]),
+.pg-sales .ttools label.chip:has(select[data-tf="clients|od"]),
+.pg-sales .ttools label.chip:has(select[data-tf="sales|status"]),
+.pg-sales .ttools label.chip:has(select[data-tf="calls|kind"]),
+.pg-sales .ttools label.chip:has(select[data-tf="plots|status"]),
+.pg-sales .ttools label.chip:has(select[data-tf="insp|status"]),
+.pg-sales .ttools label.chip:has(select[data-tf="tickets|status"]),
+.pg-sales .ttools label.chip:has(select[data-tf="rlt|stage"]){display:none}
+.pg-sales .pbars{margin-bottom:34px}
+
+/* ---------- inventory ---------- */
+.pg-sales .sg-estates{gap:16px;align-items:stretch}
+.pg-sales .sg-estate{display:block;color:var(--ink);text-decoration:none}
+.pg-sales .sg-estate .ch{margin-bottom:10px}
+.pg-sales .sg-estate .sg-es-num{display:flex;align-items:baseline;gap:10px;margin:6px 0 14px}
+.pg-sales .sg-estate .sg-es-num b{font-size:44px;font-weight:500;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}
+.pg-sales .sg-estate .sg-es-num span{font-size:13px;font-weight:600;color:var(--muted)}
+.pg-sales .sg-estate .sg-es-foot{display:flex;align-items:center;gap:12px;margin-top:16px;background:#fff;border-radius:20px;padding:10px 12px 10px 16px;font-size:13px;font-weight:600;transition:background .2s}
+.pg-sales .sg-estate .sg-es-foot>span{flex:1;min-width:0;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-sales .sg-estate .sg-es-foot svg.ic{vertical-align:-3px;margin-right:4px}
+.pg-sales .sg-estate .sg-es-foot small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted);font-weight:500;margin-left:22px}
+.pg-sales .sg-estate .sg-es-foot .go{width:34px;height:34px;border-radius:50%;background:var(--ever);color:#fff;display:grid;place-items:center;flex:none;transition:transform .3s var(--spring),background .2s,color .2s}
+.pg-sales .sg-estate:hover .sg-es-foot .go{transform:rotate(45deg) scale(1.1);background:var(--lawn);color:var(--ever)}
+.pg-sales .sg-estate:hover .sg-es-foot{background:var(--porcelain)}
+.pg-sales .sg-qr{background:#fff;border-radius:22px;padding:14px;width:fit-content;transition:transform .3s var(--spring)}
+.pg-sales .card:hover .sg-qr{transform:scale(1.04) rotate(-1.5deg)}
+.pg-sales .sg-qr svg{display:block;width:120px;height:120px}
+.pg-sales .leg{gap:8px}
+.pg-sales .leg .sg-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1.5px solid transparent;border-radius:999px;padding:5px 12px;font-weight:600;color:var(--ink);transition:transform .2s var(--ease),border-color .2s,background .2s}
+.pg-sales .leg .sg-chip:hover{transform:translateY(-1px);border-color:var(--forest)}
+.pg-sales .leg .sg-chip.on{background:var(--ever);color:#fff}
+.pg-sales .leg .sg-chip i{margin:0}
+.pg-sales .leg .sg-chip b{font-weight:700}
+.pg-sales .plotgrid{gap:10px}
+.pg-sales .plotgrid .plot{border-radius:18px;animation:capin .45s var(--spring) both}
+.pg-sales .sg-url{background:#fff;border-radius:18px;padding:11px 16px;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;color:var(--deep)}
+.pg-sales .legend i{border-radius:50%}
+
+/* list rows inside drawers (the drawer is white, so the rows are sage) */
+.lrow.sg-d{background:var(--card);margin-bottom:6px}
+a.lrow.sg-d:hover,.lrow.sg-d.clk:hover{background:color-mix(in srgb,var(--tea) 40%,var(--card))}
+.lrow.sg-d .lm b,.lrow.sg-d .lm span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lrow.sg-d .lead{background:#fff}
+.lrow.sg-d .lead.dark{background:var(--ever)}
+.lrow.sg-d .rt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.sg-d-none{margin-top:4px}
+.pg-sales .lrow .prog{background:var(--card);border:0;height:10px}
+.pg-sales .lrow .prog i{background:var(--ever)}
+.pg-sales .card .empty{padding:26px 12px}
+
+@media(max-width:700px){
+  .pg-sales .sg-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .pg-sales .sg-tiles .tile{min-height:0;padding:16px}
+  .pg-sales .sg-tiles .tile .th{gap:8px;font-size:13px}
+  .pg-sales .sg-tiles .tile .th .ci{width:34px;height:34px}
+  .pg-sales .sg-tiles .tile .big{font-size:28px;margin:12px 0 8px}
+  .pg-sales .sg-tiles .tile .small{font-size:11.5px}
+  .pg-sales .sg-tiles .tile .th>span:not(.ci):not(.pc){white-space:normal;line-height:1.2}
+  .pg-sales .card .ch{flex-wrap:wrap}
+  .pg-sales .card .ch .seg{margin-left:0;width:100%}
+  .pg-sales .card .ch .seg button{flex:1;padding:0 8px}
+  .pg-sales .sg-r{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
+  .pg-sales .sg-r .bar{grid-column:1/-1;order:3}
+  .pg-sales .sg-banner{flex-wrap:wrap}
+  .pg-sales .sg-bar .seg{max-width:100%}
+  .pg-sales .board{grid-auto-columns:minmax(260px,84%)}
+}
