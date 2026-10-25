@@ -145,5 +145,10 @@
 .sresults .lrow .lead{width:34px;height:34px}
 .sresults .sres-all{width:100%;justify-content:center;margin-top:6px}
 .sresults .empty{padding:24px 12px}
-.lrow.btnrow{width:100%;border:0;text-align:left;font:inherit;cursor:pointer}
+.lrow.btnrow{width:100%;border:0;text-align:left;font:inherit;cursor:pointer;margin-bottom:0}
+/* rows inside drawers and dialogs sit on white, so they take the sage colour */
+#overlay .lrow{background:var(--card)}
+#overlay a.lrow:hover,#overlay .lrow.clk:hover{background:color-mix(in srgb,var(--tea) 45%,var(--card))}
+#overlay .lrow .lead.sage{background:#fff}
+#overlay .lrow .tm{background:#fff}
 @media(max-width:700px){.pg-dash .drows2{grid-template-columns:minmax(0,1fr)}}
