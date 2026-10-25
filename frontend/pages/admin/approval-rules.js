@@ -4,7 +4,20 @@
 const stepLbl = k => k === 'manager' ? 'Line manager' : DB.get('roles', k)?.name || STEP_LABEL[k] || capWords(k);
 const STEP_ORDER = ['manager', 'head_of_department', 'sales_manager', 'customer_experience_lead', 'project_manager', 'finance_officer', 'hr_officer', 'operations_director', 'company_executive', 'group_executive'];
 function admRules() {
-  return `<div class="alert info" style="margin-bottom:14px">${icon('shield', 'sm')}<span>Multi-step approval chains are set per document type and amount band. Each approver must be a different person from the requester. When an approver is on leave or has delegated, their delegate can act.</span></div>` + table({ id: 'rules', title: 'Approval rules', export: false, rows: () => DB.q('rules'), cols: [{ k: 'type', l: 'Document', r: r => esc(APPROVAL_LABEL[r.type] || capWords(r.type)), x: r => r.type }, { k: 'tiers', l: 'Amount bands and chain', r: r => r.tiers.map(t => `<div class="row" style="margin:3px 0"><span class="tag">${t.max == null ? (t.min ? 'From ' + moneyShort(t.min) : 'Any amount') : 'Up to ' + moneyShort(t.max)}</span> ${t.steps.map(s => spill(stepLbl(s), 'mute')).join('<span class="muted">›</span>') || '<span class="muted">Auto-approved</span>'}</div>`).join(''), x: r => r.tiers.map(t => (t.max ?? 'above') + ':' + t.steps.join('>')).join(' | ') }, { k: 'a', l: '', r: r => perm('admin', 'manage_approvals') ? `<button class="btn sm" data-act="rule.edit" data-id="${r.id}">Edit</button>` : '', x: () => '' }] });
+  const rules = DB.q('rules'); const tiers = rules.reduce((n, r) => n + r.tiers.length, 0); const auto = rules.filter(r => r.tiers.some(t => !t.steps.length)).length;
+  const kpis = admKpis(
+    tile({ ic: 'shield', title: 'Approval chains', value: rules.length, unit: rules.length === 1 ? 'document type' : 'document types', sub: `${tiers} amount bands in total` }),
+    tile({ cls: 'lime', ic: 'check', title: 'Auto-approved bands', value: rules.reduce((n, r) => n + r.tiers.filter(t => !t.steps.length).length, 0), unit: 'bands', sub: auto ? `${auto} document ${auto === 1 ? 'type has' : 'types have'} one` : 'Every band has an approver' }),
+    admDark({ ic: 'users', title: 'The requester never approves their own request', sub: 'When an approver is on leave or has delegated, their delegate can act.' }));
+  const chain = steps => steps.length ? steps.map((s, i) => `<span class="step"><em>${i + 1}</em>${esc(stepLbl(s))}</span>`).join(icon('chevr', 'sm')) : '<span class="pill mute">Auto-approved</span>';
+  const cards = rules.map(r => {
+    const name = APPROVAL_LABEL[r.type] || capWords(r.type);
+    const rows = r.tiers.map(t => `<div class="lrow chainrow"><span class="band">${t.max == null ? (t.min ? 'From ' + moneyShort(t.min) : 'Any amount') : 'Up to ' + moneyShort(t.max)}</span><div class="chain">${chain(t.steps)}</div></div>`).join('');
+    return `<div data-s="${esc((name + ' ' + r.type + ' ' + r.tiers.flatMap(t => t.steps.map(stepLbl)).join(' ')).toLowerCase())}">${card(esc(name), rows, { ic: 'shield', acts: perm('admin', 'manage_approvals') ? `<button class="btn sm" data-act="rule.edit" data-id="${r.id}">${icon('edit', 'sm')} Edit</button>` : '' })}</div>`;
+  }).join('');
+  return kpis + admNote('shield', 'Multi-step approval chains are set per document type and amount band. Each approver must be a different person from the requester.')
+    + `<div class="adm-find"><label class="chip">${icon('search', 'sm')}<input type="search" placeholder="Search document types or approvers" data-adm-q="#adm-rules" aria-label="Search approval rules"></label></div>`
+    + `<div class="grid g2 adm-rules" id="adm-rules" style="align-items:start">${cards || emptyState('No approval rules yet.', 'shield')}</div>`;
 }
 ACT['rule.edit'] = el => {
   const r = DB.get('rules', el.dataset.id); const stepOpts = [['manager', 'Line manager']].concat(DB.q('roles').filter(x => !['staff', 'super_admin', 'auditor'].includes(x.id)).map(x => [x.id, x.name]));

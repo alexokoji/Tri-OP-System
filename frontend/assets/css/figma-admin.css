@@ -1,1 +1,153 @@
-/* Figma restyle: admin pages. Only this area's selectors go here (prefix them with .pg-admin or the page's own classes). */
+/* Figma restyle: Admin console. Every selector is scoped under .pg-adm (the wrapper PAGES.admin puts around the page),
+   except the floating "unsaved changes" bar, which is fixed to the window and has its own class. */
+
+/* ---------- section tabs with icons ---------- */
+.pg-adm .adm-tabs a{gap:8px}
+.pg-adm .adm-tabs a svg{width:16px;height:16px;flex:none;transition:transform .3s var(--spring)}
+.pg-adm .adm-tabs a:hover svg{transform:scale(1.15) rotate(-6deg)}
+.pg-adm .adm-tabs a.on svg{color:var(--lawn)}
+
+/* ---------- KPI row: one plain tile, one lime tile, one dark call-to-action tile ---------- */
+.pg-adm .adm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-bottom:16px}
+.pg-adm .adm-kpis .tile{min-height:178px;display:flex;flex-direction:column}
+.pg-adm .adm-kpis .tile .big{margin:16px 0 12px}
+.pg-adm .adm-kpis .tile .caps{margin-top:auto;height:30px}
+.pg-adm .adm-kpis .tile .caps+.small{margin-top:10px}
+.pg-adm .tile .big .adm-name{font-size:.46em;letter-spacing:-.025em;line-height:1.15;font-weight:600;display:block}
+.pg-adm .adm-dark{justify-content:flex-start}
+.pg-adm .adm-dark .adm-dmsg{font-size:clamp(20px,1.9vw,26px);font-weight:500;letter-spacing:-.03em;line-height:1.14;margin:16px 0 8px;color:#fff}
+.pg-adm .adm-dark .small{color:#A9C0B1;font-size:12.5px;line-height:1.45}
+.pg-adm .adm-dark .btn{margin-top:auto;background:#fff;color:var(--ink);border:0;width:100%;height:46px;font-weight:700;justify-content:center}
+.pg-adm .adm-dark .small+.btn{margin-top:16px}
+.pg-adm .adm-dark .btn:hover{background:var(--lawn)}
+.pg-adm .adm-mchip{display:inline-block;background:#fff;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;color:var(--ink);margin:0 6px 6px 0}
+.pg-adm .tile.lime .adm-mchip{background:rgba(255,255,255,.7)}
+
+/* ---------- notes, search rows, spacing ---------- */
+.pg-adm .adm-note{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:999px;padding:10px 24px 10px 10px;margin-bottom:16px;transition:transform .25s var(--ease),box-shadow .25s}
+.pg-adm .adm-note:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pg-adm .adm-note .ci{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none;color:var(--ever)}
+.pg-adm .adm-note .ci svg{width:18px;height:18px}
+.pg-adm .adm-note p{margin:0;font-size:13px;line-height:1.5;font-weight:500;min-width:0;overflow-wrap:anywhere}
+.pg-adm .adm-note+.grid,.pg-adm .adm-note+.tcard,.pg-adm .adm-note+.card{margin-top:0}
+.pg-adm .grid+.adm-note{margin-top:16px;margin-bottom:0}
+.pg-adm .adm-gap{margin-top:16px}
+.pg-adm .adm-segrow{margin-bottom:14px;max-width:100%}
+.pg-adm .adm-find{margin-bottom:14px}
+.pg-adm .adm-find .chip{background:#fff;max-width:380px;border-color:var(--line)}
+.pg-adm [hidden]{display:none!important}
+
+/* ---------- chips and small leads ---------- */
+.pg-adm .rchips{display:flex;flex-wrap:wrap;gap:6px}
+.pg-adm .rchip{display:inline-flex;align-items:center;gap:6px;background:#DDE8DB;color:var(--ink);border-radius:999px;height:26px;padding:0 12px;font-size:12px;font-weight:600;white-space:nowrap}
+.pg-adm .rchip em{font-style:normal;background:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:0 7px;line-height:18px}
+.pg-adm .card .rchip{background:#fff}
+.pg-adm .card .rchip em{background:var(--tea)}
+.pg-adm .tbl .rchip{background:#E9F0E7}
+.pg-adm .lead.sm{width:32px;height:32px;border-radius:50%;background:var(--tea);color:var(--ever);display:grid;place-items:center;flex:none}
+.pg-adm .lead.sm svg{width:15px;height:15px}
+.pg-adm .tbl td .row{gap:12px}
+.pg-adm .tbl td .av{width:36px;height:36px;font-size:12px}
+.pg-adm .tm{background:var(--card);border-radius:999px;font-size:12px;font-weight:700;padding:4px 10px;white-space:nowrap;display:inline-block}
+.pg-adm .tbl td .tm{background:#EEF3EC}
+.pg-adm .adm-desc{margin:0 0 14px;font-size:13px;color:var(--muted);line-height:1.5}
+
+/* nested tables (inside a card) sit directly on the card, with white rows */
+.pg-adm .card .tcard{background:transparent;padding:0;border-radius:0}
+.pg-adm .card .tcard .ttools{padding-top:0}
+
+/* ---------- role cards ---------- */
+.pg-adm .adm-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.pg-adm .adm-facts div{background:#fff;border-radius:20px;padding:10px 14px;transition:transform .25s var(--ease),box-shadow .25s}
+.pg-adm .adm-facts div:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
+.pg-adm .adm-facts b{display:block;font-size:24px;font-weight:500;letter-spacing:-.04em;line-height:1.1;font-variant-numeric:tabular-nums}
+.pg-adm .adm-facts span{font-size:12px;color:var(--muted);font-weight:600}
+.pg-adm .adm-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.pg-adm .adm-sub{font-size:12px;font-weight:700;color:var(--muted);margin:0 0 8px 4px;letter-spacing:.01em}
+.pg-adm .adm-roles .card{height:100%}
+
+/* ---------- role editor ---------- */
+.pg-adm .pgrid .rolepill{background:#fff;border-radius:999px;padding:4px 14px;font-size:12.5px;font-weight:700;margin-left:4px}
+.pg-adm .adm-pnote{margin:-6px 0 14px 52px}
+.pg-adm .pscroll{overflow-x:auto;padding-bottom:4px}
+.pg-adm .phead,.pg-adm .prow{display:grid;grid-template-columns:minmax(170px,1.3fr) repeat(7,64px) minmax(240px,2.6fr);align-items:center;min-width:900px}
+.pg-adm .phead{font-size:12px;font-weight:700;color:var(--muted);padding:0 16px 8px;text-align:center}
+.pg-adm .phead span:first-child,.pg-adm .phead .pmore{text-align:left}
+.pg-adm .prow{background:#fff;border-radius:24px;padding:7px 16px;margin-bottom:8px;min-height:52px;transition:transform .25s var(--ease),box-shadow .25s}
+.pg-adm .prow:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pg-adm .prow .pm{font-weight:600;font-size:14px;padding-right:10px}
+.pg-adm .pdot{width:32px;height:32px;border-radius:50%;border:1.5px dashed #A9BFA9;background:transparent;margin:0 auto;padding:0;position:relative;display:block;cursor:pointer;transition:transform .25s var(--spring),background .2s,border-color .2s}
+.pg-adm .pdot:hover{transform:scale(1.14);border-color:var(--forest)}
+.pg-adm .pdot:active{transform:scale(.9)}
+.pg-adm .pdot i{position:absolute;inset:0;margin:auto;width:8px;height:8px;border-radius:50%;background:var(--lawn);transform:scale(0);transition:transform .3s var(--spring)}
+.pg-adm .pdot.on{background:var(--ever);border:1.5px solid var(--ever)}
+.pg-adm .pdot.on i{transform:scale(1)}
+.pg-adm .pdot.on:hover{border-color:var(--ever)}
+.pg-adm .pdot.na{border:0;cursor:default;pointer-events:none}
+.pg-adm .pdot.na::after{content:"";position:absolute;inset:0;margin:auto;width:8px;height:2px;border-radius:2px;background:#D5E0D3}
+.pg-adm .pmore{display:flex;flex-wrap:wrap;gap:6px;padding-left:10px}
+.pg-adm .ochip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px 0 8px;border-radius:999px;border:1.5px dashed #A9BFA9;background:transparent;font:inherit;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;transition:background .2s,color .2s,border-color .2s,transform .2s var(--spring)}
+.pg-adm .ochip i{width:12px;height:12px;border-radius:50%;border:1.5px dashed #A9BFA9;transition:background .2s,border-color .2s}
+.pg-adm .ochip:hover{transform:translateY(-2px);border-color:var(--forest);color:var(--ink)}
+.pg-adm .ochip.on{background:var(--ever);border:1.5px solid var(--ever);color:#fff}
+.pg-adm .ochip.on i{background:var(--lawn);border-color:var(--lawn)}
+
+/* ---------- the floating "n unsaved changes" bar ---------- */
+.adm-unsaved{position:fixed;left:50%;bottom:26px;transform:translate(-50%,30px);opacity:0;pointer-events:none;z-index:90;display:flex;align-items:center;gap:12px;background:var(--ever);color:#fff;border-radius:999px;padding:9px 10px 9px 26px;box-shadow:var(--shadow-2);transition:opacity .25s,transform .4s var(--spring);white-space:nowrap}
+.adm-unsaved.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.adm-unsaved b{font-weight:600;font-size:14px;margin-right:6px}
+.adm-unsaved .btn{height:40px;border:0;background:#fff;color:var(--ink);font-weight:700}
+.adm-unsaved .btn:hover{background:var(--honey)}
+.adm-unsaved .btn.save{background:var(--lawn)}
+.adm-unsaved .btn.save:hover{background:var(--tea)}
+
+/* ---------- approval chains ---------- */
+.pg-adm .chainrow{align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px}
+.pg-adm .chainrow .band{background:var(--ever);color:#fff;border-radius:999px;padding:5px 14px;font-size:12px;font-weight:700;white-space:nowrap}
+.pg-adm .chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.pg-adm .chain>svg{width:14px;height:14px;color:var(--muted);flex:none}
+.pg-adm .step{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:999px;padding:4px 14px 4px 4px;font-size:12.5px;font-weight:600;transition:transform .2s var(--spring),background .2s}
+.pg-adm .step:hover{transform:translateY(-2px);background:var(--tea)}
+.pg-adm .step em{width:24px;height:24px;border-radius:50%;background:var(--tea);display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+.pg-adm .step:hover em{background:#fff}
+
+/* ---------- lookup lists ---------- */
+.pg-adm .adm-vals{display:flex;flex-wrap:wrap;gap:8px}
+.pg-adm .vchip{display:inline-flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:5px 14px 5px 5px;font-size:13px;font-weight:600;transition:transform .2s var(--spring),box-shadow .2s}
+.pg-adm .vchip:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
+.pg-adm .vchip em{width:22px;height:22px;border-radius:50%;background:var(--tea);display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700}
+
+/* ---------- settings ---------- */
+.pg-adm .adm-set .fgrid{gap:14px 12px}
+.pg-adm .adm-sla .lrow{margin-bottom:8px}
+
+/* ---------- action cards (data administration) ---------- */
+.pg-adm .adm-qls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pg-adm .adm-ql{display:flex;flex-direction:row;align-items:center;gap:12px;text-align:left;border:0;cursor:pointer;font:inherit;min-height:74px;padding:12px 40px 12px 14px;background:#fff;color:var(--ink);border-radius:24px}
+.pg-adm .adm-ql .ci{background:var(--card)}
+.pg-adm .adm-ql:hover{background:var(--tea)}
+.pg-adm .adm-ql:hover .ci{background:#fff}
+.pg-adm .adm-ql .qt{min-width:0}
+.pg-adm .adm-ql .qt b{display:block;font-size:13.5px;font-weight:700;line-height:1.25}
+.pg-adm .adm-ql .qt .d{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:2px}
+.pg-adm .adm-ql .ar{position:absolute;right:16px;top:50%;margin-top:-8px;color:var(--muted)}
+.pg-adm .adm-ql.dark{background:var(--ever);color:#fff}
+.pg-adm .adm-ql.dark .ci{background:rgba(255,255,255,.12);color:var(--lawn)}
+
+/* ---------- integrations ---------- */
+.pg-adm .lrow .rt .btn{margin-left:6px}
+.pg-adm .lrow .lead.dark{background:var(--ever);color:#fff}
+
+/* ---------- narrow screens ---------- */
+@media(max-width:860px){
+  .pg-adm .adm-tabs{flex-wrap:nowrap;overflow-x:auto;margin-right:-14px;padding-right:14px;scrollbar-width:none}
+  .pg-adm .adm-tabs::-webkit-scrollbar{display:none}
+  .pg-adm .adm-note{border-radius:28px;padding-right:18px}
+  .pg-adm .adm-qls{grid-template-columns:minmax(0,1fr)}
+  .pg-adm .adm-pnote{margin-left:0}
+  .adm-unsaved{bottom:92px;padding-left:18px;gap:8px;max-width:calc(100vw - 24px)}
+  .adm-unsaved b{font-size:13px;margin-right:0}
+  .pg-adm .adm-kpis{grid-template-columns:minmax(0,1fr)}
+  .pg-adm .adm-kpis .tile{min-height:0}
+  .pg-adm .card .ch{flex-wrap:wrap}
+}
