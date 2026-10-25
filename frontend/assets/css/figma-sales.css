@@ -52,6 +52,7 @@
 
 /* sage cards sit in a grid with equal gaps */
 .pg-sales .grid{align-items:start}
+.pg-sales .grid>*{min-width:0}
 .pg-sales .card .tbl{margin-top:-8px}
 .pg-sales .card .twrap{padding:0}
 
@@ -145,6 +146,16 @@ a.lrow.sg-d:hover,.lrow.sg-d.clk:hover{background:color-mix(in srgb,var(--tea) 4
 .pg-sales .card .empty{padding:26px 12px}
 
 @media(max-width:700px){
+  .pg-sales .sg-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .pg-sales .sg-tiles .tile{min-height:0;padding:16px}
+  .pg-sales .sg-tiles .tile .th{gap:8px;font-size:13px}
+  .pg-sales .sg-tiles .tile .th .ci{width:34px;height:34px}
+  .pg-sales .sg-tiles .tile .big{font-size:28px;margin:12px 0 8px}
+  .pg-sales .sg-tiles .tile .small{font-size:11.5px}
+  .pg-sales .sg-tiles .tile .th>span:not(.ci):not(.pc){white-space:normal;line-height:1.2}
+  .pg-sales .card .ch{flex-wrap:wrap}
+  .pg-sales .card .ch .seg{margin-left:0;width:100%}
+  .pg-sales .card .ch .seg button{flex:1;padding:0 8px}
   .pg-sales .sg-r{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
   .pg-sales .sg-r .bar{grid-column:1/-1;order:3}
   .pg-sales .sg-banner{flex-wrap:wrap}
