@@ -1,8 +1,13 @@
 'use strict';
 /* ----- lookups (PLT-05): the lists the forms offer, stored per company ----- */
+const LK_IC = { leadStages: 'target', leadSources: 'share', paymentMethods: 'coins', expenseCategories: 'receipt', cities: 'pin', banks: 'building' };
 function admLookups() {
-  const canEdit = perm('admin', 'manage_settings');
-  return `<div class="alert info" style="margin-bottom:14px">${icon('list', 'sm')}<span>These lists fill the drop-downs on the forms. A change applies to new entries straight away; records already saved keep the value they have.</span></div><div class="grid g2">${DB.q('lookups').map(l => card(esc(l.label), `<div class="row wrap" style="margin-bottom:10px">${l.values.map(v => `<span class="tag">${esc(v)}</span>`).join('')}</div>${l.hint ? `<p class="small muted" style="margin-bottom:10px">${esc(l.hint)}</p>` : ''}${canEdit ? `<button class="btn sm" data-act="lk.edit" data-k="${esc(l.key)}">Edit list</button>` : ''}`, { ic: 'list' })).join('')}</div>`;
+  const canEdit = perm('admin', 'manage_settings'); const ls = DB.q('lookups'); const vals = ls.reduce((n, l) => n + l.values.length, 0), custom = ls.filter(l => l.custom).length;
+  const kpis = admKpis(
+    tile({ cls: 'lime', ic: 'list', title: 'Lookup lists', value: ls.length, unit: 'lists', sub: 'They fill the drop-downs on the forms' }),
+    tile({ ic: 'tag', title: 'Values in all lists', value: vals, unit: 'values', sub: `${custom} ${custom === 1 ? 'list has' : 'lists have'} been customised` }),
+    admDark({ ic: 'refresh', title: 'Changes apply to new entries straight away', sub: 'Records already saved keep the value they have.' }));
+  return kpis + `<div class="adm-find"><label class="chip">${icon('search', 'sm')}<input type="search" placeholder="Search lists and values" data-adm-q="#adm-lk" aria-label="Search lookup lists"></label></div><div class="grid g2 adm-lk" id="adm-lk" style="align-items:start">${ls.map(l => `<div data-s="${esc((l.label + ' ' + l.values.join(' ')).toLowerCase())}">${card(esc(l.label), `<div class="adm-vals">${l.values.map((v, i) => `<span class="vchip"><em>${i + 1}</em>${esc(v)}</span>`).join('') || '<span class="muted small">No values yet</span>'}</div>${l.hint ? `<p class="small muted" style="margin-top:12px">${esc(l.hint)}</p>` : ''}`, { ic: LK_IC[l.key] || 'list', acts: canEdit ? `<button class="btn sm" data-act="lk.edit" data-k="${esc(l.key)}">${icon('edit', 'sm')} Edit list</button>` : '' })}</div>`).join('')}</div>`;
 }
 ACT['lk.edit'] = el => {
   const l = DB.get('lookups', el.dataset.k); if (!l) return;
