@@ -31,3 +31,7 @@ function sgStack(parts, total) {
 const sgLegend = parts => `<div class="sg-leg">${parts.map(p => `<span><i class="${p.cls}"></i>${esc(p.l)} <b>${p.v}</b></span>`).join('')}</div>`;
 /* Short number for a tile when the money is large. */
 const sgN = n => Number(n || 0).toLocaleString('en-GB');
+
+/* Drawer list rows sit on the white drawer, so they take the sage tint (class sg-d). */
+const sgIntRow = i => lrow({ ic: { Call: 'phone', Visit: 'pin', Email: 'mail', WhatsApp: 'chat', SMS: 'chat', Inspection: 'inspect' }[i.type] || 'edit', tone: 'dark', cls: 'sg-d', title: esc(i.type) + (typeof callInfo === 'function' && callInfo(i) ? ' (' + esc(callInfo(i)) + ')' : '') + ' · ' + esc(i.note), sub: fmtDT(i.ts) + ' · ' + esc(userName(i.by)) });
+const sgDrawerEmpty = (msg, ic = 'inbox') => `<div class="sg-none sg-d-none">${icon(ic)}<span>${esc(msg)}</span></div>`;

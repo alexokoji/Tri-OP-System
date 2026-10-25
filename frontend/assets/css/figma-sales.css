@@ -47,8 +47,8 @@
 .pg-sales .sg-leg b{color:var(--ink)}
 
 /* empty state inside a column or card */
-.pg-sales .sg-none{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 8px;color:var(--muted);font-size:12.5px;font-weight:600;border:1.5px dashed #A9BFA9;border-radius:20px;margin:2px 0}
-.pg-sales .sg-none svg{width:22px;height:22px;opacity:.6}
+.sg-none{display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 8px;color:var(--muted);font-size:12.5px;font-weight:600;border:1.5px dashed #A9BFA9;border-radius:20px;margin:2px 0}
+.sg-none svg{width:22px;height:22px;opacity:.6}
 
 /* sage cards sit in a grid with equal gaps */
 .pg-sales .grid{align-items:start}
@@ -131,6 +131,18 @@
 .pg-sales .plotgrid .plot{border-radius:18px;animation:capin .45s var(--spring) both}
 .pg-sales .sg-url{background:#fff;border-radius:18px;padding:11px 16px;font-size:12.5px;font-weight:600;overflow-wrap:anywhere;color:var(--deep)}
 .pg-sales .legend i{border-radius:50%}
+
+/* list rows inside drawers (the drawer is white, so the rows are sage) */
+.lrow.sg-d{background:var(--card);margin-bottom:6px}
+a.lrow.sg-d:hover,.lrow.sg-d.clk:hover{background:color-mix(in srgb,var(--tea) 40%,var(--card))}
+.lrow.sg-d .lm b,.lrow.sg-d .lm span{white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lrow.sg-d .lead{background:#fff}
+.lrow.sg-d .lead.dark{background:var(--ever)}
+.lrow.sg-d .rt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.sg-d-none{margin-top:4px}
+.pg-sales .lrow .prog{background:var(--card);border:0;height:10px}
+.pg-sales .lrow .prog i{background:var(--ever)}
+.pg-sales .card .empty{padding:26px 12px}
 
 @media(max-width:700px){
   .pg-sales .sg-r{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}
