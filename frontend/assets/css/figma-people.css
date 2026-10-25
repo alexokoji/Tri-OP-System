@@ -133,3 +133,12 @@ tr:hover .pp-lead,.lrow:hover .pp-lead,.pp-pick:hover .pp-lead{transform:scale(1
 .pg-hr-org .onode .ot{text-align:center}
 .pg-hr-org .onode b{font-weight:700}
 .pg-hr-org .org li::before,.pg-hr-org .org li::after,.pg-hr-org .org ul ul::before{border-color:#9DBE9A}
+
+/* switch rows (checklists, toggles) */
+.pp-sws{display:flex;flex-direction:column;gap:6px}
+.pp-sw{display:flex;align-items:center;gap:12px;background:#fff;border-radius:18px;padding:10px 16px;cursor:pointer;transition:transform .2s var(--ease),box-shadow .2s}
+.pp-sw:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pp-sw b{display:block;font-weight:600;font-size:14px}
+.pp-sw small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.pp-sw .grow{min-width:0}
+.pp-sw .small{margin-left:0!important}
