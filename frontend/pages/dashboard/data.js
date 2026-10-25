@@ -20,7 +20,7 @@ COLL.tripayInbound = async () => perm('integrations', 'view') ? (await API.list(
 COLL.msgOutbox = async () => perm('admin', 'manage_settings') ? (await API.list('/admin/messaging/messages')).map(m => ({ id: m.id, ts: ms(m.created_at), channel: m.channel, to: m.to_address, text: (m.subject ? m.subject + ': ' : '') + (m.body || ''), status: m.status, error: m.last_error || '' })) : [];
 
 const DASH_NEEDS = {
-  exec: ['dashExec', 'sales', 'payments', 'targets', 'plots', 'estates', 'clients', 'tickets', 'attendance', 'employees', 'leads', 'approvals'],
+  exec: ['dashExec', 'sales', 'payments', 'targets', 'plots', 'estates', 'clients', 'tickets', 'attendance', 'employees', 'leads', 'approvals', 'projects'],
   system: ['audit', 'msgOutbox', 'tripayInbound'],
   dept: ['tasks', 'attendance', 'reports', 'leaves', 'tickets', 'realtors', 'sales', 'payments', 'kpis', 'kpiVals'],
   me: ['tasks', 'employees', 'sessions', 'kpis', 'kpiVals', 'targets', 'sales', 'attendance', 'myAttendance', 'approvals'],
