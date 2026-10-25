@@ -1,1 +1,135 @@
-/* Figma restyle: people pages. Only this area's selectors go here (prefix them with .pg-people or the page's own classes). */
+/* Figma restyle: people pages (HR, Performance, Learning, Chat). Only this area's selectors go here.
+   Every selector is scoped under .pg-people (the root of each page) or a drawer / dialog class of this area. */
+
+/* ---------- shared pieces ---------- */
+.pg-people{display:block}
+.pg-people>.seg{margin:0 0 22px;animation:rise .55s var(--ease) both;animation-delay:.05s}
+.pg-people .pp-sub{margin:0 0 14px;color:var(--muted);font-weight:500}
+
+/* round lead (initials or icon) */
+.pp-lead{width:40px;height:40px;border-radius:50%;background:var(--tea);color:var(--ever);display:inline-grid;place-items:center;flex:none;font-weight:700;font-size:12px;transition:transform .3s var(--spring)}
+.pp-lead.dark{background:var(--ever);color:#fff}
+.pp-lead.sage{background:#DDE8DB;color:var(--ever)}
+.pp-lead.lime{background:var(--lawn);color:var(--ever)}
+.pp-lead.sm{width:32px;height:32px;font-size:11px}
+.pp-lead.lg{width:64px;height:64px;font-size:20px}
+.pp-lead svg{width:18px;height:18px}
+.pp-lead.sm svg{width:15px;height:15px}
+tr:hover .pp-lead,.lrow:hover .pp-lead,.pp-pick:hover .pp-lead{transform:scale(1.1) rotate(-6deg)}
+.pp-who{display:flex;align-items:center;gap:12px;min-width:0}
+.pp-who .cellmain{min-width:0}
+.pp-who .cellmain b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-who .cellmain span{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* KPI tile row */
+.pp-kpis{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:16px;margin-bottom:16px}
+.pp-kpis .tile{min-height:132px}
+.pp-kpis .tile .big{margin:14px 0 10px}
+.pp-kpis.sm .tile{min-height:112px}
+.pp-kpis .tile.white{background:#fff;border:1.5px solid var(--line)}
+@media(max-width:1200px){.pp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pp-kpis{grid-template-columns:minmax(0,1fr)}}
+/* two column bodies */
+.pp-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:16px}
+.pp-cols.wide{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.pp-cols>.stack{min-width:0}
+.pp-cols>.card,.pp-cols>.tcard{margin:0;min-width:0}
+@media(max-width:1100px){.pp-cols,.pp-cols.wide{grid-template-columns:minmax(0,1fr)}}
+.pp-gap{margin-top:16px}
+.pp-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pp-bar .sp{flex:1}
+
+/* pill meter: dark pills for done, dashed outline for open */
+.pp-pips{display:inline-flex;align-items:center;gap:4px;vertical-align:middle}
+.pp-pips i{width:18px;height:12px;border-radius:999px;border:1.5px dashed #A9BFA9;background:transparent;transition:background .3s}
+.pp-pips i.on{background:var(--ever);border:1.5px solid var(--ever);animation:capin .5s var(--spring) both;animation-delay:calc(var(--k,0)*40ms + .2s)}
+.pp-pips em{font-style:normal;font-size:12px;font-weight:600;color:var(--muted);margin-left:8px}
+/* one pill split in coloured parts */
+.pp-split{display:flex;gap:3px;height:16px;border-radius:999px;overflow:hidden;min-width:60px}
+.pp-split i{display:block;border-radius:999px;min-width:10px;transform-origin:left;animation:growx .8s var(--ease) both;animation-delay:calc(var(--k,0)*90ms + .15s)}
+.pp-split.empty{border:1.5px dashed #A9BFA9;background:transparent}
+.pp-split .on,.pp-legend .on{background:var(--ever)}
+.pp-split .late,.pp-legend .late{background:var(--lawn)}
+.pp-split .leave,.pp-legend .leave{background:#B9CDB8}
+.pp-split .warn,.pp-legend .warn{background:var(--harvest)}
+.pp-split .bad,.pp-legend .bad{background:var(--err)}
+.pp-split .off,.pp-legend .off{background:#fff;border:1.5px dashed #8FA98F}
+.pp-legend{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);font-weight:500}
+.pp-legend span{display:inline-flex;align-items:center;gap:6px}
+.pp-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.pp-legend b{color:var(--ink);font-weight:700}
+
+/* white pill key / value rows */
+.pp-kv{display:flex;flex-direction:column;gap:6px}
+.pp-kv>div{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#fff;border-radius:18px;padding:10px 16px;font-size:13.5px;transition:transform .2s var(--ease),box-shadow .2s}
+.pp-kv>div:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pp-kv span{color:var(--muted);font-weight:500}
+.pp-kv b{font-weight:600;text-align:right;min-width:0;overflow-wrap:anywhere}
+
+/* boxed section (used in drawers) */
+.pp-sec{background:var(--card);border-radius:24px;padding:16px 18px;margin-top:14px}
+.pp-sec>h4{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;margin:0 0 12px}
+.pp-sec>h4 .ci{width:30px;height:30px;border-radius:50%;background:#fff;display:grid;place-items:center;color:var(--ever);flex:none}
+.pp-sec>h4 .ci svg{width:15px;height:15px}
+.pp-sec .lrow{padding:9px 12px}
+.pp-sec .lrow .lead,.pp-sec .lrow .pp-lead{width:32px;height:32px}
+.pp-sec .lrow .lead svg{width:15px;height:15px}
+.pp-sec .small.muted:first-child{margin-top:0}
+.pp-sub-h{font-size:12px;font-weight:700;color:var(--muted);margin:12px 0 6px 6px;letter-spacing:.01em}
+
+/* note: a help line with an icon, instead of a plain info bar */
+.pp-note{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:24px;padding:12px 18px 12px 12px;margin-bottom:16px}
+.pp-note p{margin:0;font-size:13.5px;font-weight:500;color:var(--ink);min-width:0}
+
+/* filter chips with counts */
+.pp-chips{display:flex;gap:8px;flex-wrap:wrap}
+.pp-chips button{height:40px;padding:0 16px;border-radius:999px;border:1.5px solid var(--line);background:#fff;font-weight:600;font-size:13px;color:var(--ink);display:inline-flex;align-items:center;gap:8px;transition:background .2s,color .2s,transform .2s var(--ease),box-shadow .2s}
+.pp-chips button:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
+.pp-chips button b{font-weight:700;background:var(--card);border-radius:999px;padding:1px 8px;font-size:11.5px}
+.pp-chips button.on{background:var(--ever);color:#fff;border-color:var(--ever)}
+.pp-chips button.on b{background:var(--lawn);color:var(--ink)}
+
+/* a text block in a white rounded box */
+.pp-text{background:#fff;border-radius:20px;padding:14px 18px;white-space:pre-wrap;line-height:1.55;font-weight:500;overflow-wrap:anywhere}
+.pp-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.pp-foot .sp{flex:1}
+.pp-foot .by{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px;font-weight:500}
+.pp-empty{display:grid;place-items:center;gap:6px;padding:28px 12px;color:var(--muted);font-weight:500;text-align:center}
+.pp-empty svg{width:40px;height:40px;opacity:.5}
+.pp-star{display:inline-flex;gap:2px;vertical-align:middle;color:var(--ever)}
+.pp-star svg{width:15px;height:15px}
+.pp-star .x{opacity:.22}
+/* a quiet link inside rows */
+.pg-people .lrow .rt .pill+.pill{margin-left:6px}
+.pp-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pp-cell-ic{display:inline-flex;align-items:center;gap:10px}
+
+/* drawer header: lead, role, chips */
+.pp-hero{display:flex;align-items:center;gap:16px;margin-bottom:4px}
+.pp-hero b{display:block;font-size:19px;font-weight:600;letter-spacing:-.02em;margin-bottom:6px}
+.pp-hero .chips{display:flex;gap:6px;flex-wrap:wrap}
+.pp-sec .fld input:not([type=checkbox]):not([type=radio]),.pp-sec .fld select{height:44px}
+
+/* HR: attendance */
+.pg-hr .pp-kpis.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1300px){.pg-hr .pp-kpis.five{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.pg-hr .pp-kpis.five{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.pg-hr .pp-kpis.five{grid-template-columns:minmax(0,1fr)}}
+.pp-clock .big{font-size:clamp(28px,2.6vw,38px)}
+.pp-clock-act{margin-top:12px}
+.pp-clock .th .pc{margin-left:auto}
+.pp-depts{display:flex;flex-direction:column;gap:8px}
+.pp-dept{background:#fff;border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;transition:transform .25s var(--ease),box-shadow .25s}
+.pp-dept:hover{transform:translateX(3px);box-shadow:var(--shadow-1)}
+.pp-dept .hd{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.pp-dept .hd b{font-weight:700}
+.pp-dept .hd span{font-size:12px;font-weight:700;background:var(--card);border-radius:999px;padding:3px 10px}
+.pp-clock-sub{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:10px}
+
+/* HR: org chart */
+.pg-hr-org .org{padding:14px 6px 8px}
+.pg-hr-org .onode{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;border-radius:22px;padding:12px 12px 10px;min-width:128px;box-shadow:0 1px 0 rgba(0,31,16,.04);transition:transform .25s var(--ease),box-shadow .25s,background .2s}
+.pg-hr-org .onode:hover{background:#fff;transform:translateY(-4px);box-shadow:var(--shadow-2)}
+.pg-hr-org .onode .ot{text-align:center}
+.pg-hr-org .onode b{font-weight:700}
+.pg-hr-org .org li::before,.pg-hr-org .org li::after,.pg-hr-org .org ul ul::before{border-color:#9DBE9A}
