@@ -3,7 +3,7 @@
 function toast(msg, t = '') { const el = document.createElement('div'); el.className = 'toast ' + t; el.textContent = msg; $('#toasts').appendChild(el); setTimeout(() => el.remove(), t === 'bad' ? 5200 : 3200); }
 const OV = { stack: [] };
 function openOverlay({ kind, title, body, foot = '', wide, xl, live, fn, onClose, noscrim }) {
-  const id = rid(); const root = document.createElement('div'); root.className = 'scrim ' + (kind === 'drawer' ? 'dr' : ''); root.dataset.ov = id;
+  const id = rid(); const root = document.createElement('div'); root.className = 'scrim fresh ' + (kind === 'drawer' ? 'dr' : ''); setTimeout(() => root.classList.remove('fresh'), 500); root.dataset.ov = id;
   const entry = { id, kind, root, fn, live: live ?? (kind === 'drawer'), onClose, wide, xl };
   OV.stack.push(entry); $('#overlay').appendChild(root); paintOverlay(entry, { title, body, foot }); document.body.style.overflow = 'hidden';
   root.addEventListener('mousedown', e => { if (e.target === root && !noscrim) closeOverlay(id); });

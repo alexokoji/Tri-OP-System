@@ -57,8 +57,10 @@ function render() {
   const keepSearch = $('#gsearch')?.value;
   app.innerHTML = shell(html, mod);
   if (keepSearch) $('#gsearch').value = keepSearch;
+  if (same) $('#main')?.classList.add('no-anim');
   document.title = (NAV.find(n => n.k === mod)?.l || 'Tri-OP') + ' · Tri-OP';
   AFTER.forEach(f => { try { f(); } catch (e) { console.error(e); } });
+  if (typeof motion === 'function') motion(same);
   refreshOverlays(); if (same) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
 }
 /* Reloads anything that was invalidated, then draws again. */
@@ -69,10 +71,10 @@ function approvalCount() { return SHELLC.approvals; }
 function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const badges = { approvals: approvalCount(), chat: chatUnread() };
-  const rail = NAV.map(n => { if (n.g) return `<div class="grp">${n.g}</div>`; if (!allowed(n.k)) return ''; return `<a class="nl ${mod === n.k ? 'on' : ''}" href="#/${n.k}" title="${esc(n.l)}" aria-label="${esc(n.l)}">${icon(n.ic)}<span>${n.l}</span>${badges[n.k] ? `<em class="badge" style="font-style:normal">${badges[n.k]}</em>` : ''}</a>`; }).join('').replace(/<div class="grp">[^<]*<\/div>(?=<div class="grp">|$)/g, '');
+  const rail = NAV.map(n => { if (n.g) return `<div class="grp">${n.g}</div>`; if (!allowed(n.k)) return ''; return `<a class="nl ${mod === n.k ? 'on' : ''}" href="#/${n.k}" aria-label="${esc(n.l)}">${icon(n.ic)}<span>${n.l}</span>${badges[n.k] ? `<em class="badge" style="font-style:normal">${badges[n.k]}</em>` : ''}</a>`; }).join('').replace(/<div class="grp">[^<]*<\/div>(?=<div class="grp">|$)/g, '');
   const mn = [['dashboard', 'home', 'Home'], ['mywork', 'check', 'My work'], ['chat', 'chat', 'Chat'], ['approvals', 'shield', 'Approvals']].filter(x => allowed(x[0])).map(([k, ic, l]) => `<a href="#/${k}" class="${mod === k ? 'on' : ''}">${icon(ic)}<span>${l}</span></a>`).join('') + `<button data-act="more" aria-label="More">${icon('menu')}<span>More</span></button>`;
   const cos = DB.q('companies');
-  return `<div class="shell"><aside class="rail ${UI.open ? 'open' : ''}"><button class="logo" data-act="nav.toggle" aria-label="Expand or collapse menu" title="Expand or collapse menu" style="border:0;background:none;cursor:pointer">${logoSvg('#fff')}</button><nav aria-label="Main">${rail}</nav><div class="rb"><a class="nl" href="#/profile" title="Profile">${icon('user')}<span>${esc(u.name)}</span></a></div></aside>
+  return `<div class="shell"><aside class="rail ${UI.open ? 'open' : ''}"><div class="brand"><button class="logo" data-act="nav.toggle" aria-label="Open or pin the menu" style="cursor:pointer;display:grid;place-items:center;color:#fff">${logoSvg('#fff')}</button><div class="bt"><b>Tri-OP</b><span>${esc(u.roleLabel)}</span></div></div><nav aria-label="Main">${rail}</nav><div class="rb"><a class="nl me" href="#/profile" aria-label="Profile and security">${avatar(u.name)}<span><b>${esc(u.name)}</b><small>${esc(u.title || u.roleLabel)}</small></span></a></div></aside>
   <main class="main" id="main"><div class="topbar">${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
   <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search clients, plots, staff, invoices, tickets" autocomplete="off" aria-label="Global search"></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')} Quick create</button>`}
