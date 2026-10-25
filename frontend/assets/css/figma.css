@@ -363,3 +363,11 @@ svg.line path{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.4s v
 .tile.lime .th .ci{background:rgba(255,255,255,.55)}
 /* page title row: title left, main action right */
 .pagehead .acts{margin-left:auto}
+
+/* ---------- public pages (realtor form, lead form, document check) ---------- */
+body:has(.publicpage){background:var(--frame)}
+body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(520px 520px at 8% 0%,var(--tea),rgba(203,255,181,0) 70%),radial-gradient(460px 460px at 96% 100%,rgba(143,235,15,.4),rgba(143,235,15,0) 70%)}
+.publicpage{max-width:680px;padding:44px 16px 90px;animation:rise .6s var(--ease) both}
+.publicpage .card.white{border:0;border-radius:36px;padding:36px 36px 32px;box-shadow:var(--shadow-2)}
+.publicpage h2{font-weight:500;letter-spacing:-.04em}
+@media(max-width:600px){.publicpage .card.white{padding:26px 20px;border-radius:30px}}
