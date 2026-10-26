@@ -49,7 +49,7 @@ PAGES.admin = (parts, q) => {
   if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
   const dark = (act, ic, l) => `<button class="btn dark" data-act="${act}">${icon(ic, 'sm')} ${l}</button>`;
   const acts = tab === 'users' ? (can('admin.users') ? dark('user.new', 'plus', 'New user') : '')
-    : tab === 'roles' ? (ADM_ROLE_EDIT ? `<button class="btn dark" data-act="adm.rolesback">${icon('chevl', 'sm')} All roles</button>` : '')
+    : tab === 'roles' ? (ADM_ROLE_EDIT ? `<button class="btn dark" data-act="adm.rolesback">${icon('chevl', 'sm')} All roles</button>` : (perm('admin', 'manage_roles') ? dark('role.new', 'plus', 'Create role') : ''))
     : tab === 'org' ? (can('admin.users') ? `<button class="btn" data-act="co.new">${icon('plus', 'sm')} Add company</button>${dark('dept.new', 'plus', 'Add department')}` : '')
     : tab === 'settings' ? (can('admin.config') ? dark('set.save', 'check', 'Save settings') : '')
     : tab === 'integrations' ? (can('integrations') ? dark('api.token', 'plus', 'Create API token') : '')
