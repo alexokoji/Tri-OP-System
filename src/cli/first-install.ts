@@ -19,7 +19,7 @@ function flags(argv: string[]): Record<string, string> {
 const USAGE = `First install for a real (non-demo) Tri-OP system.
 
   node dist/src/cli/first-install.js --company-name "Triconna Real Estate" --company-code TRC \\
-       --admin-name "Ada Admin" --admin-email ada@triconna.com [--admin-password '...']
+       --admin-name "Super Admin" --admin-email admin@triconna.com [--admin-password 'TriOpAdmin2026!']
 
 Creates the company with its roles, pipeline, chart of accounts and approval chains, the standard departments, and one
 Super Administrator. Without --admin-password a temporary one is generated and printed once. It refuses to run when a
