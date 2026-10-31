@@ -27,6 +27,7 @@ class RoleDto extends createZodDto(z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]{2,40}$/), name: z.string().min(2), description: z.string().optional(),
   requires_mfa: z.boolean().default(false), permissions: z.array(permission).default([]),
 })) {}
+class RolePatchDto extends createZodDto(z.object({ name: z.string().min(2).max(80), description: z.string().max(300).nullable(), requires_mfa: z.boolean() }).partial()) {}
 class PermissionsDto extends createZodDto(z.object({ permissions: z.array(permission) })) {}
 class DeptDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
 class DeptPatchDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().nullable(), head_user_id: z.string().uuid().nullable() }).partial()) {}
@@ -117,6 +118,19 @@ export class AdminController {
     for (const p of dto.permissions) await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [r.id, this.db.companyId, p.module, p.action, p.scope]);
     await this.audit.record({ action: 'role.created', entity: 'role', entityId: r.id, after: { key: dto.key, permissions: dto.permissions } });
     return r;
+  }
+
+  /** Renames a company's own role, changes its description or its two-factor rule. System roles keep their names. */
+  @Patch('roles/:id') @Can('admin', 'manage_roles')
+  async patchRole(@Param('id') id: string, @Body() dto: RolePatchDto) {
+    const before = await this.db.one(`SELECT id, key, name, description, requires_mfa, is_system FROM roles WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Role not found');
+    if (before.is_system) throw new ConflictException('System roles cannot be renamed or changed here. Edit their permissions instead.');
+    const sets: string[] = []; const p: any[] = [id];
+    for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
+    const after = sets.length ? await this.db.one(`UPDATE roles SET ${sets.join(', ')} WHERE id = $1 RETURNING id, key, name, description, requires_mfa`, p) : before;
+    await this.audit.record({ action: 'role.updated', entity: 'role', entityId: id, before, after });
+    return after;
   }
 
   @Put('roles/:id/permissions') @Can('admin', 'manage_roles')

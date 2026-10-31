@@ -17,11 +17,11 @@ function admRoles() {
     const mchips = Object.entries(mods).map(([m, ps]) => `<span class="rchip" title="${esc(ps.map(p => capWords(p.action) + ' · ' + (SCOPE_LABEL[p.scope] || p.scope)).join('\n'))}">${esc(MOD_DOC[m] || capWords(m))}<em>${ps.length}</em></span>`).join('');
     const body = `${r.description ? `<p class="adm-desc">${esc(r.description)}</p>` : ''}
       <div class="adm-facts"><div><b>${r.users != null ? r.users : '—'}</b><span>${r.users === 1 ? 'holder' : 'holders'}</span></div><div><b>${Object.keys(mods).length}</b><span>modules</span></div><div><b>${perms.length}</b><span>permissions</span></div></div>
-      <div class="adm-chips">${spill(r.groupWide ? 'All companies' : 'One company', 'mute')}${spill(r.tfa ? 'Two-factor required' : 'Individual login', r.tfa ? 'warn' : 'mute')}</div>
+      <div class="adm-chips">${r.system ? '' : spill('Custom role', 'ok')}${spill(r.groupWide ? 'All companies' : 'One company', 'mute')}${spill(r.tfa ? 'Two-factor required' : 'Individual login', r.tfa ? 'warn' : 'mute')}</div>
       <div class="adm-sub">Modules</div><div class="rchips">${mchips || '<span class="muted small">No permissions granted</span>'}</div>`;
-    return card(esc(r.name), body, { ic: 'key', acts: perm('admin', 'manage_roles') && r.permissions ? `<button class="btn sm" data-act="role.edit" data-id="${r.id}">${icon('edit', 'sm')} Edit</button>` : '' });
+    return card(esc(r.name), body, { ic: 'key', acts: perm('admin', 'manage_roles') && r.permissions ? `<button class="btn sm" data-act="role.edit" data-id="${r.id}">${icon('edit', 'sm')} Permissions</button>${r.system ? '' : `<button class="btn sm" data-act="role.details" data-id="${r.id}" aria-label="Rename ${esc(r.name)}">${icon('settings', 'sm')} Details</button><button class="btn sm danger" data-act="role.delete" data-id="${r.id}" aria-label="Delete ${esc(r.name)}">${icon('trash', 'sm')}</button>`}` : '' });
   }).join('');
-  return kpis + admNote('shield', 'Access is scoped by company, then department, then record. Roles and what they can do are configured here. Changes apply on the next page load for each user.') + `<div class="grid g2 adm-roles" style="align-items:start">${cards}</div>` + admNote('users', '<b>Realtors (TARP)</b> have no Tri-OP login. External realtors use the Tri-Pay realtor app (Section 8.1).');
+  return kpis + admNote('shield', 'Access is scoped by company, then department, then record. Roles and what they can do are configured here. Changes apply on the next page load for each user.') + `<div class="grid g2 adm-roles" style="align-items:start">${cards}${perm('admin', 'manage_roles') ? admQl({ ic: 'plus', title: 'Create a role', sub: 'For a job title that is not in the list. You choose what it can do.', act: 'role.new' }) : ''}</div>` + admNote('users', '<b>Realtors (TARP)</b> have no Tri-OP login. External realtors use the Tri-Pay realtor app (Section 8.1).');
 }
 
 /* ---- role editor: module by action grid, dark dot = allowed, dashed circle = not allowed ---- */
@@ -58,4 +58,43 @@ ACT['adm.psave'] = () => {
   const cur = Object.fromEntries(r.permissions.map(p => [p.module + '.' + p.action, p.scope]));
   const permissions = [...e.sel].map(k => { const [module, action] = k.split('.'); return { module, action, scope: cur[k] || 'company' }; });
   apiAct(async () => { const x = await API.put('/admin/roles/' + r.id + '/permissions', { permissions }); ADM_ROLE_EDIT = null; return x; }, { reload: ['adminRoles'], ok: 'Role updated' });
+};
+
+
+/* ---- create, rename and delete the company's own roles ---- */
+function roleSlug(name) {
+  let k = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36);
+  if (!/^[a-z]/.test(k)) k = 'role_' + k; if (k.length < 3) k += '_role';
+  const taken = new Set(DB.q('adminRoles').map(r => r.key)); let out = k, i = 2; while (taken.has(out)) out = k + '_' + i++;
+  return out;
+}
+const roleNameOk = v => v.trim().length >= 2 ? '' : 'Give the role a name of at least two letters.';
+ACT['role.new'] = () => {
+  const roles = DB.q('adminRoles');
+  openForm({
+    title: 'Create role', submit: 'Create role and choose permissions',
+    fields: [
+      { n: 'name', l: 'Role name', req: true, ph: 'For example: Site visit officer', vf: roleNameOk },
+      { n: 'description', l: 'What this role is for', t: 'textarea', ph: 'Who holds it and what they do, in a line or two' },
+      { n: 'from', l: 'Start from', t: 'select', o: [['', 'Nothing: I will choose every permission']].concat(roles.map(r => [r.id, 'A copy of ' + r.name])), hint: 'Copying gives the new role the same permissions as an existing one. You can change them on the next screen.' },
+      { n: 'tfa', l: 'Require two-factor sign-in for people with this role', t: 'check' }],
+    onSubmit: v => {
+      const src = roles.find(r => r.id === v.from); const permissions = src ? src.permissions.map(p => ({ module: p.module, action: p.action, scope: p.scope })) : [];
+      apiAct(async () => { const r = await API.post('/admin/roles', { key: roleSlug(v.name), name: v.name.trim(), description: (v.description || '').trim() || undefined, requires_mfa: !!v.tfa, permissions }); directory(true); return r; }, { reload: ['adminRoles', 'roles'], ok: 'Role created. Now choose what it can do.' })
+        .then(r => { if (!r) return; const keys = permissions.map(p => p.module + '.' + p.action); ADM_ROLE_EDIT = { id: r.id, sel: new Set(keys), orig: new Set(keys) }; if (!/#\/admin\/roles/.test(location.hash)) location.hash = '#/admin/roles'; render(); });
+    }
+  });
+};
+ACT['role.details'] = el => {
+  const r = DB.get('adminRoles', el.dataset.id); if (!r) return;
+  openForm({
+    title: 'Role details', submit: 'Save details', vals: { name: r.name, description: r.description, tfa: r.tfa },
+    fields: [{ n: 'name', l: 'Role name', req: true, vf: roleNameOk }, { n: 'description', l: 'What this role is for', t: 'textarea' }, { n: 'tfa', l: 'Require two-factor sign-in for people with this role', t: 'check' }],
+    onSubmit: v => { apiAct(async () => { const x = await API.patch('/admin/roles/' + r.id, { name: v.name.trim(), description: (v.description || '').trim() || null, requires_mfa: !!v.tfa }); directory(true); return x; }, { reload: ['adminRoles', 'roles'], ok: 'Role updated' }); }
+  });
+};
+ACT['role.delete'] = el => {
+  const r = DB.get('adminRoles', el.dataset.id); if (!r) return;
+  if (r.users) return toast(`${r.users} ${r.users === 1 ? 'person holds' : 'people hold'} this role. Move them to another role first (Users tab), then delete it.`, 'warn');
+  confirmDlg(`Delete the role <b>${esc(r.name)}</b>? Nobody holds it. This cannot be undone.`, () => apiAct(async () => { const x = await API.del('/admin/roles/' + r.id); directory(true); return x; }, { reload: ['adminRoles', 'roles'], ok: 'Role deleted' }), { title: 'Delete role', yes: 'Delete role', danger: true });
 };
