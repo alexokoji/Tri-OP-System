@@ -1,0 +1,3 @@
+login-hero.jpg: a team working together in a conference room.
+Source: Unsplash, photo-1573164574572-cb89e39749b4 (free to use under the Unsplash licence, no attribution required).
+Placeholder photography: replace with Triconna's own photo when available (same file name, about 1600 px wide, landscape; the sign-in page crops it to the left panel).

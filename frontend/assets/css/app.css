@@ -4,7 +4,7 @@
   --ink:#1A1E16; --harvest:#F27718; --lawn:#8FEB0F; --err:#C62828;
   --muted:#5B6B5F; --line:#D5E3D3; --card:#EDFFEA; --white:#fff; --frame:#DCE7DC;
   --r:12px; --r-card:22px; --r-pill:999px;
-  --font:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --font:"Manrope Variable","Manrope",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --rail-w:76px;
 }
 *{box-sizing:border-box}
