@@ -1,0 +1,118 @@
+/* ==========================================================================
+   Light and dark themes.
+   Every colour in the stylesheets comes from a token. The light values are in app.css (:root); this file holds the dark values.
+   The theme is chosen with <html data-theme="light|dark">, set from the toggle in the page header (see assets/js/ui/theme.js).
+   Brand colours (--forest, --lawn, --tea, --harvest) keep their value in both themes; surfaces, text and lines change.
+   ========================================================================== */
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --frame:#040D08; --porcelain:#0A1810; --card:#0F2217; --honey:#0F2217;
+  --white:#173424; --surface:#173424; --surface-2:#112A1B; --fill:#1D3C2B; --fill-2:#264A35;
+  --ink:#E8F3EA; --muted:#9DB4A3; --line:#26432F; --line-strong:#3D6048; --line-soft:#1B3326;
+  --link:#4ADE80; --err:#F77A70;
+  --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3E1717; --bad-ink:#FFB3B3; --bad-line:#6B2A2A; --info-bg:#14304F; --info-ink:#A9CCFF;
+  --strong:#1F6B3F; --bar:#D3E6D6; --on-bar:#001F10; --panel-dark:#0B2B1A; --link-hover:#86EFAC; --hover-bg:#214631;
+  --shadow-ink:0,0,0;
+  --shadow-1:0 1px 2px rgba(0,0,0,.45),0 8px 22px rgba(0,0,0,.35);
+  --shadow-2:0 2px 6px rgba(0,0,0,.5),0 20px 48px rgba(0,0,0,.5);
+}
+
+/* Printed and previewed documents are paper: always light, in either theme. */
+.doc,#print-root{
+  color-scheme:light;
+  --frame:#DCE7DC; --porcelain:#FCFFFC; --card:#EDFFEA; --honey:#EDFFEA;
+  --white:#fff; --surface:#fff; --surface-2:#F7FCF6; --fill:#E7EEE5; --fill-2:#DDE8DB;
+  --ink:#1A1E16; --muted:#5B6B5F; --line:#D5E3D3; --line-strong:#A9BFA9; --line-soft:#EAF2E8;
+  --link:#008C38; --err:#C62828;
+  --warn-bg:#FDE7D3; --warn-ink:#8A3F00; --bad-bg:#FADADA; --bad-ink:#8E1B1B; --bad-line:#F0C9C9; --info-bg:#DDEBFF; --info-ink:#18407A;
+  --strong:#001F10; --bar:#001F10; --on-bar:#fff; --panel-dark:#001F10; --link-hover:#003D20; --hover-bg:color-mix(in srgb,#CBFFB5 40%,#fff);
+  background:#fff;color:#1A1E16;
+}
+
+/* Bright fills (mint, lime) stay bright in dark mode, so the text on them must stay dark: reset the text tokens inside them. */
+html[data-theme="dark"] :is(
+.adm-unsaved .btn.save,
+.adm-unsaved .btn.save:hover,
+.alert.ok,
+.cal .d .e,
+.card:hover .ch .ci,
+.chat .ci2 .u,
+.fx-cta .btn,
+.fx-note .lead,
+.fx-note.ok .lead,
+.gantt .today,
+.idcard .av,
+.lrow .lead,
+.lrow.notif .ndot,
+.mk.available,
+.msel label:has(input:checked),
+.msg .rx button.me,
+.msg .tx .mn,
+.onode:hover,
+.pagehead h1 .pi.lime,
+.pb .bar .in,
+.pg-adm .adm-dark .btn:hover,
+.pg-adm .adm-ql:hover,
+.pg-adm .card .rchip em,
+.pg-adm .lead.sm,
+.pg-adm .ochip.on i,
+.pg-adm .pdot i,
+.pg-adm .step em,
+.pg-adm .step:hover,
+.pg-adm .vchip em,
+.pg-chat .ci2 .u,
+.pg-chat .ci2.on .pp-lead,
+.pg-chat .msg .ma button:hover,
+.pg-chat .msg .rec.callcard.live,
+.pg-chat .msg.mine .bd,
+.pg-chat .msg.mine .rx button.me,
+.pg-dash .dAcard.dark:hover .ci,
+.pg-dash .dAcard:hover .ci,
+.pg-dash .dHrows.lime .tr i,
+.pg-dash .dMchip.lime,
+.pg-dash .dMchip.tea,
+.pg-dash .sumtile .btn.wht:hover,
+.pg-sales .board .col .chd .v,
+.pg-sales .board .col.won .chd .ci,
+.pg-sales .board .col:hover .chd .ci,
+.pg-sales .sg-estate:hover .sg-es-foot .go,
+.pg-sales .sg-leg i.lime,
+.pg-sales .sg-leg i.tea,
+.pg-sales .sg-stack i.lime,
+.pg-sales .sg-stack i.tea,
+.pg-work .cal .d .e,
+.pg-work .gantt .gb i.done,
+.pg-work .wk-chain .pill.warn,
+.pg-work .wk-col.st-doing .chd .ci,
+.pg-work .wk-col.st-review .chd .ci,
+.pg-work .wk-lead.info,
+.pg-work .wk-lead.warn,
+.pg-work .wk-legend i,
+.pg-work .wk-legend i.d,
+.pg-work .wk-pbar i,
+.pill.ok,
+.plot.available,
+.pp-chips button.on b,
+.pp-lead,
+.pp-lead.lime,
+.pp-legend .late,
+.pp-objs li svg,
+.pp-prog .pp-objs li svg,
+.pp-score.pass,
+.pp-split .late,
+.ql:hover,
+.seg .n,
+.tabs a .n,
+.tbl tbody tr.sel,
+.tbl tbody tr.sel td,
+.tcard:hover .fx-th .ci,
+.tile.dark .caps i,
+.tile.dark:hover .th .ci,
+.tile.lime,
+.tile.tea,
+.ucard:hover,
+.wk-chain-d .pill.warn
+){--ink:#1A1E16;--muted:#35523F;--line:rgba(0,31,16,.2);--line-strong:rgba(0,31,16,.4);--link:#005A24;--surface:rgba(255,255,255,.6);--surface-2:rgba(255,255,255,.4);--fill:rgba(255,255,255,.5);--fill-2:rgba(255,255,255,.65);--white:rgba(255,255,255,.6);--bar:#001F10;--on-bar:#fff}
+
+/* Soft glows behind the public forms: dimmer in dark mode */
+html[data-theme="dark"] body:has(.publicpage)::before{opacity:.28}

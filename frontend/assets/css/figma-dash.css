@@ -15,11 +15,11 @@
 .pg-dash .tile .caps{margin-top:2px}
 
 /* small chips used on tiles, cards and action cards */
-.pg-dash .dMchip{display:inline-flex;align-items:center;height:24px;padding:0 11px;border-radius:999px;background:#fff;color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap;margin:2px 4px 2px 0}
-.pg-dash .dMchip.lime{background:var(--lawn);color:var(--ink)}
+.pg-dash .dMchip{display:inline-flex;align-items:center;height:24px;padding:0 11px;border-radius:999px;background:var(--surface);color:var(--ink);font-size:12px;font-weight:700;white-space:nowrap;margin:2px 4px 2px 0}
+.pg-dash .dMchip.lime{background:var(--lawn);color:var(--ever)}
 .pg-dash .dMchip.tea{background:var(--tea);color:var(--deep)}
-.pg-dash .dMchip.dark{background:var(--ever);color:#fff}
-.pg-dash .dMchip.dash{background:transparent;border:1.5px dashed #A9BFA9;color:var(--muted);height:26px}
+.pg-dash .dMchip.dark{background:var(--strong);color:#fff}
+.pg-dash .dMchip.dash{background:transparent;border:1.5px dashed var(--line-strong);color:var(--muted);height:26px}
 .pg-dash .tile.lime .dMchip{background:rgba(255,255,255,.6)}
 .pg-dash .card .ch .dMchip{margin:0 0 0 auto}
 .pg-dash .card .ch .dMchip+.btn.sm{margin-left:8px}
@@ -35,26 +35,26 @@
 .pg-dash .sumtile .srows>div:hover{background:rgba(255,255,255,.15);transform:translateX(3px)}
 .pg-dash .sumtile .srows span{color:#B4CABB}
 .pg-dash .sumtile .srows b{color:#fff}
-.pg-dash .sumtile .btn.wht{margin-top:auto;background:#fff;color:var(--ink);border:0;height:46px;justify-content:center;font-weight:700;width:100%}
-.pg-dash .sumtile .btn.wht:hover{background:var(--lawn)}
+.pg-dash .sumtile .btn.wht{margin-top:auto;background:var(--surface);color:var(--ink);border:0;height:46px;justify-content:center;font-weight:700;width:100%}
+.pg-dash .sumtile .btn.wht:hover{background:var(--lawn);color:var(--ever)}
 
 /* action cards (the narrow column) */
 .pg-dash .acards2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .pg-dash .dAcard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:var(--card);border:0;border-radius:var(--r-card);padding:16px 18px;color:var(--ink);position:relative;cursor:pointer;font:inherit;transition:transform .3s var(--ease),box-shadow .3s var(--ease),background .25s}
-.pg-dash .dAcard .ci{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none;color:var(--ever);transition:transform .35s var(--spring),background .25s,color .25s}
+.pg-dash .dAcard .ci{width:40px;height:40px;border-radius:50%;background:var(--surface);display:grid;place-items:center;flex:none;color:var(--ink);transition:transform .35s var(--spring),background .25s,color .25s}
 .pg-dash .dAcard .ci svg{width:18px;height:18px}
 .pg-dash .dAcard .am{min-width:0;flex:1}
 .pg-dash .dAcard b{display:block;font-weight:700;font-size:14px}
 .pg-dash .dAcard .d{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.35;font-weight:500}
 .pg-dash .dAcard .ach{display:block;margin-top:8px}
 .pg-dash .dAcard .ar{position:absolute;right:16px;top:16px;color:var(--muted);transition:transform .3s var(--ease),color .2s}
-.pg-dash .dAcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-2);background:color-mix(in srgb,var(--tea) 55%,var(--card))}
-.pg-dash .dAcard:hover .ci{transform:rotate(-10deg) scale(1.1);background:var(--tea)}
+.pg-dash .dAcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-2);background:var(--hover-bg)}
+.pg-dash .dAcard:hover .ci{transform:rotate(-10deg) scale(1.1);background:var(--tea);color:var(--ever)}
 .pg-dash .dAcard:hover .ar{transform:translate(3px,-3px);color:var(--ink)}
 .pg-dash .dAcard:active{transform:translateY(-1px) scale(.99)}
 .pg-dash .dAcard.sq{flex-direction:column;align-items:flex-start;gap:12px;min-height:132px;padding:16px}
 .pg-dash .dAcard.sq .am{flex:none;width:100%}
-.pg-dash .dAcard.dark{background:var(--ever);color:#fff}
+.pg-dash .dAcard.dark{background:var(--panel-dark);color:#fff}
 .pg-dash .dAcard.dark .ci{background:rgba(255,255,255,.12);color:var(--lawn)}
 .pg-dash .dAcard.dark .d,.pg-dash .dAcard.dark .ar{color:#9fb7a8}
 .pg-dash .dAcard.dark:hover{background:#0A2A19}
@@ -68,9 +68,9 @@
 .pg-dash .dHrows .dhr{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) auto;align-items:center;gap:14px;font-size:13px;font-weight:600;color:var(--ink);min-height:26px}
 .pg-dash .dHrows.cols2 .dhr{grid-template-columns:minmax(72px,30%) minmax(0,1fr) auto}
 .pg-dash .dHrows .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pg-dash .dHrows .tr{height:22px;border-radius:999px;background:#fff;overflow:hidden;display:block}
-.pg-dash .dHrows .tr i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--ever);animation:growx .9s var(--ease) both;animation-delay:calc(var(--k,0)*60ms + .15s);transition:filter .2s}
-.pg-dash .dHrows.lime .tr i{background:var(--lawn)}
+.pg-dash .dHrows .tr{height:22px;border-radius:999px;background:var(--surface);overflow:hidden;display:block}
+.pg-dash .dHrows .tr i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--bar);animation:growx .9s var(--ease) both;animation-delay:calc(var(--k,0)*60ms + .15s);transition:filter .2s}
+.pg-dash .dHrows.lime .tr i{background:var(--lawn);color:var(--ever)}
 .pg-dash .dHrows .dhr.warn .tr i{background:var(--harvest)}
 .pg-dash .dHrows .ct{text-align:right;min-width:36px;font-weight:700;font-variant-numeric:tabular-nums}
 .pg-dash .dHrows .dhr:hover .tr i{filter:brightness(1.25)}
@@ -84,9 +84,9 @@
 
 /* filter card: chips on top, four white figure boxes below */
 .pg-dash .dfilter{margin-bottom:14px;gap:10px;flex-wrap:wrap}
-.pg-dash .dfilter .chip{background:#fff;border-color:transparent}
+.pg-dash .dfilter .chip{background:var(--surface);border-color:transparent}
 .pg-dash .fstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.pg-dash .fstats>div{background:#fff;border-radius:20px;padding:13px 16px;transition:transform .25s var(--ease),box-shadow .25s}
+.pg-dash .fstats>div{background:var(--surface);border-radius:20px;padding:13px 16px;transition:transform .25s var(--ease),box-shadow .25s}
 .pg-dash .fstats>div:hover{transform:translateY(-2px);box-shadow:var(--shadow-1)}
 .pg-dash .fstats b{display:block;font-size:20px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .pg-dash .fstats span{display:block;font-size:12px;color:var(--muted);font-weight:600;margin-top:2px}
@@ -116,7 +116,7 @@
 
 /* ---------- department ---------- */
 .pg-dash .dpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-.pg-dash .dpick .chip{background:#fff}
+.pg-dash .dpick .chip{background:var(--surface)}
 .pg-dash .drows2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .pg-dash .sigs{display:inline-flex;align-items:center;gap:6px;font-weight:700}
 .pg-dash .sig{width:12px;height:12px;vertical-align:-1px}
@@ -129,17 +129,17 @@
 .pg-dash .lrow.todo .btn.ghost{opacity:0;transition:opacity .2s;padding:0 8px;height:30px}
 .pg-dash .lrow.todo:hover .btn.ghost,.pg-dash .lrow.todo .btn.ghost:focus-visible{opacity:1}
 .pg-dash .dtodoadd{margin-top:12px;gap:8px}
-.pg-dash .dtodoadd .chip{background:#fff;border-color:transparent}
+.pg-dash .dtodoadd .chip{background:var(--surface);border-color:transparent}
 
 /* ---------- notifications ---------- */
 .lrow.notif.unread{box-shadow:inset 4px 0 0 var(--lawn)}
-.lrow.notif .ndot{display:block;width:10px;height:10px;border-radius:50%;background:var(--lawn);box-shadow:0 0 0 4px rgba(143,235,15,.25)}
+.lrow.notif .ndot{display:block;width:10px;height:10px;border-radius:50%;background:var(--lawn);box-shadow:0 0 0 4px rgba(143,235,15,.25);color:var(--ever)}
 .lrow.notif .lm span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .lrow.notif:not(.unread) .lm b{font-weight:500}
 
 /* ---------- search, quick create and menu rows ---------- */
 .pg-dash .sform{margin-bottom:16px;gap:10px}
-.pg-dash .sform .chip{height:52px;background:#fff;border-color:transparent;box-shadow:var(--shadow-1)}
+.pg-dash .sform .chip{height:52px;background:var(--surface);border-color:transparent;box-shadow:var(--shadow-1)}
 .pg-dash .sform .btn{height:52px;padding:0 28px}
 .sresults .lrow{margin-bottom:2px;padding:8px 10px}
 .sresults .lrow .lead{width:34px;height:34px}
@@ -148,7 +148,19 @@
 .lrow.btnrow{width:100%;border:0;text-align:left;font:inherit;cursor:pointer;margin-bottom:0}
 /* rows inside drawers and dialogs sit on white, so they take the sage colour */
 #overlay .lrow{background:var(--card)}
-#overlay a.lrow:hover,#overlay .lrow.clk:hover{background:color-mix(in srgb,var(--tea) 45%,var(--card))}
-#overlay .lrow .lead.sage{background:#fff}
-#overlay .lrow .tm{background:#fff}
+#overlay a.lrow:hover,#overlay .lrow.clk:hover{background:var(--hover-bg)}
+#overlay .lrow .lead.sage{background:var(--surface)}
+#overlay .lrow .tm{background:var(--surface)}
 @media(max-width:700px){.pg-dash .drows2{grid-template-columns:minmax(0,1fr)}}
+
+/* ---------- green cards ----------
+   On the dashboards (Executive, Department, Personal, System) the pale-green cards take the same green as the buttons (--forest).
+   Inside them the text, lines and inner chips switch to light-on-green, so nothing inside needs its own colour. */
+.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys{--gc:var(--forest)}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) :is(.card:not(.white),.tile:not(.dark):not(.lime):not(.tea),.dAcard:not(.dark)){
+  --card:var(--gc); --link:#fff; --link-hover:#fff;
+  --ink:#fff; --muted:rgba(255,255,255,.95); --line:rgba(255,255,255,.28); --line-strong:rgba(255,255,255,.5); --line-soft:rgba(255,255,255,.18);
+  --surface:rgba(0,31,16,.22); --surface-2:rgba(0,31,16,.14); --fill:rgba(0,31,16,.26); --fill-2:rgba(0,31,16,.34); --white:rgba(0,31,16,.22); --hover-bg:rgba(0,31,16,.32); --honey:rgba(0,31,16,.3); --porcelain:rgba(0,31,16,.22); --bar:#fff; --on-bar:#003D20;
+  background:var(--gc); color:#fff;
+}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .dAcard:not(.dark):hover{background:var(--deep)}

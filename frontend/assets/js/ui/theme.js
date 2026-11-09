@@ -1,0 +1,24 @@
+'use strict';
+/* ---------- light / dark theme ----------
+   The choice is kept in localStorage ("triop.theme") and applied to <html data-theme> before the stylesheets load (see index.html),
+   so a returning user never sees a flash of the other theme. The toggle lives in the page header (shell() in router.js). */
+const THEME = {
+  key: 'triop.theme',
+  get() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; },
+  apply(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    try { localStorage.setItem(THEME.key, t); } catch (e) { /* private mode: the choice lasts for this visit only */ }
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#040D08' : '#001F10');
+    document.querySelectorAll('[data-act="theme"]').forEach(THEME.paint);
+  },
+  /* The button always offers the other theme: a moon in light mode, a sun in dark mode. */
+  paint(b) {
+    const dark = THEME.get() === 'dark';
+    b.innerHTML = icon(dark ? 'sun' : 'moon');
+    b.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    b.setAttribute('title', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    b.setAttribute('aria-pressed', String(dark));
+  },
+  button() { const dark = THEME.get() === 'dark'; return `<button class="iconbtn themebtn" data-act="theme" aria-pressed="${dark}" aria-label="${dark ? 'Switch to light mode' : 'Switch to dark mode'}" title="${dark ? 'Switch to light mode' : 'Switch to dark mode'}">${icon(dark ? 'sun' : 'moon')}</button>`; },
+};
+ACT['theme'] = () => THEME.apply(THEME.get() === 'dark' ? 'light' : 'dark');
