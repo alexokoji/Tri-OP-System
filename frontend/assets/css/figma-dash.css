@@ -153,14 +153,16 @@
 #overlay .lrow .tm{background:var(--surface)}
 @media(max-width:700px){.pg-dash .drows2{grid-template-columns:minmax(0,1fr)}}
 
-/* ---------- green cards ----------
-   On the dashboards (Executive, Department, Personal, System) the pale-green cards take the same green as the buttons (--forest).
-   Inside them the text, lines and inner chips switch to light-on-green, so nothing inside needs its own colour. */
-.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys{--gc:var(--forest)}
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) :is(.card:not(.white),.tile:not(.dark):not(.lime):not(.tea),.dAcard:not(.dark)){
-  --card:var(--gc); --link:#fff; --link-hover:#fff;
+/* ---------- the lime card ----------
+   On the dashboards (Executive, Department, Personal, System) the bright lime highlight card (for example "Properties sold") takes the same
+   green as the buttons (--forest). Every other card keeps its colour. Inside the card the text, lines and chips switch to light-on-green. */
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime{
   --ink:#fff; --muted:rgba(255,255,255,.95); --line:rgba(255,255,255,.28); --line-strong:rgba(255,255,255,.5); --line-soft:rgba(255,255,255,.18);
-  --surface:rgba(0,31,16,.22); --surface-2:rgba(0,31,16,.14); --fill:rgba(0,31,16,.26); --fill-2:rgba(0,31,16,.34); --white:rgba(0,31,16,.22); --hover-bg:rgba(0,31,16,.32); --honey:rgba(0,31,16,.3); --porcelain:rgba(0,31,16,.22); --bar:#fff; --on-bar:#003D20;
-  background:var(--gc); color:#fff;
+  --surface:rgba(0,31,16,.22); --surface-2:rgba(0,31,16,.14); --fill:rgba(0,31,16,.26); --fill-2:rgba(0,31,16,.34); --white:rgba(0,31,16,.22);
+  --bar:#fff; --on-bar:#003D20; --link:#fff; --link-hover:#fff;
+  background:var(--forest); color:#fff;
 }
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .dAcard:not(.dark):hover{background:var(--deep)}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .dMchip{background:rgba(0,31,16,.26);color:#fff}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .th .ci{background:rgba(0,31,16,.26);color:#fff}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .caps i{background:#fff;border-color:rgba(255,255,255,.55)}
+:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .caps i.off{background:transparent}

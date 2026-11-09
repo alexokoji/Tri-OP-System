@@ -30,7 +30,7 @@ html[data-theme="dark"]{
 }
 
 /* Bright fills (mint, lime) stay bright in dark mode, so the text on them must stay dark: reset the text tokens inside them. */
-html[data-theme="dark"] :is(
+html[data-theme="dark"] :where(
 .adm-unsaved .btn.save,
 .adm-unsaved .btn.save:hover,
 .alert.ok,
