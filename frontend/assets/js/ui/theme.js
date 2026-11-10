@@ -8,7 +8,7 @@ const THEME = {
   apply(t) {
     document.documentElement.setAttribute('data-theme', t);
     try { localStorage.setItem(THEME.key, t); } catch (e) { /* private mode: the choice lasts for this visit only */ }
-    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#040D08' : '#001F10');
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#131315' : '#003D20');
     document.querySelectorAll('.themebtn').forEach(THEME.paint);
     document.querySelectorAll('.themerow').forEach((r) => { r.outerHTML = THEME.row(); });
   },

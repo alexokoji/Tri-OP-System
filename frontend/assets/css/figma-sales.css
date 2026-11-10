@@ -36,7 +36,7 @@
 .pg-sales .sg-stack{display:flex;gap:3px;height:12px}
 .pg-sales .sg-stack i{display:block;border-radius:999px;min-width:8px;transform-origin:left;animation:growx .9s var(--ease) both;animation-delay:.25s}
 .pg-sales .sg-stack i.dark,.pg-sales .sg-leg i.dark{background:var(--bar)}
-.pg-sales .sg-stack i.lime,.pg-sales .sg-leg i.lime{background:var(--lawn);color:var(--ever)}
+.pg-sales .sg-stack i.lime,.pg-sales .sg-leg i.lime{background:var(--lawn);color:#fff}
 .pg-sales .sg-stack i.tea,.pg-sales .sg-leg i.tea{background:var(--tea);box-shadow:inset 0 0 0 1.5px var(--forest);color:var(--ever)}
 .pg-sales .sg-stack i.hon,.pg-sales .sg-leg i.hon{background:var(--harvest)}
 .pg-sales .sg-stack i.forest,.pg-sales .sg-leg i.forest{background:var(--forest)}
@@ -66,8 +66,8 @@
 .pg-sales .board .col:hover .chd .ci{transform:rotate(-8deg) scale(1.08);background:var(--tea);color:var(--ever)}
 .pg-sales .board .col .chd b{font-weight:700;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pg-sales .board .col .chd .n{background:var(--strong);color:#fff;font-weight:700;padding:2px 9px;font-size:11.5px}
-.pg-sales .board .col .chd .v{background:var(--lawn);color:var(--ever);border-radius:999px;font-size:11.5px;font-weight:700;padding:2px 9px}
-.pg-sales .board .col.won .chd .ci{background:var(--lawn);color:var(--ever)}
+.pg-sales .board .col .chd .v{background:var(--lawn);color:#fff;border-radius:999px;font-size:11.5px;font-weight:700;padding:2px 9px}
+.pg-sales .board .col.won .chd .ci{background:var(--lawn);color:#fff}
 .pg-sales .board .col.lost .chd .ci{background:var(--surface);color:var(--muted)}
 .pg-sales .board .kc{border:0;border-radius:20px;padding:12px 14px;margin-bottom:8px;box-shadow:none;transition:transform .25s var(--ease),box-shadow .25s var(--ease);animation:rise .45s var(--ease) both;animation-delay:calc(var(--n,0)*30ms)}
 .pg-sales .board .kc:hover{transform:translateY(-3px);box-shadow:var(--shadow-1);border:0}
@@ -117,7 +117,7 @@
 .pg-sales .sg-estate .sg-es-foot svg.ic{vertical-align:-3px;margin-right:4px}
 .pg-sales .sg-estate .sg-es-foot small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted);font-weight:500;margin-left:22px}
 .pg-sales .sg-estate .sg-es-foot .go{width:34px;height:34px;border-radius:50%;background:var(--strong);color:#fff;display:grid;place-items:center;flex:none;transition:transform .3s var(--spring),background .2s,color .2s}
-.pg-sales .sg-estate:hover .sg-es-foot .go{transform:rotate(45deg) scale(1.1);background:var(--lawn);color:var(--ever)}
+.pg-sales .sg-estate:hover .sg-es-foot .go{transform:rotate(45deg) scale(1.1);background:var(--lawn);color:#fff}
 .pg-sales .sg-estate:hover .sg-es-foot{background:var(--porcelain)}
 .pg-sales .sg-qr{background:var(--surface);border-radius:22px;padding:14px;width:fit-content;transition:transform .3s var(--spring)}
 .pg-sales .card:hover .sg-qr{transform:scale(1.04) rotate(-1.5deg)}

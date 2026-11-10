@@ -9,9 +9,9 @@ html[data-theme="dark"]{
   --frame:#0A0A0B; --porcelain:#131315; --card:#1F1F23; --honey:#232327;
   --white:#1F1F23; --surface:#2A2A2F; --surface-2:#232327; --fill:#2D2D32; --fill-2:#37373D;
   --ink:#ECECEE; --muted:#A1A1A8; --line:#2E2E33; --line-strong:#47474E; --line-soft:#232327;
-  --link:#4ADE80; --err:#F77A70;
+  --link:#4ADE80; --err:#F77A70; --forest:#1F7A45; --lawn:#1F7A45; --tea:#DADADF;
   --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3E1717; --bad-ink:#FFB3B3; --bad-line:#6B2A2A; --info-bg:#14304F; --info-ink:#A9CCFF;
-  --strong:#1F6B3F; --bar:#D8D8DC; --on-bar:#001F10; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2D2D33;
+  --strong:#1F7A45; --bar:#D8D8DC; --on-bar:#003D20; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2D2D33;
   --shadow-ink:0,0,0;
   --page-a:#131315; --page-b:#18181B;
   --icon-bg:#2A2A2F; --icon-fg:#4ADE80;
@@ -25,10 +25,10 @@ html[data-theme="dark"]{
   color-scheme:light;
   --frame:#DCE7DC; --porcelain:#FCFFFC; --card:#EDFFEA; --honey:#EDFFEA;
   --white:#fff; --surface:#fff; --surface-2:#F7FCF6; --fill:#E7EEE5; --fill-2:#DDE8DB;
-  --ink:#1A1E16; --muted:#5B6B5F; --line:#D5E3D3; --line-strong:#A9BFA9; --line-soft:#EAF2E8;
-  --link:#008C38; --err:#C62828;
+  --ink:#1A1E16; --muted:#5E655F; --line:#D5E3D3; --line-strong:#A9BFA9; --line-soft:#EAF2E8;
+  --link:#003D20; --err:#C62828;
   --warn-bg:#FDE7D3; --warn-ink:#8A3F00; --bad-bg:#FADADA; --bad-ink:#8E1B1B; --bad-line:#F0C9C9; --info-bg:#DDEBFF; --info-ink:#18407A;
-  --strong:#001F10; --bar:#001F10; --on-bar:#fff; --panel-dark:#001F10; --link-hover:#003D20; --hover-bg:color-mix(in srgb,#CBFFB5 40%,#fff);
+  --strong:#003D20; --bar:#003D20; --on-bar:#fff; --panel-dark:#003D20; --link-hover:#003D20; --hover-bg:color-mix(in srgb,#CBFFB5 40%,#fff);
   background:#fff;color:#1A1E16;
 }
 
@@ -114,7 +114,7 @@ html[data-theme="dark"] :where(
 .tile.lime,
 .ucard:hover,
 .wk-chain-d .pill.warn
-){--ink:#1A1E16;--muted:#35523F;--line:rgba(0,31,16,.2);--line-strong:rgba(0,31,16,.4);--link:#005A24;--surface:rgba(255,255,255,.6);--surface-2:rgba(255,255,255,.4);--fill:rgba(255,255,255,.5);--fill-2:rgba(255,255,255,.65);--white:rgba(255,255,255,.6);--bar:#001F10;--on-bar:#fff}
+){--ink:#1A1E16;--muted:#4A4F4A;--line:rgba(0,0,0,.14);--line-strong:rgba(0,0,0,.3);--link:#003D20;--surface:rgba(255,255,255,.6);--surface-2:rgba(255,255,255,.4);--fill:rgba(255,255,255,.5);--fill-2:rgba(255,255,255,.65);--white:rgba(255,255,255,.6);--bar:#003D20;--on-bar:#fff}
 
 /* Soft glows behind the public forms: dimmer in dark mode */
 html[data-theme="dark"] body:has(.publicpage)::before{opacity:.28}
@@ -150,3 +150,22 @@ body{background:linear-gradient(135deg,var(--page-a) 0%,var(--page-b) 45%,var(--
 .card:hover .ch .ci,.tcard:hover .fx-th .ci,.pg-sales .board .col:hover .chd .ci,.pg-dash .dAcard:hover .ci{background:var(--strong);color:#fff}
 
 html[data-theme="dark"] .homebtn{background:var(--forest)}
+
+/* ---------- one green ----------
+   The site has white and one dark green (--forest). The bright lime and the pale mint are gone: counts, bars and chips use the dark green with white text,
+   or white when they sit on a dark-green surface. Status colours (orange for late, red for failed) are unchanged. */
+.tile.dark .caps i,.tile.dark:hover .th .ci,.pg-dash .dAcard.dark:hover .ci,.pg-adm .adm-dark .btn:hover,.fx-cta .btn,.adm-unsaved .btn.save,
+.pg-dash .sumtile .btn.wht:hover,.pg-dash .dHrows.lime .tr i,.pg-work .gantt .gb i.done,.pg-work .gantt .gb i::before,.pg-chat .ci2.on .pp-lead,.pg-chat .ci2.on .u,
+.fld.chkr input[type=checkbox]:checked::after,.sw:checked::after,.tabs a.on .n,.seg .on .n,.seg button.on .n{background:#fff;color:#003D20;border-color:#fff}
+.plot.documented,.mk.documented{background:#fff;color:#003D20;border-color:var(--strong);box-shadow:inset 0 0 0 2px var(--strong)}
+.pg-work .cal .d.t{background:color-mix(in srgb,var(--strong) 12%,var(--surface))}
+.pg-work .wk-lead.warn,.pg-work .wk-chain .pill.warn,.wk-chain-d .pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.pg-chat .msg.mine .bd{background:var(--strong);color:#fff}
+.pg-chat .msg.mine .tx a,.pg-chat .msg.mine a.small{color:#fff;text-decoration:underline}
+.hcard .hbadge,.badge{background:var(--strong);color:#fff}
+/* bar charts: the light capsule is the total (due, sold, target); the dark-green fill inside it is what was collected */
+.pb .bar{background:var(--fill-2)}
+.pb .bar .in{background:var(--strong);color:#fff}
+.pb .bar .d1{background:var(--strong)}
+.pb .bar .d2{background:#fff}
+

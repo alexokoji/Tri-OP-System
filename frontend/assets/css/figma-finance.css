@@ -21,7 +21,7 @@
 .fx-note .nt{min-width:0;overflow-wrap:anywhere}
 .fx-note.warn .lead{background:var(--harvest);color:#fff}
 .fx-note.bad .lead{background:var(--err);color:#fff}
-.fx-note.ok .lead{background:var(--lawn);color:var(--ever)}
+.fx-note.ok .lead{background:var(--lawn);color:#fff}
 .fx-noterow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .fx-noterow .fx-note{flex:1;min-width:260px;margin:0}
 .fx-noterow .btn{flex:none}
@@ -68,11 +68,11 @@
 
 /* ---------- dark call-to-action (Tri-Pay simulator) ---------- */
 .fx-cta{min-height:220px;justify-content:flex-end;gap:0;align-items:flex-start;position:relative}
-.fx-cta .ci{position:absolute;left:24px;top:22px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);color:var(--lawn);display:grid;place-items:center}
+.fx-cta .ci{position:absolute;left:24px;top:22px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:grid;place-items:center}
 .fx-cta .ci svg{width:18px;height:18px}
 .fx-cta h3{font-size:26px;font-weight:500;letter-spacing:-.03em;margin:0 0 8px;max-width:420px}
-.fx-cta p{color:#B4CABB;max-width:440px;margin:0 0 16px;font-size:13.5px}
-.fx-cta .btn{background:var(--lawn);color:var(--ever)}
+.fx-cta p{color:rgba(255,255,255,.78);max-width:440px;margin:0 0 16px;font-size:13.5px}
+.fx-cta .btn{background:var(--lawn);color:#fff}
 
 .pg-fin .fx-wrapt .lm b{white-space:normal}
 .pg-fin .fx-pair>.cta{align-self:stretch}

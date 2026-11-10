@@ -77,7 +77,7 @@ const ICONS = {
 };
 const icon = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS.grid}</svg>`;
 const logoSvg = (c = '#fff') => `<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="6" width="52" height="52" rx="15" stroke="${c}" stroke-width="5"/><path d="M19 45c0-14 9-23 27-25-1 17-8 27-22 27-3 0-5-.8-5-2z" fill="${c}"/><path d="M20 45c6-8 12-14 21-18" stroke="#001F10" stroke-width="2.600" stroke-linecap="round"/></svg>`;
-const leafBg = `<svg class="leafbg" viewBox="0 0 64 64" fill="none"><path d="M10 54C6 28 24 8 56 6c0 28-14 46-38 46" stroke="#8FEB0F" stroke-width="2" opacity=".6"/><path d="M10 54c10-16 22-28 40-40M22 46l6-10M30 38l4-8" stroke="#8FEB0F" stroke-width="1.500" opacity=".5"/></svg>`;
+const leafBg = `<svg class="leafbg" viewBox="0 0 64 64" fill="none"><path d="M10 54C6 28 24 8 56 6c0 28-14 46-38 46" stroke="#fff" stroke-width="2" opacity=".6"/><path d="M10 54c10-16 22-28 40-40M22 46l6-10M30 38l4-8" stroke="#fff" stroke-width="1.500" opacity=".5"/></svg>`;
 const pi = (ic, lime) => `<span class="pi ${lime ? 'lime' : ''}">${icon(ic)}</span>`;
 
 const TONES = {
@@ -90,7 +90,7 @@ const TONES = {
 function tone(s) { const k = String(s || '').toLowerCase(); for (const t in TONES) if (TONES[t].includes(k)) return t; return ''; }
 const spill = (s, t) => `<span class="pill ${t ?? tone(s)}">${esc(s)}</span>`;
 const avatar = (name, cls = '', color) => `<span class="av ${cls}" style="background:${color || hashColor(name)}" title="${esc(name)}">${esc(initials(name))}</span>`;
-function hashColor(s) { const c = ['#008C38', '#003D20', '#1F7A4C', '#2E8B57', '#0B5D3B', '#4C9A2A', '#26734D', '#157347']; let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return c[h % c.length]; }
+function hashColor(s) { const c = ['var(--forest)']; let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return c[h % c.length]; }
 const userChip = id => { const u = userById(id); return u ? `<span class="row" style="gap:8px">${avatar(u.name, 'sm')}<span>${esc(u.name)}</span></span>` : '<span class="muted">—</span>'; };
 const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ?? '—'}</dd>`).join('')}</dl>`;
