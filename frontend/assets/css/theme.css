@@ -206,3 +206,11 @@ html[data-theme="dark"] .pb .bar .d2{background:#003D20}
 html[data-theme="dark"] .legend i[style*="--lawn"]{background:#E4E7E4!important}
 
 html[data-theme="dark"] .hcard:hover .harr{stroke:#fff}
+
+/* label and value lists (profile, record details): on a phone the label sits above its value so long text keeps the full width */
+@media(max-width:560px){
+  .kv{grid-template-columns:minmax(0,1fr);gap:2px 0}
+  .kv dd{margin-bottom:10px;overflow-wrap:anywhere}
+  .fx-pay .kv{grid-template-columns:84px minmax(0,1fr);gap:8px 12px}
+  .fx-pay .kv dd{margin-bottom:0}
+}

@@ -93,6 +93,6 @@ function shell(content, mod) {
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')}<span class="qlbl"> Quick create</span></button>`}
   ${THEME.button()}
   <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${SHELLC.unread ? '<span class="dot"></span>' : ''}</button>
-  <button class="who" data-act="profile" aria-label="Profile">${avatar(u.name)}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
+  <button class="usrbtn" data-act="profile" aria-label="Profile">${avatar(u.name)}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
 }
 function renderBadge() { if (SESS.uid && me()) render(); }
