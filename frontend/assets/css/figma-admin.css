@@ -21,7 +21,6 @@
 .pg-adm .adm-dark .small+.btn{margin-top:16px}
 .pg-adm .adm-dark .btn:hover{background:var(--lawn);color:var(--ever)}
 .pg-adm .adm-mchip{display:inline-block;background:var(--surface);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600;color:var(--ink);margin:0 6px 6px 0}
-.pg-adm .tile.lime .adm-mchip{background:rgba(255,255,255,.7)}
 
 /* ---------- notes, search rows, spacing ---------- */
 .pg-adm .adm-note{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:999px;padding:10px 24px 10px 10px;margin-bottom:16px;transition:transform .25s var(--ease),box-shadow .25s}

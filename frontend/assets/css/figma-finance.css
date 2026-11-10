@@ -11,8 +11,6 @@
 .pg-fin .fx-tiles{align-items:stretch}
 .pg-fin .tile .big{overflow-wrap:anywhere}
 .pg-fin .tile .big small{color:inherit;opacity:.65}
-.pg-fin .tile.lime .small.muted,.pg-fin .tile.lime .muted{color:var(--deep)}
-.pg-fin .tile.lime .caps i.off{border-color:rgba(0,31,16,.45)}
 .pg-fin .tile .caps{margin-top:2px}
 
 /* ---------- note: round icon + text on a white pill card ---------- */

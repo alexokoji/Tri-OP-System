@@ -152,17 +152,3 @@
 #overlay .lrow .lead.sage{background:var(--surface)}
 #overlay .lrow .tm{background:var(--surface)}
 @media(max-width:700px){.pg-dash .drows2{grid-template-columns:minmax(0,1fr)}}
-
-/* ---------- the lime card ----------
-   On the dashboards (Executive, Department, Personal, System) the bright lime highlight card (for example "Properties sold") takes the same
-   green as the buttons (--forest). Every other card keeps its colour. Inside the card the text, lines and chips switch to light-on-green. */
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime{
-  --ink:#fff; --muted:rgba(255,255,255,.95); --line:rgba(255,255,255,.28); --line-strong:rgba(255,255,255,.5); --line-soft:rgba(255,255,255,.18);
-  --surface:rgba(0,31,16,.22); --surface-2:rgba(0,31,16,.14); --fill:rgba(0,31,16,.26); --fill-2:rgba(0,31,16,.34); --white:rgba(0,31,16,.22);
-  --bar:#fff; --on-bar:#003D20; --link:#fff; --link-hover:#fff;
-  background:var(--forest); color:#fff;
-}
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .dMchip{background:rgba(0,31,16,.26);color:#fff}
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .th .ci{background:rgba(0,31,16,.26);color:#fff}
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .caps i{background:#fff;border-color:rgba(255,255,255,.55)}
-:is(.pg-dash-exec,.pg-dash-dept,.pg-dash-me,.pg-dash-sys) .tile.lime .caps i.off{background:transparent}
