@@ -214,3 +214,29 @@ html[data-theme="dark"] .hcard:hover .harr{stroke:#fff}
   .fx-pay .kv{grid-template-columns:84px minmax(0,1fr);gap:8px 12px}
   .fx-pay .kv dd{margin-bottom:0}
 }
+
+/* ---------- motion ----------
+   Pages and cards ease in, controls respond to hover and press, the loading screen fades in and out, and the two themes cross-fade.
+   Everything here is switched off for people who ask their device for reduced motion (see the rule in figma.css that shortens all animations). */
+@keyframes preIn{from{opacity:0}to{opacity:1}}
+.preloader:not([hidden]){animation:preIn .22s ease backwards}
+#main:not(.no-anim){animation:fadein .3s ease backwards}
+.hhero{animation:rise .6s var(--ease) backwards}
+.hcard{animation:rise .5s var(--ease) backwards;animation-delay:calc(var(--i,0)*40ms + .08s)}
+.pagehead .pgrp,.pagehead .sub{animation:fadein .5s ease .12s backwards}
+.tabrow .tabacts{animation:fadein .45s ease .2s backwards}
+.tbl tbody tr{animation:fadein .35s ease backwards}
+.tbl tbody tr:nth-child(1){animation-delay:.04s}.tbl tbody tr:nth-child(2){animation-delay:.07s}.tbl tbody tr:nth-child(3){animation-delay:.10s}.tbl tbody tr:nth-child(4){animation-delay:.13s}
+.tbl tbody tr:nth-child(5){animation-delay:.16s}.tbl tbody tr:nth-child(6){animation-delay:.19s}.tbl tbody tr:nth-child(7){animation-delay:.22s}.tbl tbody tr:nth-child(8){animation-delay:.25s}
+.tbl tbody tr:nth-child(n+9){animation-delay:.28s}
+.lrow{animation:fadein .35s ease backwards}
+.sresults:not(.hide){animation:pop .22s var(--ease) backwards}
+.toast{animation:pop .3s var(--ease) backwards}
+a,button{transition-property:background-color,color,border-color,box-shadow,transform,opacity,filter;transition-duration:.2s;transition-timing-function:var(--ease)}
+.fld input,.fld select,.fld textarea,.chip,.pill,.seg button,.seg a,.tabs a{transition-property:background-color,color,border-color,box-shadow,transform,opacity;transition-duration:.2s;transition-timing-function:var(--ease)}
+.btn:active,.tabs a:active,.iconbtn:active,.backbtn:active,.homebtn:active,.usrbtn:active,.seg button:active,.chip:active{transform:scale(.97)}
+.hcard:active,.tile:active,.card.clk:active,.lrow.clk:active{transform:scale(.985)}
+.btn:hover,.iconbtn:hover{transform:translateY(-1px)}
+.tabs a.on{animation:pop .3s var(--ease) backwards}
+html.theming,html.theming *,html.theming *::before,html.theming *::after{transition:background-color .35s ease,color .35s ease,border-color .35s ease,box-shadow .35s ease,fill .35s ease,stroke .35s ease!important}
+@media(prefers-reduced-motion:reduce){.preloader:not([hidden]),#main,.hhero,.hcard,.tbl tbody tr,.lrow,.tabs a.on{animation:none!important}.btn:hover,.iconbtn:hover,.btn:active,.hcard:active{transform:none}}

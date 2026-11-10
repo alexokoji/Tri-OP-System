@@ -1,7 +1,7 @@
 'use strict';
 /* ---------- preloader ----------
-   The pulsing logo is shown in exactly two places: while the app first loads (markup is in index.html so it paints at once),
-   and while signing in hands over to the dashboard (login.js). Nothing else uses it. */
+   The pulsing logo is shown while the app first loads (markup is in index.html so it paints at once), while signing in hands over to the
+   Home menu (login.js), and when a page is opened from a menu (render() in router.js) until that page has loaded. */
 const PRE = { at: Date.now(), timer: 0 };
 function preShow(text) {
   const el = document.getElementById('preloader'); if (!el) return;

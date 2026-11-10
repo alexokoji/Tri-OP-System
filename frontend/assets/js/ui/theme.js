@@ -6,6 +6,7 @@ const THEME = {
   key: 'triop.theme',
   get() { return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; },
   apply(t) {
+    const root = document.documentElement; root.classList.add('theming'); clearTimeout(THEME.t); THEME.t = setTimeout(() => root.classList.remove('theming'), 500);   // colours fade between the two themes
     document.documentElement.setAttribute('data-theme', t);
     try { localStorage.setItem(THEME.key, t); } catch (e) { /* private mode: the choice lasts for this visit only */ }
     const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t === 'dark' ? '#131315' : '#003D20');

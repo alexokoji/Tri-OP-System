@@ -46,7 +46,7 @@ function motion(same) {
   dressCardHeaders(main);
   if (same || REDUCED) return;
   let i = 0;
-  main.querySelectorAll('.pagehead,.tabs,.tile,.cta,.ql,.card,.tcard,.gantt,.cal,.chat').forEach(el => { el.style.setProperty('--i', Math.min(i++, 14)); });
+  main.querySelectorAll('.pagehead,.hhero,.hcard,.tabrow,.tabs,.tile,.cta,.ql,.card,.tcard,.gantt,.cal,.chat').forEach(el => { el.style.setProperty('--i', Math.min(i++, 14)); });
   main.querySelectorAll('.pbars .pb').forEach((el, k) => { el.querySelector('.bar')?.style.setProperty('--k', k); });
   main.querySelectorAll('.caps').forEach(c => c.querySelectorAll('i').forEach((el, k) => el.style.setProperty('--k', k)));
   main.querySelectorAll('.tile .big, .stat b').forEach(countUp);

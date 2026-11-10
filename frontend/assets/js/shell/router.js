@@ -26,6 +26,19 @@ function openFromQuery(key, fn) { if (ROUTE.q[key]) { const id = ROUTE.q[key]; h
 
 /* ---------- render ---------- */
 let lastRoute = ''; let renderSeq = 0;
+/* Going from a menu (Home, or the Admin console menu) to a page shows the loading screen until that page has its data and is drawn. */
+let NAVLOAD = false; let NAVLOAD_T = 0;
+const isMenuRoute = r => r === 'home' || r === 'admin';
+function routeLabel(parts) {
+  if (parts[0] === 'admin' && parts[1] && typeof ADM_TITLE !== 'undefined' && ADM_TITLE[parts[1]]) return ADM_TITLE[parts[1]];
+  return (NAV.find(n => n.k === parts[0]) || {}).l || 'the page';
+}
+/* The page counts as loaded once its pictures (if any) and fonts are ready, but never wait more than a few seconds for them. */
+function pageReady() {
+  const imgs = [...document.querySelectorAll('#main img')].filter(i => !i.complete).map(i => new Promise(r => { i.onload = i.onerror = r; }));
+  const fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  return Promise.race([Promise.all([fonts, ...imgs]), new Promise(r => setTimeout(r, 3000))]);
+}
 /* Collections a route needs: the module's NEEDS plus anything the shell itself shows. */
 function routeNeeds(mod, parts, q) { let n = []; try { n = NEEDS[mod] ? NEEDS[mod](parts, q) || [] : []; } catch (e) { console.error(e); } return n; }
 /* Draws the current route. Data the page needs is loaded first; meanwhile the page frame stays on screen. */
@@ -39,6 +52,11 @@ function render() {
   }
   if (!SESS.uid || !me()) { if (mod && mod !== 'login') SESS.after = location.hash; app.innerHTML = loginPage(); document.title = 'Sign in · Tri-OP'; if (typeof paintLoginAccounts === 'function') paintLoginAccounts(); return; }
   if (!mod || mod === 'login') { location.hash = '#/home'; return; }
+  const routeKey = ROUTE.parts.join('/');
+  if (!NAVLOAD && lastRoute !== routeKey && isMenuRoute(lastRoute) && !isMenuRoute(routeKey) && typeof preShow === 'function') {
+    NAVLOAD = true; preShow('Opening ' + routeLabel(ROUTE.parts) + '…');
+    clearTimeout(NAVLOAD_T); NAVLOAD_T = setTimeout(() => { NAVLOAD = false; preHide(0); }, 15000);   // never leave the loading screen up for good
+  }
   const need = allowed(mod) ? routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q) : [];
   if (need.some(c => !DB.has(c))) {
     const seq = ++renderSeq;
@@ -63,6 +81,7 @@ function render() {
   AFTER.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   if (typeof motion === 'function') motion(same);
   refreshOverlays(); if (same) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
+  if (NAVLOAD) { NAVLOAD = false; clearTimeout(NAVLOAD_T); pageReady().then(() => preHide(500)); }
 }
 /* The page title is centred. This adds the area name above it (Sales, Money, ...) and moves the page's action buttons onto the tab line, at the right. */
 function placeHeader(mod) {
