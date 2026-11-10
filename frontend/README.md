@@ -52,3 +52,7 @@ The Admin console (`#/admin`) is a menu of cards of its own (Users, Roles & Perm
 ## Loading screen and motion
 
 Opening a page from a menu (Home, or the Admin console menu) shows the pulsing-logo loading screen (`preShow()` / `preHide()` in `assets/js/ui/preloader.js`, driven by `render()` in `assets/js/shell/router.js`). It stays up until the page's data has arrived and the page is drawn (and its fonts and pictures are ready), for at least half a second so it never flashes, and is dropped after 15 seconds at most. Tab changes, the Back button and the Menu button do not show it. Pages, cards, table rows and lists ease in, buttons lift on hover and press in on tap, dialogs and drawers animate, and the light and dark themes cross-fade; all of it is in the last block of `assets/css/theme.css` and is switched off by the device's reduced-motion setting.
+
+## Sticky header
+
+The top bar (Back, Menu, search, Quick create, theme, bell, profile) is sticky: it stays at the top while the page scrolls, on a frosted background, with a soft edge once the page has moved. On a phone the search row tucks away when scrolling down and comes back when scrolling up. The rules are at the end of `assets/css/theme.css`, and the scroll handler is at the end of `assets/js/shell/router.js`.

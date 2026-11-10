@@ -240,3 +240,14 @@ a,button{transition-property:background-color,color,border-color,box-shadow,tran
 .tabs a.on{animation:pop .3s var(--ease) backwards}
 html.theming,html.theming *,html.theming *::before,html.theming *::after{transition:background-color .35s ease,color .35s ease,border-color .35s ease,box-shadow .35s ease,fill .35s ease,stroke .35s ease!important}
 @media(prefers-reduced-motion:reduce){.preloader:not([hidden]),#main,.hhero,.hcard,.tbl tbody tr,.lrow,.tabs a.on{animation:none!important}.btn:hover,.iconbtn:hover,.btn:active,.hcard:active{transform:none}}
+
+/* ---------- sticky header ---------- */
+.topbar{position:sticky;top:0;z-index:70;margin:-12px -48px 10px;padding:12px 48px;isolation:isolate}
+.topbar::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--page-a) 94%,transparent);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);transition:box-shadow .25s ease}
+.topbar.scrolled::before{box-shadow:0 1px 0 var(--line),0 10px 26px rgba(0,31,16,.07)}
+html[data-theme="dark"] .topbar.scrolled::before{box-shadow:0 1px 0 var(--line),0 10px 26px rgba(0,0,0,.4)}
+@media(max-width:860px){.topbar{margin:-12px -30px 10px;padding:12px 30px}}
+@media(max-width:560px){
+  .topbar .search{max-height:46px;transition:max-height .25s ease,opacity .2s ease,margin .25s ease}
+  .topbar.search-away .search{max-height:0;opacity:0;margin-top:-10px;overflow:hidden;pointer-events:none}
+}

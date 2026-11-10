@@ -82,6 +82,7 @@ function render() {
   if (typeof motion === 'function') motion(same);
   refreshOverlays(); if (same) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
   if (NAVLOAD) { NAVLOAD = false; clearTimeout(NAVLOAD_T); pageReady().then(() => preHide(500)); }
+  window.dispatchEvent(new Event('scroll'));   // bring the sticky header's state up to date
 }
 /* The page title is centred. This adds the area name above it (Sales, Money, ...) and moves the page's action buttons onto the tab line, at the right. */
 function placeHeader(mod) {
@@ -115,3 +116,15 @@ function shell(content, mod) {
   <button class="usrbtn" data-act="profile" aria-label="Profile">${avatar(u.name)}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
 }
 function renderBadge() { if (SESS.uid && me()) render(); }
+
+/* The top bar stays at the top while the page scrolls. It gets a soft edge once the page has moved, and on a phone its search row tucks away when scrolling down and returns when scrolling up. */
+(function () {
+  let last = 0;
+  window.addEventListener('scroll', () => {
+    const t = document.querySelector('.topbar'); if (!t) return; const y = window.scrollY;
+    t.classList.toggle('scrolled', y > 6);
+    if (y > 90 && y > last + 4) t.classList.add('search-away'); else if (y < last - 4 || y <= 90) t.classList.remove('search-away');
+    last = y;
+  }, { passive: true });
+})();
+
