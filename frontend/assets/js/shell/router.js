@@ -7,7 +7,7 @@ let ROUTE = { parts: [], q: {} };
 
 const NAV = [
   { k: 'dashboard', l: 'Dashboard', ic: 'home' }, { k: 'mywork', l: 'My Work', ic: 'check' },
-  { g: 'Sales' }, { k: 'inventory', l: 'Property Inventory', ic: 'estate' }, { k: 'crm', l: 'Sales & CRM', ic: 'users' }, { k: 'realtors', l: 'Realtors (TARP)', ic: 'share' }, { k: 'cx', l: 'Customer Experience', ic: 'headset' },
+  { g: 'Sales' }, { k: 'inventory', l: 'Property Inventory', ic: 'estate' }, { k: 'crm', l: 'Sales & CRM', ic: 'users' }, { k: 'realtors', l: 'TARP Network', ic: 'share' }, { k: 'cx', l: 'Customer Experience', ic: 'headset' },
   { g: 'Money' }, { k: 'finance', l: 'Finance', ic: 'coins' }, { k: 'accounting', l: 'Accounting', ic: 'calc' },
   { g: 'People' }, { k: 'hr', l: 'HR & Admin', ic: 'briefcase' }, { k: 'performance', l: 'Performance', ic: 'trophy' }, { k: 'learning', l: 'Learning', ic: 'cap' },
   { g: 'Work' }, { k: 'work', l: 'Tasks & Projects', ic: 'clipboard' }, { k: 'reports', l: 'Department Reports', ic: 'file' }, { k: 'chat', l: 'Team Chat', ic: 'chat' },
