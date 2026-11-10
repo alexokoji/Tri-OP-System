@@ -5,7 +5,7 @@ const PERM_DOC = { 'admin.users': 'Manage users, roles and departments', 'admin.
 const MOD_DOC = { dashboard: 'Dashboard', mywork: 'My work', admin: 'Admin console', chat: 'Team chat', learning: 'Learning', inventory: 'Property inventory', crm: 'Sales and CRM', realtors: 'Realtors', cx: 'Customer experience', finance: 'Finance', accounting: 'Accounting', hr: 'HR', performance: 'Performance', work: 'Tasks and projects', reports: 'Department reports' };
 function applyRoleOverrides() { (DB.d.roles || []).forEach(r => { if (ROLES[r.id]) { if (r.mods) ROLES[r.id].mods = r.mods; if (r.perms) ROLES[r.id].perms = r.perms; } }); }
 const admFull = () => can('admin.users') || can('admin.config');
-const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l: 'Roles & permissions' }, { k: 'org', l: 'Departments & companies' }, { k: 'rules', l: 'Approval rules' }, { k: 'settings', l: 'Settings & numbering' }, { k: 'templates', l: 'Document templates' }, { k: 'lookups', l: 'Lookup lists' }, { k: 'integrations', l: 'Integrations' }, { k: 'data', l: 'Data administration' }, { k: 'chat', l: 'Chat administration' }, { k: 'audit', l: 'Audit log' }] : [{ k: 'audit', l: 'Audit log' }, { k: 'integrations', l: 'Integrations' }];
+const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l: 'Roles & Permissions' }, { k: 'org', l: 'Departments & Companies' }, { k: 'rules', l: 'Approval Rules' }, { k: 'settings', l: 'Settings & Numbering' }, { k: 'templates', l: 'Document Templates' }, { k: 'lookups', l: 'Lookup Lists' }, { k: 'integrations', l: 'Integrations' }, { k: 'data', l: 'Data Administration' }, { k: 'chat', l: 'Chat Administration' }, { k: 'audit', l: 'Audit Log' }] : [{ k: 'audit', l: 'Audit Log' }, { k: 'integrations', l: 'Integrations' }];
 
 /* ---------- page furniture shared by the admin tabs (Figma pattern: sage cards, white pill rows, round icons) ---------- */
 const ADM_TAB_IC = { users: 'users', roles: 'key', org: 'building', rules: 'shield', settings: 'settings', templates: 'file', lookups: 'list', integrations: 'link', data: 'layers', chat: 'chat', audit: 'receipt' };
@@ -43,8 +43,23 @@ function admSetDirty() {
 }));
 ACT['adm.setdiscard'] = () => render();
 
+const ADM_INFO = {
+  users: 'Create people, give them roles, switch accounts off', roles: 'See and change what each job title can do', org: 'Departments, their heads and the companies',
+  rules: 'Who approves what, by amount', settings: 'Business rules, document numbering and scheduled reports', templates: 'Letters, receipts and invoices, and the register of issued documents',
+  lookups: 'The choices shown in drop-down lists', integrations: 'Tri-Pay, email, SMS, WhatsApp and API tokens', data: 'Imports, merging clients, recycle bin, snapshots and integrity checks',
+  chat: 'Channels, retention and people who have left', audit: 'The tamper-proof record of who did what'
+};
+const ADM_TITLE = { users: 'Users', roles: 'Roles & Permissions', org: 'Departments & Companies', rules: 'Approval Rules', settings: 'Settings & Numbering', templates: 'Document Templates', lookups: 'Lookup Lists', integrations: 'Integrations', data: 'Data Administration', chat: 'Chat Administration', audit: 'Audit Log' };
+/* The Admin console is a menu of its own: one card for each thing that can be managed. */
+function admMenu(tl) {
+  const arrow = '<svg class="harr" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+  const cards = tl.map(t => `<a class="hcard" href="#/admin/${t.k}"><span class="htop"><span class="hic">${icon(ADM_TAB_IC[t.k] || 'grid')}</span>${arrow}</span><b>${esc(ADM_TITLE[t.k] || t.l)}</b><small>${esc(ADM_INFO[t.k] || '')}</small></a>`).join('');
+  return `<div class="pg-adm pg-adm-menu">` + pageHead({ title: 'Admin Console', sub: esc(me().roleLabel) + ' · configuration is changed here, without code changes' }) + `<div class="hgrid">${cards}</div></div>`;
+}
+
 PAGES.admin = (parts, q) => {
-  const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; let body = '';
+  const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : ''; let body = '';
+  if (!tab) { ADM_ROLE_EDIT = null; return admMenu(tl); }
   if (tab !== 'roles') ADM_ROLE_EDIT = null;
   if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
   const dark = (act, ic, l) => `<button class="btn dark" data-act="${act}">${icon(ic, 'sm')} ${l}</button>`;
@@ -54,5 +69,5 @@ PAGES.admin = (parts, q) => {
     : tab === 'settings' ? (can('admin.config') ? dark('set.save', 'check', 'Save settings') : '')
     : tab === 'integrations' ? (can('integrations') ? dark('api.token', 'plus', 'Create API token') : '')
     : '';
-  return `<div class="pg-adm pg-adm-${tab}">` + pageHead({ title: `Admin${pi('settings', true)}console`, sub: esc(me().roleLabel) + ' · configuration is changed here, without code changes', acts }) + admTabs(tl, tab) + body + '</div>';
+  return `<div class="pg-adm pg-adm-${tab}">` + pageHead({ title: ADM_TITLE[tab] || tab, sub: esc(ADM_INFO[tab] || ''), acts }) + body + '</div>';
 };

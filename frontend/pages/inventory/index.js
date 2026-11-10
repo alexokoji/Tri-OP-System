@@ -1,7 +1,7 @@
 'use strict';
 /* Property inventory and allocation (M-INV) */
 
-const INV_TABS = [{ k: 'estates', l: 'Estates' }, { k: 'plots', l: 'All plots' }, { k: 'titles', l: 'Title documents' }, { k: 'inspections', l: 'Site inspections' }];
+const INV_TABS = [{ k: 'estates', l: 'Estates' }, { k: 'plots', l: 'All Plots' }, { k: 'titles', l: 'Title Documents' }, { k: 'inspections', l: 'Site Inspections' }];
 const docLabel = (e, k) => k === 'survey' ? 'Survey plan' : k === 'deed' ? 'Deed of assignment' : (e && e.titleType === "Governor's Consent" ? "Governor's Consent" : 'C of O');
 const soldStatuses = ['allocated', 'paid', 'documented'];
 

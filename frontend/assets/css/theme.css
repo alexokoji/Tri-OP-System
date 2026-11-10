@@ -189,3 +189,9 @@ html[data-theme="dark"] .homebtn{background:var(--forest)}
   .tabrow.sym .tabs{padding-left:0}
   .tabrow .tabacts{justify-content:flex-end}
 }
+
+/* ---------- Back button (every page except the Home menu) ---------- */
+.backbtn{display:inline-flex;align-items:center;gap:6px;height:46px;padding:0 18px 0 12px;border-radius:999px;background:var(--card);border:0;color:var(--ink);font-weight:700;font-size:14px;cursor:pointer;flex:none;box-shadow:var(--card-shadow);transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+.backbtn:hover{transform:translateY(-1px);box-shadow:var(--card-shadow-hover)}
+.backbtn svg{width:20px;height:20px}
+@media(max-width:560px){.backbtn{width:38px;height:38px;padding:0;justify-content:center}.backbtn span{display:none}.backbtn svg{width:18px;height:18px}}

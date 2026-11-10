@@ -29,3 +29,5 @@ ACT['quick'] = () => {
   QUICK = items; openModal({ title: 'Quick create', body: `<div class="stack" style="gap:8px">${items.map((it, i) => `<button type="button" class="lrow btnrow clk" data-act="quick.go" data-i="${i}"><span class="lead">${icon(it[1])}</span><span class="lm"><b>${it[0]}</b></span></button>`).join('')}</div>`, live: false });
 };
 let QUICK = []; ACT['quick.go'] = el => { const f = QUICK[+el.dataset.i][2]; closeOverlay(); f(); };
+/* Back goes to the page the person came from; when there is none (a page opened directly), to the Home menu. */
+ACT['back'] = () => { if (history.length > 1) history.back(); else location.hash = '#/home'; };

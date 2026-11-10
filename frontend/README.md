@@ -44,3 +44,7 @@ There is no side rail. After sign-in the person lands on **Home** (`#/home`), a 
 ## Page titles
 
 Every page has a centred title with no icon: the area name (Sales, Money, ...) in small grey type above it, the title in bold, and a summary line. `pageHead()` in `assets/js/ui/page.js` builds it and writes "and" as "&" (titles, tab labels and the Home cards use "&"). When the page has tabs, `placeHeader()` in `assets/js/shell/router.js` moves the page's action buttons (New lead, New user, ...) onto the tab line, at the right end, and keeps the tabs centred when they fit on one line. Do not put an icon in a title: `pi()` is kept only so older title strings still work.
+
+## Admin console menu and the Back button
+
+The Admin console (`#/admin`) is a menu of cards of its own (Users, Roles & Permissions, Departments & Companies, Approval Rules, Settings & Numbering, Document Templates, Lookup Lists, Integrations, Data Administration, Chat Administration, Audit Log), built by `admMenu()` in `pages/admin/index.js`; only the cards the person may open are shown. Each card opens its page (`#/admin/<card>`) with its own title and no tab bar. Every page except Home has a **Back** button in the top bar (`ACT['back']` in `pages/notifications/notifications.js`) that returns to the previous page, and the **Menu** button still goes straight to Home. Page titles, menu names and tab labels are Title Case (`tc()` in `assets/js/ui/page.js`); the profile page is titled "My Profile".

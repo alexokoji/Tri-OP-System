@@ -1,7 +1,7 @@
 'use strict';
 /* Finance (M-FIN) including the embedded Tri-Pay screens */
 
-const FIN_TABS = () => [{ k: 'confirm', l: 'Confirm payments', n: Stat.pendingPay().length || null }, { k: 'payments', l: 'Payments' }, { k: 'collections', l: 'Collections' }, { k: 'commissions', l: 'Commissions' }, { k: 'invoices', l: 'Invoices' }, { k: 'expenses', l: 'Expenses' }, { k: 'budgets', l: 'Budgets' }, { k: 'reports', l: 'Reports' }, { k: 'tripay', l: 'Tri-Pay' }];
+const FIN_TABS = () => [{ k: 'confirm', l: 'Confirm Payments', n: Stat.pendingPay().length || null }, { k: 'payments', l: 'Payments' }, { k: 'collections', l: 'Collections' }, { k: 'commissions', l: 'Commissions' }, { k: 'invoices', l: 'Invoices' }, { k: 'expenses', l: 'Expenses' }, { k: 'budgets', l: 'Budgets' }, { k: 'reports', l: 'Reports' }, { k: 'tripay', l: 'Tri-Pay' }];
 const finW = () => modAccess('finance') === 'write';
 
 PAGES.finance = (parts, q) => {

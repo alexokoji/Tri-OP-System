@@ -1,7 +1,7 @@
 'use strict';
 /* Learning and development (M-LND) - replaces CIDA training records and CAVE exams */
 
-const LND_TABS = () => { const t = [{ k: 'mine', l: 'My learning' }, { k: 'programmes', l: 'Programmes' }, { k: 'calendar', l: 'Training calendar' }, { k: 'assignments', l: 'Assignments' }, { k: 'assessments', l: 'Assessments' }, { k: 'reading', l: 'Reading list' }]; if (can('learn.manage') || can('read.all') || perm('learning', 'results')) t.push({ k: 'reports', l: 'Reports' }, { k: 'certs', l: 'Certificates' }); return t; };
+const LND_TABS = () => { const t = [{ k: 'mine', l: 'My Learning' }, { k: 'programmes', l: 'Programmes' }, { k: 'calendar', l: 'Training Calendar' }, { k: 'assignments', l: 'Assignments' }, { k: 'assessments', l: 'Assessments' }, { k: 'reading', l: 'Reading List' }]; if (can('learn.manage') || can('read.all') || perm('learning', 'results')) t.push({ k: 'reports', l: 'Reports' }, { k: 'certs', l: 'Certificates' }); return t; };
 const lndW = () => can('learn.manage');
 /* Whether a person is in a programme's cohort (the API's audience: everyone, departments, roles or named people). */
 const inTarget = (p, uid) => { const u = userById(uid); const a = p.audience || { type: 'all' }; if (!u) return false; return a.type === 'all' || (a.type === 'departments' && a.ids.includes(u.deptId)) || (a.type === 'roles' && (u.roles || []).some(r => a.keys.includes(r))) || (a.type === 'users' && a.ids.includes(uid)); };

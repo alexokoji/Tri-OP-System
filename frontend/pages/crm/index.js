@@ -4,7 +4,7 @@
 const lk = (k, d) => { const l = DB.q('lookups').find(x => x.key === k); return l ? l.values : d; };
 const LEAD_STAGES = () => CRM_STAGES.length ? CRM_STAGES.map(s => s.name) : lk('leadStages', ['New', 'Contacted', 'Inspection', 'Negotiation', 'Reserved', 'Won', 'Lost']);
 const LEAD_SOURCES = () => lk('leadSources', ['Website form', 'Instagram', 'Facebook', 'Walk-in', 'Referral', 'Radio', 'Realtor (Tri-Pay)', 'CSV import', 'Other']);
-const CRM_TABS = [{ k: 'pipeline', l: 'Pipeline' }, { k: 'leads', l: 'Leads' }, { k: 'clients', l: 'Clients' }, { k: 'sales', l: 'Sales' }, { k: 'calls', l: 'Call list' }, { k: 'targets', l: 'Targets' }];
+const CRM_TABS = [{ k: 'pipeline', l: 'Pipeline' }, { k: 'leads', l: 'Leads' }, { k: 'clients', l: 'Clients' }, { k: 'sales', l: 'Sales' }, { k: 'calls', l: 'Call List' }, { k: 'targets', l: 'Targets' }];
 const crmW = () => can('crm.write') && modAccess('crm') === 'write';
 
 PAGES.crm = (parts, q) => {

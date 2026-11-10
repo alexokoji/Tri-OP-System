@@ -15,7 +15,7 @@ PAGES.profile = () => {
   const demoSrv = DEMO && DEMO.accounts && DEMO.accounts.length;
   const row = (ic, title, sub, right) => `<div class="setrow"><span class="ci" style="width:38px;height:38px;border-radius:50%;background:var(--honey);display:grid;place-items:center;flex:none">${icon(ic)}</span><div class="sb"><b>${title}</b><span>${sub}</span></div>${right}</div>`;
   const tfaOn = !!acct.totp_enabled;
-  return pageHead({ title: `${esc(u.name.split(' ')[0])}${pi('user', true)}profile`, sub: esc(u.title) + (u.dept ? ' · ' + esc(u.dept) : ''), acts: `<button class="btn dark" data-act="logout">${icon('logout', 'sm')} Sign out</button>` }) +
+  return pageHead({ title: 'My Profile', sub: esc(u.title) + (u.dept ? ' · ' + esc(u.dept) : ''), acts: `<button class="btn dark" data-act="logout">${icon('logout', 'sm')} Sign out</button>` }) +
     `<div class="profile"><div class="col2">
     <section class="card"><div class="idcard">${avatar(u.name, 'lg')}<div class="who"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div></div>
       <div class="chips"><span class="pill dark">${esc(u.roleLabel)}</span>${cos.map(c => `<span class="pill">${esc(c)}</span>`).join('')}${u.dept ? `<span class="pill">${esc(u.dept)}</span>` : ''}${SESS.groupWide ? '<span class="pill ok">All companies</span>' : ''}</div>

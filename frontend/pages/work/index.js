@@ -4,7 +4,7 @@
 const TASK_ST = [['todo', 'To do'], ['doing', 'In progress'], ['review', 'In review'], ['done', 'Done']];
 const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 const stLabel = s => (TASK_ST.find(x => x[0] === s) || [s, s])[1];
-const WORK_TABS = [{ k: 'tasks', l: 'Tasks' }, { k: 'board', l: 'Board' }, { k: 'calendar', l: 'Calendar' }, { k: 'gantt', l: 'Timeline' }, { k: 'projects', l: 'Projects' }, { k: 'issues', l: 'Issues' }, { k: 'facility', l: 'Facility requests' }, { k: 'timesheets', l: 'Timesheets' }, { k: 'workload', l: 'Workload' }, { k: 'reports', l: 'Reports' }];
+const WORK_TABS = [{ k: 'tasks', l: 'Tasks' }, { k: 'board', l: 'Board' }, { k: 'calendar', l: 'Calendar' }, { k: 'gantt', l: 'Timeline' }, { k: 'projects', l: 'Projects' }, { k: 'issues', l: 'Issues' }, { k: 'facility', l: 'Facility Requests' }, { k: 'timesheets', l: 'Timesheets' }, { k: 'workload', l: 'Workload' }, { k: 'reports', l: 'Reports' }];
 const WORK_TAB_IC = { tasks: 'check', board: 'kanban', calendar: 'calendar', gantt: 'gantt', projects: 'layers', issues: 'flag', facility: 'building', timesheets: 'clock', workload: 'users', reports: 'trend' };
 /* Section tabs with a small icon (same pills as tabs()) */
 const workTabs = cur => `<nav class="tabs wk-tabs" aria-label="Sections">${WORK_TABS.map(t => `<a href="#/work/${t.k}" class="${t.k === cur ? 'on' : ''}">${icon(WORK_TAB_IC[t.k] || 'grid')}${esc(t.l)}</a>`).join('')}</nav>`;

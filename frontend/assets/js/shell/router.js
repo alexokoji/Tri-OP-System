@@ -6,12 +6,12 @@ try { Object.assign(UI, JSON.parse(localStorage.getItem(LS_UI) || '{}')); } catc
 let ROUTE = { parts: [], q: {} };
 
 const NAV = [
-  { k: 'dashboard', l: 'Dashboard', ic: 'home' }, { k: 'mywork', l: 'My work', ic: 'check' },
-  { g: 'Sales' }, { k: 'inventory', l: 'Property inventory', ic: 'estate' }, { k: 'crm', l: 'Sales & CRM', ic: 'users' }, { k: 'realtors', l: 'Realtors (TARP)', ic: 'share' }, { k: 'cx', l: 'Customer experience', ic: 'headset' },
+  { k: 'dashboard', l: 'Dashboard', ic: 'home' }, { k: 'mywork', l: 'My Work', ic: 'check' },
+  { g: 'Sales' }, { k: 'inventory', l: 'Property Inventory', ic: 'estate' }, { k: 'crm', l: 'Sales & CRM', ic: 'users' }, { k: 'realtors', l: 'Realtors (TARP)', ic: 'share' }, { k: 'cx', l: 'Customer Experience', ic: 'headset' },
   { g: 'Money' }, { k: 'finance', l: 'Finance', ic: 'coins' }, { k: 'accounting', l: 'Accounting', ic: 'calc' },
-  { g: 'People' }, { k: 'hr', l: 'HR & admin', ic: 'briefcase' }, { k: 'performance', l: 'Performance', ic: 'trophy' }, { k: 'learning', l: 'Learning', ic: 'cap' },
-  { g: 'Work' }, { k: 'work', l: 'Tasks & projects', ic: 'clipboard' }, { k: 'reports', l: 'Department reports', ic: 'file' }, { k: 'chat', l: 'Team chat', ic: 'chat' },
-  { g: 'System' }, { k: 'approvals', l: 'Approvals', ic: 'shield' }, { k: 'admin', l: 'Admin console', ic: 'settings' }
+  { g: 'People' }, { k: 'hr', l: 'HR & Admin', ic: 'briefcase' }, { k: 'performance', l: 'Performance', ic: 'trophy' }, { k: 'learning', l: 'Learning', ic: 'cap' },
+  { g: 'Work' }, { k: 'work', l: 'Tasks & Projects', ic: 'clipboard' }, { k: 'reports', l: 'Department Reports', ic: 'file' }, { k: 'chat', l: 'Team Chat', ic: 'chat' },
+  { g: 'System' }, { k: 'approvals', l: 'Approvals', ic: 'shield' }, { k: 'admin', l: 'Admin Console', ic: 'settings' }
 ];
 const OPEN_MODS = ['home', 'approvals', 'notifications', 'search', 'profile'];
 const allowed = m => OPEN_MODS.includes(m) || !!modAccess(m);
@@ -68,6 +68,7 @@ function render() {
 function placeHeader(mod) {
   const ph = document.querySelector('#main .pagehead'); if (!ph) return;
   let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
+  if (mod === 'admin' && ROUTE.parts[1]) g = 'Admin Console';
   if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
   const acts = ph.querySelector('.acts'); const tb = ph.nextElementSibling;
   if (acts && acts.children.length && tb && tb.classList.contains('tabs')) {
@@ -87,7 +88,7 @@ function approvalCount() { return SHELLC.approvals; }
 function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const cos = DB.q('companies');
-  return `<div class="shell"><main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar"><a class="homebtn ${mod === 'home' ? 'on' : ''}" href="#/home" aria-label="Home: all areas" title="All areas">${logoSvg('#fff')}<span>Menu</span></a>${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
+  return `<div class="shell"><main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar">${mod === 'home' ? '' : `<button class="backbtn" data-act="back" aria-label="Back to the previous page">${icon('chevl')}<span>Back</span></button>`}<a class="homebtn ${mod === 'home' ? 'on' : ''}" href="#/home" aria-label="Home: all areas" title="All areas">${logoSvg('#fff')}<span>Menu</span></a>${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
   <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search clients, plots, staff, invoices, tickets" autocomplete="off" aria-label="Global search"></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')}<span class="qlbl"> Quick create</span></button>`}
   ${THEME.button()}

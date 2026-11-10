@@ -1,7 +1,7 @@
 'use strict';
 /* Accounting (M-ACC): chart of accounts, journals, payables, bank, statements, period close, tax, fixed assets, payroll */
 
-const ACC_TABS = [{ k: 'accounts', l: 'Chart of accounts' }, { k: 'journals', l: 'Journals' }, { k: 'payables', l: 'Payables' }, { k: 'bank', l: 'Bank' }, { k: 'statements', l: 'Statements' }, { k: 'periods', l: 'Period close' }, { k: 'tax', l: 'Tax' }, { k: 'assets', l: 'Fixed assets' }, { k: 'payroll', l: 'Payroll journal' }];
+const ACC_TABS = [{ k: 'accounts', l: 'Chart Of Accounts' }, { k: 'journals', l: 'Journals' }, { k: 'payables', l: 'Payables' }, { k: 'bank', l: 'Bank' }, { k: 'statements', l: 'Statements' }, { k: 'periods', l: 'Period Close' }, { k: 'tax', l: 'Tax' }, { k: 'assets', l: 'Fixed Assets' }, { k: 'payroll', l: 'Payroll Journal' }];
 /* People who only keep the asset register (HR, property) see that tab alone. */
 const accTabs = () => perm('accounting', 'view') ? ACC_TABS : ACC_TABS.filter(t => t.k === 'assets');
 const defaultAccTab = () => perm('accounting', 'view') ? 'accounts' : 'assets';

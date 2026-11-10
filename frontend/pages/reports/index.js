@@ -12,7 +12,7 @@ const RPT_FIGS = {
 };
 const rptRange = r => { const a = r.period; return r.type === 'Weekly' ? [a, addDays(a, 6)] : r.type === 'Monthly' ? [a, addDays(addMonths(a, 1), -1)] : [a, addDays(addMonths(a, 12), -1)]; };
 const rptDeadline = (type, period) => type === 'Weekly' ? addDays(period, 8) : type === 'Monthly' ? addDays(addMonths(period, 1), 4) : addDays(addMonths(period, 12), 30);
-const RPT_TABS = () => [{ k: 'submissions', l: 'Submissions' }, { k: 'review', l: 'To review', n: DB.q('reports').filter(r => r.status === 'Submitted' && canReview(r)).length || '' }, ...(perm('digest', 'view') ? [{ k: 'digest', l: 'Executive digest' }] : [])];
+const RPT_TABS = () => [{ k: 'submissions', l: 'Submissions' }, { k: 'review', l: 'To Review', n: DB.q('reports').filter(r => r.status === 'Submitted' && canReview(r)).length || '' }, ...(perm('digest', 'view') ? [{ k: 'digest', l: 'Executive Digest' }] : [])];
 const canReview = r => r.by !== SESS.uid && (r.canRev || r.reviewer === SESS.uid);
 PAGES.reports = (parts, q) => {
   const tl = RPT_TABS(); const tab = parts[0] && (parts[0] === 'form' || tl.some(t => t.k === parts[0])) ? parts[0] : 'submissions'; if (tab === 'form') return reportForm(parts[1]);
