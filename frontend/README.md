@@ -18,7 +18,8 @@ assets/js/api/             API client, sign-in and session, directory, shell cou
 assets/js/core/            utilities, data store, session, roles and permissions, notifications
 assets/js/ui/              theme toggle (theme.js), loading screen (preloader.js), icons and pills, page furniture and charts, modals and drawers, forms, tables, calendar
 assets/js/engine/          business rules: ledger, plots, sales and payments, Tri-Pay, approvals, documents, KPIs, scheduled jobs
-assets/js/shell/           router and navigation, global events, start-up
+assets/js/shell/           router and page frame (top bar), global events, start-up
+pages/home/home.js         the Home menu: one card per area the person may open (there is no sidebar)
 pages/<module>/data.js     the module's loaders (API rows to screen records), what each route needs, API actions
 pages/<module>/index.js    the module's page header, tabs and shared helpers
 pages/<module>/<tab>.js    one file per tab (e.g. pages/crm/leads.js, pages/finance/invoices.js)
@@ -31,3 +32,7 @@ The scripts are plain (non-module) scripts that share one global scope, so **the
 ## Light and dark theme
 
 Every colour in the stylesheets is a token (`--surface`, `--ink`, `--muted`, `--line`, `--card`, `--bar`, ...). The light values are in `assets/css/app.css`; the dark values are in `assets/css/theme.css` under `html[data-theme="dark"]`. The toggle (moon/sun) is in the page header; the choice is kept in `localStorage` as `triop.theme` and applied before the styles load, so there is no flash. Brand colours (`--forest`, `--lawn`, `--tea`) keep their value in both themes. Printed documents and previews (`.doc`) always stay light. When adding styles, use the tokens: never write a literal white or dark text colour for something that sits on a themed surface.
+
+## Home menu instead of a sidebar
+
+There is no side rail. After sign-in the person lands on **Home** (`#/home`), a grid of cards, one for every area their role may open, grouped as Start here, Sales, Money, People, Work and System. Pressing a card opens that area. On every page the **Menu** button at the left of the top bar returns to Home. The card list comes from the `NAV` array in `assets/js/shell/router.js` (filtered with `allowed()`); the one-line descriptions are in `pages/home/home.js`. To add an area, add it to `NAV`, `PAGES`, and `HOME_INFO`. On a phone the top bar is two rows (buttons, then search) and the cards stack in one column.

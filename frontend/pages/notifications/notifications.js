@@ -23,8 +23,6 @@ PAGES.notifications = () => {
 };
 ACT['notif.f'] = el => { UI.notifF = el.dataset.k; render(); };
 ACT['notif.readall'] = () => apiAct(async () => { await API.post('/notifications/read-all'); DB.q('notifications').forEach(n => DB.set('notifications', n.id, { read: true })); SHELLC.unread = 0; }, { ok: 'All notifications marked as read' });
-ACT['more'] = () => openModal({ title: 'Menu', body: `<div class="stack" style="gap:8px">${THEME.row()}${NAV.filter(n => n.k && allowed(n.k)).map(n => lrow({ ic: n.ic, title: n.l, href: '#/' + n.k, act: 'ov.close' })).join('')}${lrow({ ic: 'user', title: 'Profile', href: '#/profile', act: 'ov.close' })}</div>`, live: false });
-ACT['nav.toggle'] = () => { UI.open = !UI.open; localStorage.setItem(LS_UI, JSON.stringify(UI)); $('.rail').classList.toggle('open', UI.open); };
 ACT['profile'] = () => { closeAllOverlays(); go('profile'); };
 ACT['quick'] = () => {
   const items = [['New task', 'clipboard', () => ACT['task.new']?.()], ['Request leave', 'calendar', () => ACT['leave.new']?.()], ['Raise expense requisition', 'wallet', () => ACT['exp.new']?.(), 'fin.expense.any'], ['New lead', 'target', () => ACT['lead.new']?.(), 'crm.write'], ['Log ticket', 'headset', () => ACT['tk.new']?.(), 'cx.write'], ['Record payment', 'coins', () => ACT['pay.new']?.(), 'fin.confirm'], ['New invoice', 'receipt', () => ACT['inv.new']?.(), 'fin.invoice'], ['Register realtor (walk-in)', 'share', () => ACT['rlt.new']?.(), 'rlt.write']].filter(i => !i[3] || i[3] === 'fin.expense.any' || can(i[3]));

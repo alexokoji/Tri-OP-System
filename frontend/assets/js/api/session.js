@@ -44,7 +44,7 @@ function onSignedOut(msg) {
 
 async function signIn(tokens) {
   AUTH.access = tokens.access_token; AUTH.refresh = tokens.refresh_token; saveAuth();
-  if (await startSession()) { const want = SESS.after; SESS.after = null; location.hash = want || '#/dashboard'; render(); }
+  if (await startSession()) { const want = SESS.after; SESS.after = null; location.hash = want || '#/home'; render(); }
 }
 
 async function switchCompany(id) {

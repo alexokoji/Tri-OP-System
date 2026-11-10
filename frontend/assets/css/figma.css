@@ -390,7 +390,9 @@ body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;point
 /* ---------- top bar on a phone: search, Quick create, theme toggle, bell and profile must all fit ---------- */
 @media(max-width:560px){
   .topbar{gap:8px}
-  .topbar .search{flex:1 1 0;min-width:0}
+  .topbar{flex-wrap:wrap}
+  .topbar .sp{flex:1 1 0}
+  .topbar .search{order:9;flex:1 1 100%;min-width:0}
   .topbar .search .chip{min-width:0;padding:0 12px}
   .topbar .search .chip input{min-width:0;width:100%}
   .topbar .btn.primary{padding:0 14px;white-space:nowrap;flex:none}
@@ -399,3 +401,40 @@ body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;point
 
 /* a row that is a button (the theme switch in the phone menu) looks like the link rows around it */
 button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
+
+/* ---------- home menu (cards) and no sidebar ----------
+   After sign-in the person lands on Home: one card for every area they may open. There is no side rail; the Menu button in the top bar returns here. */
+.main{margin-left:0}
+.homebtn{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 18px 0 10px;border-radius:999px;background:var(--panel-dark);color:#fff;font-weight:700;font-size:14px;flex:none;transition:background .2s,transform .25s var(--ease)}
+.homebtn svg{width:30px;height:30px;flex:none}
+.homebtn:hover,.homebtn.on{background:var(--forest);color:#fff}
+.homebtn:hover{transform:translateY(-1px)}
+.homepage .hgrp{margin-top:28px}
+.homepage .hgrp h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:0 0 12px 4px}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.hcard{position:relative;display:flex;align-items:center;gap:14px;min-height:98px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:24px;color:var(--ink);transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .2s}
+.hcard:hover{transform:translateY(-3px);box-shadow:var(--shadow-1);border-color:var(--forest)}
+.hcard:active{transform:none}
+.hcard .hic{width:54px;height:54px;border-radius:50%;background:var(--tea);color:#001F10;display:grid;place-items:center;flex:none;transition:background .2s,color .2s}
+.hcard .hic svg{width:24px;height:24px}
+.hcard:hover .hic{background:var(--forest);color:#fff}
+.hcard .htx{min-width:0}
+.hcard .htx b{display:block;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+.hcard .htx small{display:block;margin-top:3px;font-size:12.5px;line-height:1.35;color:var(--muted)}
+.hcard .harr{margin-left:auto;color:var(--muted);flex:none;transition:transform .25s var(--ease),color .2s}
+.hcard:hover .harr{transform:translateX(3px);color:var(--forest)}
+.hcard .hbadge{position:absolute;top:12px;right:14px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--lawn);color:#001F10;font-weight:700;font-size:12px;line-height:22px;font-style:normal;text-align:center}
+.hcard:has(.hbadge) .harr{display:none}
+.hcard:focus-visible{outline:3px solid rgba(0,140,56,.55);outline-offset:2px}
+@media(max-width:860px){.main{padding-bottom:28px}}
+@media(max-width:560px){
+  .homebtn{width:38px;height:38px;padding:0;justify-content:center}
+  .homebtn svg{width:26px;height:26px}
+  .homebtn span{display:none}
+  .topbar .btn.primary{width:38px;height:38px;padding:0;justify-content:center}
+  .topbar .btn.primary .qlbl{display:none}
+  .hgrid{grid-template-columns:minmax(0,1fr)}
+  .hcard{min-height:84px;padding:14px 16px}
+  .hcard .hic{width:46px;height:46px}
+}
+
