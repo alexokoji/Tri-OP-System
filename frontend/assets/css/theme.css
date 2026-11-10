@@ -169,3 +169,23 @@ html[data-theme="dark"] .homebtn{background:var(--forest)}
 .pb .bar .d1{background:var(--strong)}
 .pb .bar .d2{background:#fff}
 
+
+/* ---------- page title: centred, no icon ----------
+   Area name (small, grey), the title in bold, a summary line, then the tabs centred with the page's action button on the same line at the right. */
+.pagehead{display:block;text-align:center;margin:4px 0 20px}
+.pagehead .pgrp{font-size:15px;font-weight:500;color:var(--muted);margin-bottom:4px}
+.pagehead h1{font-size:clamp(30px,4.6vw,50px);font-weight:800;letter-spacing:-.035em;line-height:1.08;margin:0;min-width:0;flex:none;text-wrap:balance}
+.pagehead .sub{font-size:14.5px;font-weight:500;margin-top:8px}
+.pagehead .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0 0}
+.pagehead .acts:empty{display:none}
+.tabs{justify-content:center}
+.tabrow{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.tabrow .tabs{flex:1 1 auto;min-width:0;margin:0}
+.tabrow.sym .tabs{padding-left:calc(var(--aw,0px) + 12px)}
+.tabrow .tabacts{flex:none;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.tabrow .tabacts .btn{height:42px}
+@media(max-width:1000px){
+  .tabrow{flex-direction:column;align-items:stretch}
+  .tabrow.sym .tabs{padding-left:0}
+  .tabrow .tabacts{justify-content:flex-end}
+}

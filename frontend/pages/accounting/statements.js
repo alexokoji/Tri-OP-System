@@ -27,7 +27,7 @@ function groupStatementHtml(sub, g, label) {
 }
 
 function accStatements(sub) {
-  const r = stmtRange(); const st = [{ k: 'pnl', l: 'Profit and loss' }, { k: 'bs', l: 'Balance sheet' }, { k: 'tb', l: 'Trial balance' }, { k: 'cf', l: 'Cash flow' }]; const group = !!UI.stmtGroup && SESS.groupWide; const S = DB.get(stmtColl(r), stmtColl(r));
+  const r = stmtRange(); const st = [{ k: 'pnl', l: 'Profit & loss' }, { k: 'bs', l: 'Balance sheet' }, { k: 'tb', l: 'Trial balance' }, { k: 'cf', l: 'Cash flow' }]; const group = !!UI.stmtGroup && SESS.groupWide; const S = DB.get(stmtColl(r), stmtColl(r));
   const G = group ? DB.get(stmtGroupColl(r), stmtGroupColl(r)) : null;
   /* period trial balance = balances at the end less balances the day before the start */
   const before = {}; (S ? S.tb0.accounts : []).forEach(a => before[a.code] = a);

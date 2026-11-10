@@ -40,3 +40,7 @@ The whole interface is white cards with a soft shadow on a light page, with one 
 ## Home menu instead of a sidebar
 
 There is no side rail. After sign-in the person lands on **Home** (`#/home`), a headline ("What would you like to do today?") and a grid of white cards, one for every area their role may open, each with a coloured icon and a one-line description. Pressing a card opens that area. On every page the **Menu** button at the left of the top bar returns to Home. The card list comes from the `NAV` array in `assets/js/shell/router.js` (filtered with `allowed()`); the descriptions and icon colours are in `pages/home/home.js`. To add an area, add it to `NAV`, `PAGES`, and `HOME_INFO`. On a phone the top bar is two rows (buttons, then search) and the cards sit two across.
+
+## Page titles
+
+Every page has a centred title with no icon: the area name (Sales, Money, ...) in small grey type above it, the title in bold, and a summary line. `pageHead()` in `assets/js/ui/page.js` builds it and writes "and" as "&" (titles, tab labels and the Home cards use "&"). When the page has tabs, `placeHeader()` in `assets/js/shell/router.js` moves the page's action buttons (New lead, New user, ...) onto the tab line, at the right end, and keeps the tabs centred when they fit on one line. Do not put an icon in a title: `pi()` is kept only so older title strings still work.

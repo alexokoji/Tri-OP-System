@@ -2,7 +2,7 @@
 /* Customer experience (M-CX), performance management (M-PRF) and departmental reporting (M-RPT) */
 
 /* ================= Customer experience ================= */
-const CX_TABS = [{ k: 'tickets', l: 'Tickets' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys and notices' }];
+const CX_TABS = [{ k: 'tickets', l: 'Tickets' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys & notices' }];
 const TK_STATUS = ['Open', 'In progress', 'Waiting on client', 'Resolved', 'Closed'];
 const TK_CATS = ['Documentation', 'Payment', 'Allocation', 'Site visit', 'Complaint', 'General enquiry'];
 const cxW = () => can('cx.write') && modAccess('cx') === 'write';

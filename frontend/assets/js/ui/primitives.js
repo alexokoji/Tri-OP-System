@@ -78,7 +78,8 @@ const ICONS = {
 const icon = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ICONS.grid}</svg>`;
 const logoSvg = (c = '#fff') => `<svg viewBox="0 0 64 64" fill="none"><rect x="6" y="6" width="52" height="52" rx="15" stroke="${c}" stroke-width="5"/><path d="M19 45c0-14 9-23 27-25-1 17-8 27-22 27-3 0-5-.8-5-2z" fill="${c}"/><path d="M20 45c6-8 12-14 21-18" stroke="#001F10" stroke-width="2.600" stroke-linecap="round"/></svg>`;
 const leafBg = `<svg class="leafbg" viewBox="0 0 64 64" fill="none"><path d="M10 54C6 28 24 8 56 6c0 28-14 46-38 46" stroke="#fff" stroke-width="2" opacity=".6"/><path d="M10 54c10-16 22-28 40-40M22 46l6-10M30 38l4-8" stroke="#fff" stroke-width="1.500" opacity=".5"/></svg>`;
-const pi = (ic, lime) => `<span class="pi ${lime ? 'lime' : ''}">${icon(ic)}</span>`;
+/* Page titles used to carry an icon between two words. The icon is gone: pageHead() turns this marker into a space, and "and" after it into "&". */
+const pi = () => '\u0001';
 
 const TONES = {
   ok: ['confirmed', 'paid', 'fully paid', 'won', 'accepted', 'approved', 'done', 'closed', 'resolved', 'active', 'available', 'posted', 'completed', 'documented', 'inducted', 'present', 'on track', 'issued', 'received', 'passed', 'verified', 'matched', 'granted', 'signed', 'returned', 'sent', 'on time', 'published', 'excellent', 'maverick', 'associate', 'green', 'attended', 'ready', 'live', 'valid', 'submitted'],

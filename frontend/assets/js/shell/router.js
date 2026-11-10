@@ -7,10 +7,10 @@ let ROUTE = { parts: [], q: {} };
 
 const NAV = [
   { k: 'dashboard', l: 'Dashboard', ic: 'home' }, { k: 'mywork', l: 'My work', ic: 'check' },
-  { g: 'Sales' }, { k: 'inventory', l: 'Property inventory', ic: 'estate' }, { k: 'crm', l: 'Sales and CRM', ic: 'users' }, { k: 'realtors', l: 'Realtors (TARP)', ic: 'share' }, { k: 'cx', l: 'Customer experience', ic: 'headset' },
+  { g: 'Sales' }, { k: 'inventory', l: 'Property inventory', ic: 'estate' }, { k: 'crm', l: 'Sales & CRM', ic: 'users' }, { k: 'realtors', l: 'Realtors (TARP)', ic: 'share' }, { k: 'cx', l: 'Customer experience', ic: 'headset' },
   { g: 'Money' }, { k: 'finance', l: 'Finance', ic: 'coins' }, { k: 'accounting', l: 'Accounting', ic: 'calc' },
-  { g: 'People' }, { k: 'hr', l: 'HR and admin', ic: 'briefcase' }, { k: 'performance', l: 'Performance', ic: 'trophy' }, { k: 'learning', l: 'Learning', ic: 'cap' },
-  { g: 'Work' }, { k: 'work', l: 'Tasks and projects', ic: 'clipboard' }, { k: 'reports', l: 'Department reports', ic: 'file' }, { k: 'chat', l: 'Team chat', ic: 'chat' },
+  { g: 'People' }, { k: 'hr', l: 'HR & admin', ic: 'briefcase' }, { k: 'performance', l: 'Performance', ic: 'trophy' }, { k: 'learning', l: 'Learning', ic: 'cap' },
+  { g: 'Work' }, { k: 'work', l: 'Tasks & projects', ic: 'clipboard' }, { k: 'reports', l: 'Department reports', ic: 'file' }, { k: 'chat', l: 'Team chat', ic: 'chat' },
   { g: 'System' }, { k: 'approvals', l: 'Approvals', ic: 'shield' }, { k: 'admin', l: 'Admin console', ic: 'settings' }
 ];
 const OPEN_MODS = ['home', 'approvals', 'notifications', 'search', 'profile'];
@@ -57,11 +57,27 @@ function render() {
   const keepSearch = $('#gsearch')?.value;
   app.innerHTML = shell(html, mod);
   if (keepSearch) $('#gsearch').value = keepSearch;
+  placeHeader(mod);
   if (same) $('#main')?.classList.add('no-anim');
   document.title = (mod === 'home' ? 'Menu' : NAV.find(n => n.k === mod)?.l || 'Tri-OP') + ' · Tri-OP';
   AFTER.forEach(f => { try { f(); } catch (e) { console.error(e); } });
   if (typeof motion === 'function') motion(same);
   refreshOverlays(); if (same) window.scrollTo(0, scrollY); else window.scrollTo(0, 0);
+}
+/* The page title is centred. This adds the area name above it (Sales, Money, ...) and moves the page's action buttons onto the tab line, at the right. */
+function placeHeader(mod) {
+  const ph = document.querySelector('#main .pagehead'); if (!ph) return;
+  let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
+  if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
+  const acts = ph.querySelector('.acts'); const tb = ph.nextElementSibling;
+  if (acts && acts.children.length && tb && tb.classList.contains('tabs')) {
+    const row = document.createElement('div'); row.className = 'tabrow'; const box = document.createElement('div'); box.className = 'tabacts';
+    while (acts.firstChild) box.appendChild(acts.firstChild);
+    tb.before(row); row.append(tb, box);
+    /* When the tabs fit on one line with room to spare, keep them exactly centred under the title by leaving the same space on the left as the buttons take on the right. */
+    const aw = box.offsetWidth; const need = [...tb.children].reduce((n, c) => n + c.offsetWidth + 8, 0);
+    if (aw && need + 2 * (aw + 12) <= row.clientWidth) { row.style.setProperty('--aw', aw + 'px'); row.classList.add('sym'); }
+  }
 }
 /* Reloads anything that was invalidated, then draws again. */
 async function refresh() { const mod = ROUTE.parts[0] || ''; await DB.ensure(routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q)); render(); }

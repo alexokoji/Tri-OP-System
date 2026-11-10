@@ -5,7 +5,7 @@ const RLT_STAGES = ['Entry registered', 'Onboarding in progress', 'Ready for ind
 const RLT_SOURCES = ['Referral', 'Ads: Consultant campaign', 'Ads: Triconna brand', 'Walk-in', 'Organic'];
 const RLT_CHECK = [['formB', 'Form B'], ['physical', 'Physical onboarding'], ['cbt', 'Online CBT'], ['tour', 'Site tour or inspection'], ['formC', 'Form C (approved at induction)'], ['docs', 'Documents (photo, ID, proof of address)']];
 const stagePill = s => spill(s, { 'Entry registered': 'info', 'Onboarding in progress': 'warn', 'Ready for induction': 'warn', 'Inducted (Associate)': 'ok', 'Maverick': 'dark', 'Inactive': 'mute', 'Exited': 'bad' }[s]);
-const RLT_TABS = () => { const all = [{ k: 'pipeline', l: 'Pipeline' }, { k: 'events', l: 'Events' }, { k: 'sources', l: 'Sources and campaigns' }, { k: 'network', l: 'Network' }, { k: 'leads', l: 'Realtor leads' }, { k: 'reports', l: 'Reports' }, { k: 'formA', l: 'Form A links' }]; return modAccess('realtors') === 'self' ? all.filter(t => t.k === 'sources') : all; };
+const RLT_TABS = () => { const all = [{ k: 'pipeline', l: 'Pipeline' }, { k: 'events', l: 'Events' }, { k: 'sources', l: 'Sources & campaigns' }, { k: 'network', l: 'Network' }, { k: 'leads', l: 'Realtor leads' }, { k: 'reports', l: 'Reports' }, { k: 'formA', l: 'Form A links' }]; return modAccess('realtors') === 'self' ? all.filter(t => t.k === 'sources') : all; };
 const rltW = () => can('rlt.write') && modAccess('realtors') === 'write';
 const isTarpAdmin = () => perm('realtors', 'induct');
 const rltBase = () => location.href.split('#')[0] + '#/f/form-a' + (rltFormKey() ? '?k=' + rltFormKey() : '');
