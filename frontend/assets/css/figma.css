@@ -396,3 +396,6 @@ body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;point
   .topbar .btn.primary{padding:0 14px;white-space:nowrap;flex:none}
   .topbar .iconbtn{width:38px;height:38px;flex:none}
 }
+
+/* a row that is a button (the theme switch in the phone menu) looks like the link rows around it */
+button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}

@@ -4,7 +4,8 @@ document.addEventListener('click', e => {
   const t = e.target;
   if (!t.closest('.search')) $('#sres')?.classList.add('hide');
   const a = t.closest('[data-act]');
-  if (a && ACT[a.dataset.act]) { if (a.tagName === 'A' && a.dataset.act !== 'sclose' && a.dataset.act !== 'nread') e.preventDefault(); try { ACT[a.dataset.act](a, e); } catch (err) { console.error(err); toast(err.message || 'Something went wrong', 'bad'); } return; }
+  /* A link that only closes the open menu or drawer (ov.close) must still be followed, so it is not cancelled below. */
+  if (a && ACT[a.dataset.act]) { if (a.tagName === 'A' && !['sclose', 'nread', 'ov.close'].includes(a.dataset.act)) e.preventDefault(); try { ACT[a.dataset.act](a, e); } catch (err) { console.error(err); toast(err.message || 'Something went wrong', 'bad'); } return; }
   if (tableClick(e)) return;
 });
 document.addEventListener('input', e => {
