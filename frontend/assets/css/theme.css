@@ -9,12 +9,12 @@ html[data-theme="dark"]{
   --frame:#0A0A0B; --porcelain:#131315; --card:#1F1F23; --honey:#232327;
   --white:#1F1F23; --surface:#2A2A2F; --surface-2:#232327; --fill:#2D2D32; --fill-2:#37373D;
   --ink:#ECECEE; --muted:#A1A1A8; --line:#2E2E33; --line-strong:#47474E; --line-soft:#232327;
-  --link:#4ADE80; --err:#F77A70; --forest:#1F7A45; --lawn:#1F7A45; --tea:#DADADF;
+  --link:#E4E7E4; --err:#F77A70; --forest:#003D20; --lawn:#003D20; --tea:#DADADF;
   --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3E1717; --bad-ink:#FFB3B3; --bad-line:#6B2A2A; --info-bg:#14304F; --info-ink:#A9CCFF;
-  --strong:#1F7A45; --bar:#D8D8DC; --on-bar:#003D20; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2D2D33;
+  --strong:#003D20; --bar:#D8D8DC; --on-bar:#003D20; --panel-dark:#1C1C20; --link-hover:#fff; --hover-bg:#2D2D33;
   --shadow-ink:0,0,0;
   --page-a:#131315; --page-b:#18181B;
-  --icon-bg:#2A2A2F; --icon-fg:#4ADE80;
+  --icon-bg:#2A2A2F; --icon-fg:#E4E7E4;
   --card-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35); --card-shadow-hover:0 2px 4px rgba(0,0,0,.45),0 18px 40px rgba(0,0,0,.5);
   --shadow-1:0 1px 2px rgba(0,0,0,.45),0 8px 22px rgba(0,0,0,.35);
   --shadow-2:0 2px 6px rgba(0,0,0,.5),0 20px 48px rgba(0,0,0,.5);
@@ -195,3 +195,14 @@ html[data-theme="dark"] .homebtn{background:var(--forest)}
 .backbtn:hover{transform:translateY(-1px);box-shadow:var(--card-shadow-hover)}
 .backbtn svg{width:20px;height:20px}
 @media(max-width:560px){.backbtn{width:38px;height:38px;padding:0;justify-content:center}.backbtn span{display:none}.backbtn svg{width:18px;height:18px}}
+
+/* ---------- dark mode: the same dark green as light mode ----------
+   The dark green (#003D20) is used for buttons, tabs and highlight cards in dark mode too. It is quiet against the charcoal page, so the controls get a thin light edge,
+   and anything that is only a green line or dot (icons, links, chart fills) uses a light neutral instead. */
+html[data-theme="dark"] .btn.primary,html[data-theme="dark"] .homebtn,html[data-theme="dark"] .tabs a.on,html[data-theme="dark"] .qc{border-color:rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+html[data-theme="dark"] .hhero h1 span{color:#fff}
+html[data-theme="dark"] .pb .bar .in,html[data-theme="dark"] .pb .bar .d1{background:#E4E7E4}
+html[data-theme="dark"] .pb .bar .d2{background:#003D20}
+html[data-theme="dark"] .legend i[style*="--lawn"]{background:#E4E7E4!important}
+
+html[data-theme="dark"] .hcard:hover .harr{stroke:#fff}

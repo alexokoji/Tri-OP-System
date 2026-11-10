@@ -35,7 +35,7 @@ Every colour in the stylesheets is a token (`--surface`, `--ink`, `--muted`, `--
 
 ## One look on every screen
 
-The whole interface is white cards with a soft shadow on a light page, with one dark green (`--forest`, #003D20) for icons, buttons, highlight cards, tabs and chart fills. There is no second green: no lime, no pale mint (the old `--lawn` and `--tea` tokens now resolve to the dark green and a neutral grey). In dark mode the same green is lightened so it stays visible. The page colour (`--page-a`, `--page-b`), the card shadow (`--card-shadow`) and the icon colours (`--icon-bg`, `--icon-fg`) are tokens in `assets/css/app.css` (light) and `assets/css/theme.css` (dark); the last block of `theme.css` applies them to every page. Do not give a card a pale-green background: cards use `--card` (white) and the items inside them use `--surface`.
+The whole interface is white cards with a soft shadow on a light page, with one dark green (`--forest`, #003D20) for icons, buttons, highlight cards, tabs and chart fills. There is no second green: no lime, no pale mint (the old `--lawn` and `--tea` tokens now resolve to the dark green and a neutral grey). Dark mode uses the same dark green for buttons, tabs and highlight cards (with a thin light edge so they read against the charcoal page); icons, links and chart fills use a light neutral there. The page colour (`--page-a`, `--page-b`), the card shadow (`--card-shadow`) and the icon colours (`--icon-bg`, `--icon-fg`) are tokens in `assets/css/app.css` (light) and `assets/css/theme.css` (dark); the last block of `theme.css` applies them to every page. Do not give a card a pale-green background: cards use `--card` (white) and the items inside them use `--surface`.
 
 ## Home menu instead of a sidebar
 

@@ -457,4 +457,3 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
   .hcard>small{font-size:12.5px}
 }
 @media(min-width:861px){.main .topbar .search{flex:1 1 380px;max-width:480px}}
-html[data-theme="dark"] .hhero h1 span{color:#4ADE80}
