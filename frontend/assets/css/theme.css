@@ -6,12 +6,12 @@
    ========================================================================== */
 html[data-theme="dark"]{
   color-scheme:dark;
-  --frame:#040D08; --porcelain:#0A1810; --card:#0F2217; --honey:#0F2217;
-  --white:#173424; --surface:#173424; --surface-2:#112A1B; --fill:#1D3C2B; --fill-2:#264A35;
-  --ink:#E8F3EA; --muted:#9DB4A3; --line:#26432F; --line-strong:#3D6048; --line-soft:#1B3326;
+  --frame:#0A0A0B; --porcelain:#111113; --card:#18181B; --honey:#18181B;
+  --white:#1F1F23; --surface:#1F1F23; --surface-2:#18181B; --fill:#27272B; --fill-2:#313136;
+  --ink:#ECECEE; --muted:#A1A1A8; --line:#2E2E33; --line-strong:#47474E; --line-soft:#232327;
   --link:#4ADE80; --err:#F77A70;
   --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3E1717; --bad-ink:#FFB3B3; --bad-line:#6B2A2A; --info-bg:#14304F; --info-ink:#A9CCFF;
-  --strong:#1F6B3F; --bar:#D3E6D6; --on-bar:#001F10; --panel-dark:#0B2B1A; --link-hover:#86EFAC; --hover-bg:#214631;
+  --strong:#1F6B3F; --bar:#D8D8DC; --on-bar:#001F10; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2A2A30;
   --shadow-ink:0,0,0;
   --shadow-1:0 1px 2px rgba(0,0,0,.45),0 8px 22px rgba(0,0,0,.35);
   --shadow-2:0 2px 6px rgba(0,0,0,.5),0 20px 48px rgba(0,0,0,.5);
