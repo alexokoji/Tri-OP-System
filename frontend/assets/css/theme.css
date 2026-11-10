@@ -6,13 +6,16 @@
    ========================================================================== */
 html[data-theme="dark"]{
   color-scheme:dark;
-  --frame:#0A0A0B; --porcelain:#111113; --card:#18181B; --honey:#18181B;
-  --white:#1F1F23; --surface:#1F1F23; --surface-2:#18181B; --fill:#27272B; --fill-2:#313136;
+  --frame:#0A0A0B; --porcelain:#131315; --card:#1F1F23; --honey:#232327;
+  --white:#1F1F23; --surface:#2A2A2F; --surface-2:#232327; --fill:#2D2D32; --fill-2:#37373D;
   --ink:#ECECEE; --muted:#A1A1A8; --line:#2E2E33; --line-strong:#47474E; --line-soft:#232327;
   --link:#4ADE80; --err:#F77A70;
   --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3E1717; --bad-ink:#FFB3B3; --bad-line:#6B2A2A; --info-bg:#14304F; --info-ink:#A9CCFF;
-  --strong:#1F6B3F; --bar:#D8D8DC; --on-bar:#001F10; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2A2A30;
+  --strong:#1F6B3F; --bar:#D8D8DC; --on-bar:#001F10; --panel-dark:#1C1C20; --link-hover:#86EFAC; --hover-bg:#2D2D33;
   --shadow-ink:0,0,0;
+  --page-a:#131315; --page-b:#18181B;
+  --icon-bg:#2A2A2F; --icon-fg:#4ADE80;
+  --card-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35); --card-shadow-hover:0 2px 4px rgba(0,0,0,.45),0 18px 40px rgba(0,0,0,.5);
   --shadow-1:0 1px 2px rgba(0,0,0,.45),0 8px 22px rgba(0,0,0,.35);
   --shadow-2:0 2px 6px rgba(0,0,0,.5),0 20px 48px rgba(0,0,0,.5);
 }
@@ -109,7 +112,6 @@ html[data-theme="dark"] :where(
 .tile.dark .caps i,
 .tile.dark:hover .th .ci,
 .tile.lime,
-.tile.tea,
 .ucard:hover,
 .wk-chain-d .pill.warn
 ){--ink:#1A1E16;--muted:#35523F;--line:rgba(0,31,16,.2);--line-strong:rgba(0,31,16,.4);--link:#005A24;--surface:rgba(255,255,255,.6);--surface-2:rgba(255,255,255,.4);--fill:rgba(255,255,255,.5);--fill-2:rgba(255,255,255,.65);--white:rgba(255,255,255,.6);--bar:#001F10;--on-bar:#fff}
@@ -130,3 +132,21 @@ html[data-theme="dark"] body:has(.publicpage)::before{opacity:.28}
 .tile.lime .dMchip,.tile.lime .adm-mchip,.tile.lime .th .ci,.tile.lime .pc{background:rgba(0,31,16,.26);color:#fff}
 .tile.lime .caps i{background:#fff;border-color:rgba(255,255,255,.55)}
 .tile.lime .caps i.off{background:transparent}
+
+/* ---------- one look on every screen ----------
+   White cards with a soft shadow on a light page (the same page colour as the Home menu), icons in the dark green, and no pale-green panels.
+   Text and brand greens (buttons, the highlight card, status pills) are unchanged. This block comes last so it wins on every page. */
+html{background:var(--page-b)}
+body{background:linear-gradient(135deg,var(--page-a) 0%,var(--page-b) 45%,var(--page-a) 100%) fixed}
+.main,.main.is-home{background:transparent}
+.card,.tile,.tcard{box-shadow:var(--card-shadow)}
+.tile.tea{background:var(--card);color:var(--ink)}
+.tile.tea .th .ci{background:var(--icon-bg);color:var(--icon-fg)}
+.tile.dark,.tile.lime{box-shadow:var(--card-shadow)}
+/* icon tiles: one colour */
+.pagehead h1 .pi,.pagehead h1 .pi.lime,
+.card .ch .ci,.card h3 .ci,.tile .th .ci,.ql .ci,
+.lrow .lead,.pp-lead,.pg-adm .lead.sm,.fx-note .lead,.pg-work .wk-lead.info{background:var(--icon-bg);color:var(--icon-fg)}
+.card:hover .ch .ci,.tcard:hover .fx-th .ci,.pg-sales .board .col:hover .chd .ci,.pg-dash .dAcard:hover .ci{background:var(--strong);color:#fff}
+
+html[data-theme="dark"] .homebtn{background:var(--forest)}

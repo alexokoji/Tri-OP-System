@@ -1,20 +1,23 @@
 /* Tri-OP Management System — brand: Triconna Brand Guidelines (TRC-OPS-SPEC-001 §9) */
 :root{
-  --ever:#001F10; --forest:#008C38; --deep:#003D20; --tea:#CBFFB5; --honey:#EDFFEA; --porcelain:#FCFFFC;
+  --ever:#001F10; --forest:#008C38; --deep:#003D20; --tea:#CBFFB5; --honey:#F1F4F1; --porcelain:#F6F7F6;
   --ink:#1A1E16; --harvest:#F27718; --lawn:#8FEB0F; --err:#C62828;
-  --muted:#5B6B5F; --line:#D5E3D3; --card:#EDFFEA; --white:#fff; --frame:#DCE7DC;
+  --muted:#5B6B5F; --line:#E4E8E4; --card:#fff; --white:#fff; --frame:#F1F3F1;
   --r:12px; --r-card:22px; --r-pill:999px;
   --font:"Manrope Variable","Manrope",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --rail-w:76px;
   /* theme tokens: the light values below match the original look; dark values live in theme.css */
-  --surface:#fff; --surface-2:#F7FCF6; --fill:#E7EEE5; --fill-2:#DDE8DB;
-  --line-strong:#A9BFA9; --line-soft:#EAF2E8;
+  --surface:#F3F5F3; --surface-2:#F8F9F8; --fill:#EAEEEA; --fill-2:#DFE4DF;
+  --line-strong:#C5CCC5; --line-soft:#EEF1EE;
   --warn-bg:#FDE7D3; --warn-ink:#8A3F00; --bad-bg:#FADADA; --bad-ink:#8E1B1B; --bad-line:#F0C9C9; --info-bg:#DDEBFF; --info-ink:#18407A;
-  --link:#008C38; --hover-bg:color-mix(in srgb,#CBFFB5 40%,#fff); --link-hover:#003D20; --on-bar:#fff;
+  --link:#008C38; --hover-bg:#EFF3EF; --link-hover:#003D20; --on-bar:#fff;
   --strong:#001F10;       /* active tab, dark button: a strong fill that carries white text */
   --bar:#001F10;          /* the filled part of bars and meters */
   --panel-dark:#001F10;   /* dark rail, dark tiles */
   --shadow-ink:0,31,16;
+  --page-a:#F6F7F6; --page-b:#EEF1EE;   /* the page background (every screen) */
+  --icon-bg:#EEF1EE; --icon-fg:#003D20; /* icon tiles: one colour, the dark green */
+  --card-shadow:0 1px 2px rgba(0,31,16,.05),0 10px 28px rgba(0,31,16,.06); --card-shadow-hover:0 2px 4px rgba(0,31,16,.06),0 18px 40px rgba(0,31,16,.13);
   color-scheme:light;
 }
 *{box-sizing:border-box}

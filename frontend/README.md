@@ -33,6 +33,10 @@ The scripts are plain (non-module) scripts that share one global scope, so **the
 
 Every colour in the stylesheets is a token (`--surface`, `--ink`, `--muted`, `--line`, `--card`, `--bar`, ...). The light values are in `assets/css/app.css`; the dark values are in `assets/css/theme.css` under `html[data-theme="dark"]`. The toggle (moon/sun) is in the page header; the choice is kept in `localStorage` as `triop.theme` and applied before the styles load, so there is no flash. Brand colours (`--forest`, `--lawn`, `--tea`) keep their value in both themes. Printed documents and previews (`.doc`) always stay light. When adding styles, use the tokens: never write a literal white or dark text colour for something that sits on a themed surface.
 
+## One look on every screen
+
+The whole interface is white cards with a soft shadow on a light page, with the dark green for icons and the brand green for buttons and highlight cards. The page colour (`--page-a`, `--page-b`), the card shadow (`--card-shadow`) and the icon colours (`--icon-bg`, `--icon-fg`) are tokens in `assets/css/app.css` (light) and `assets/css/theme.css` (dark); the last block of `theme.css` applies them to every page. Do not give a card a pale-green background: cards use `--card` (white) and the items inside them use `--surface`.
+
 ## Home menu instead of a sidebar
 
 There is no side rail. After sign-in the person lands on **Home** (`#/home`), a headline ("What would you like to do today?") and a grid of white cards, one for every area their role may open, each with a coloured icon and a one-line description. Pressing a card opens that area. On every page the **Menu** button at the left of the top bar returns to Home. The card list comes from the `NAV` array in `assets/js/shell/router.js` (filtered with `allowed()`); the descriptions and icon colours are in `pages/home/home.js`. To add an area, add it to `NAV`, `PAGES`, and `HOME_INFO`. On a phone the top bar is two rows (buttons, then search) and the cards sit two across.
