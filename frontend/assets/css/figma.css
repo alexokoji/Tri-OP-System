@@ -273,7 +273,7 @@ svg.line path{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.4s v
 .auth .abrand b{display:block;font-size:19px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
 .auth .abrand small{display:block;font-size:13px;font-weight:500;color:rgba(255,255,255,.8);margin-top:2px}
 .auth .amark{width:52px;height:52px;border-radius:50%;flex:none;display:grid;place-items:center;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(4px)}
-.auth .amark svg{width:32px;height:32px}
+.auth .amark svg,.auth .amark img{width:30px;height:30px;object-fit:contain}
 .auth .apitch{max-width:30rem;animation:rise .7s var(--ease) .15s both}
 .auth .apitch .rule{display:block;width:56px;height:4px;border-radius:2px;background:var(--tea);margin-bottom:20px;color:var(--ever)}
 .auth .apitch h2{font-size:clamp(30px,3.4vw,44px);line-height:1.1;letter-spacing:-.04em;font-weight:500;margin:0 0 14px}
@@ -378,11 +378,11 @@ body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;point
 @media(max-width:600px){.publicpage .card.white{padding:26px 20px;border-radius:30px}}
 
 /* ---------- preloader (first load, and sign-in to dashboard) ---------- */
-.preloader{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--strong);color:#CFE3D6}
+.preloader{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;background:var(--strong);color:#CFE3D6}
 .preloader[hidden]{display:none}
 .preloader.hide{opacity:0;pointer-events:none;transition:opacity .35s ease}
-.preloader .pmark{width:92px;height:92px;animation:logopulse 1.3s ease-in-out infinite;filter:drop-shadow(0 0 24px rgba(0,61,32,.6))}
-.preloader .pmark svg{width:100%;height:100%;display:block}
+.preloader .pmark{width:min(260px,62vw);animation:logopulse 1.3s ease-in-out infinite;filter:drop-shadow(0 0 24px rgba(0,0,0,.25))}
+.preloader .pmark svg,.preloader .pmark img{width:100%;height:auto;display:block}
 .preloader p{margin:0;font-size:14px;font-weight:600;letter-spacing:.01em;min-height:1.45em}
 @keyframes logopulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.08);opacity:1}}
 @media(prefers-reduced-motion:reduce){.preloader .pmark{animation:logofade 2.4s ease-in-out infinite}.preloader.hide{transition:none}.auth .apitch,.auth .box{animation:none}@keyframes logofade{0%,100%{opacity:.55}50%{opacity:1}}}
@@ -408,7 +408,7 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
    the Menu button in the top bar returns here. The profile button shows the person's name and email on wide screens. */
 .main{margin-left:0}
 .homebtn{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 18px 0 10px;border-radius:999px;background:var(--panel-dark);color:#fff;font-weight:700;font-size:14px;flex:none;transition:background .2s,transform .25s var(--ease)}
-.homebtn svg{width:30px;height:30px;flex:none}
+.homebtn svg,.homebtn img{width:30px;height:30px;flex:none;object-fit:contain}
 .homebtn:hover,.homebtn.on{background:var(--forest);color:#fff}
 .homebtn:hover{transform:translateY(-1px)}
 .usrbtn{display:inline-flex;align-items:center;gap:10px;background:none;border:0;padding:0;color:var(--ink);text-align:left;cursor:pointer;font:inherit;flex:none}
@@ -443,7 +443,7 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
 @media(max-width:860px){.main{padding-bottom:28px}}
 @media(max-width:560px){
   .homebtn{width:38px;height:38px;padding:0;justify-content:center}
-  .homebtn svg{width:26px;height:26px}
+  .homebtn svg,.homebtn img{width:26px;height:26px}
   .homebtn span{display:none}
   .topbar .btn.primary{width:38px;height:38px;padding:0;justify-content:center}
   .topbar .btn.primary .qlbl{display:none}
@@ -457,3 +457,7 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
   .hcard>small{font-size:12.5px}
 }
 @media(min-width:861px){.main .topbar .search{flex:1 1 380px;max-width:480px}}
+
+/* the mark fills a box that is sized by its parent (the rules for .homebtn, .amark and so on win over this one) */
+.logoimg{display:block;object-fit:contain;user-select:none}
+:where(span,div)>.logoimg{width:100%;height:auto}

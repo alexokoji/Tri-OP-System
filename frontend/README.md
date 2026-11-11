@@ -56,3 +56,7 @@ Opening a page from a menu (Home, or the Admin console menu) shows the pulsing-l
 ## Sticky header
 
 The top bar (Back, Menu, search, Quick create, theme, bell, profile) is sticky: it stays at the top while the page scrolls, on a frosted background, with a soft edge once the page has moved. On a phone the search row tucks away when scrolling down and comes back when scrolling up. The rules are at the end of `assets/css/theme.css`, and the scroll handler is at the end of `assets/js/shell/router.js`.
+
+## Logo
+
+Two files in `assets/img/`: `logo-full.png` (the mark with the "Triconna Real Estate" wording in white, for the loading screen on dark green) and `logo-mark.png` (the green square with the leaf, used everywhere else: the Menu button, the sign-in page, letters and public pages). `logoSvg()` in `assets/js/ui/primitives.js` returns the mark as an image. The browser tab icon is `assets/icons/favicon-32.png` / `favicon-64.png`, and the home-screen icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`) are the mark on the dark green. To change the logo, replace these files and keep the names.
