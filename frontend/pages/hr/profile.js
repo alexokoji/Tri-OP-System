@@ -78,7 +78,7 @@ function hrEmpPage(id) {
   const photoActs = w && !e.limited ? `<button class="btn sm" data-act="ep.photo" data-id="${id}">${icon('upload', 'sm')} ${e.photo ? 'Change Photo' : 'Upload Photo'}</button>${e.photo ? `<button class="btn sm" data-act="ep.photo.rm" data-id="${id}">${icon('trash', 'sm')} Remove Photo</button>` : ''}` : '';
   const hero = `<div class="prof-hero">${profilePic(e.name, e.photo)}<div class="who"><h2>${esc(e.name)}</h2><div class="small muted">${esc(e.title || 'No role set')}${e.no ? ' · ' + esc(e.no) : ''}</div>
     <div class="chips">${spill(e.dept || 'No department', 'mute')}${spill(e.status, EMP_TONE[e.status] ?? '')}${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ''}${e.empType ? `<span class="tag">${esc(EP_TYPE_L[e.empType] || '')}</span>` : ''}</div>
-    <div class="pacts">${photoActs}${w && !e.limited ? `<button class="btn sm" data-act="hr.offboard" data-id="${id}">${icon('logout', 'sm')} Start Offboarding</button>` : ''}</div></div></div>`;
+    <div class="pacts">${annCan() && e.userId && !self ? `<button class="btn sm primary" data-act="ann.to" data-uid="${e.userId}">${icon('mail', 'sm')} Send Message</button>` : ''}${photoActs}${w && !e.limited ? `<button class="btn sm" data-act="hr.offboard" data-id="${id}">${icon('logout', 'sm')} Start Offboarding</button>` : ''}</div></div></div>`;
   if (e.limited) return pplPage('pg-hr pg-hr-employee', pageHead({ title: esc(e.name), sub: esc(e.title || '') }) + hero + card('Role', kv([['Department', epV(e.dept)], ['Line manager', epV(userName(e.manager))]]), { ic: 'users' }) + pplNote('lock', 'The full profile is visible to HR, executives, the person and their line managers.'));
 
   const tiles = sgTiles([

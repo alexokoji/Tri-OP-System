@@ -104,7 +104,7 @@ COLL.attendance = async () => {
 
 COLL.announcements = async () => (await API.list('/hr/announcements')).map(a => ({
   id: a.id, title: a.title, body: a.body, by: a.published_by_id || '', byName: a.published_by, ts: ms(a.published_at), ack: !!a.requires_ack,
-  ackCount: a.ack_count, audience: a.audience, readAt: ms(a.read_at), ackAt: ms(a.acknowledged_at),
+  ackCount: a.ack_count, audience: a.audience, priv: !!a.is_private, to: a.recipient_names || [], readAt: ms(a.read_at), ackAt: ms(a.acknowledged_at),
 }));
 /* The signed-in person's own acknowledgements (others' are in the read receipts). */
 COLL.acks = async () => { await DB.ensure(['announcements']); return DB.q('announcements').filter(a => a.ackAt).map(a => ({ id: 'ack_' + a.id, annId: a.id, userId: SESS.uid, ts: a.ackAt })); };

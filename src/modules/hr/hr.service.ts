@@ -332,13 +332,20 @@ export class HrService implements OnModuleInit {
     return row;
   }
 
-  async publishAnnouncement(a: { title: string; body: string; department_id?: string; requires_ack?: boolean; expires_at?: string }, actorId: string) {
+  /** Goes to everyone, to one department, or (recipient_ids) only to the named people. */
+  async publishAnnouncement(a: { title: string; body: string; department_id?: string; recipient_ids?: string[]; requires_ack?: boolean; expires_at?: string }, actorId: string) {
+    let recipients: string[] | null = null;
+    if (a.recipient_ids?.length) {
+      const ok = await this.db.rows<{ id: string }>(`SELECT id FROM users WHERE status = 'active' AND id = ANY($1::uuid[])`, [Array.from(new Set(a.recipient_ids))]);
+      if (!ok.length) throw new BadRequestException('None of the chosen people can receive messages (they need an active login)');
+      recipients = ok.map((x) => x.id);
+    }
     const row = await this.db.one(
-      `INSERT INTO announcements (company_id, title, body, department_id, requires_ack, published_by, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [this.db.companyId, a.title, a.body, a.department_id ?? null, a.requires_ack ?? false, actorId, a.expires_at ?? null]);
-    const audience = await this.db.rows<{ id: string }>(`SELECT id FROM users WHERE status = 'active' AND ($1::uuid IS NULL OR department_id = $1)`, [a.department_id ?? null]);
+      `INSERT INTO announcements (company_id, title, body, department_id, recipient_ids, requires_ack, published_by, expires_at) VALUES ($1,$2,$3,$4,$5::uuid[],$6,$7,$8) RETURNING *`,
+      [this.db.companyId, a.title, a.body, recipients ? null : a.department_id ?? null, recipients, a.requires_ack ?? false, actorId, a.expires_at ?? null]);
+    const audience = recipients ? recipients.map((id) => ({ id })) : await this.db.rows<{ id: string }>(`SELECT id FROM users WHERE status = 'active' AND ($1::uuid IS NULL OR department_id = $1)`, [a.department_id ?? null]);
     await this.notifications.notify(audience.map((u) => u.id), { type: 'announcement', title: a.title, body: a.requires_ack ? 'Please read and acknowledge.' : undefined, link: { announcement_id: row.id } });
-    await this.audit.record({ action: 'announcement.published', entity: 'announcement', entityId: row.id, meta: { audience: audience.length, requires_ack: row.requires_ack } });
+    await this.audit.record({ action: 'announcement.published', entity: 'announcement', entityId: row.id, meta: { audience: audience.length, private: !!recipients, requires_ack: row.requires_ack } });
     return { ...row, audience: audience.length };
   }
 

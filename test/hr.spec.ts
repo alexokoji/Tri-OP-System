@@ -324,6 +324,30 @@ describe('HR and administration', () => {
     });
   });
 
+  describe('Private messages to named people (HR-10)', () => {
+    it('reaches only the chosen people, with receipts only for the sender', async () => {
+      const uid = async (email: string) => (await c.get(ADMIN, '/admin/users')).body.data.find((u: any) => u.email === email).id;
+      const sales1 = await uid('sales1@triconna.demo');
+      const m = (await c.post(HR, '/hr/announcements', { title: 'About your leave', body: 'Please see me', recipient_ids: [sales1], requires_ack: true })).body;
+      expect(m.audience).toBe(1);
+      const seen = (who: string) => c.get(who, '/hr/announcements').then((r) => r.body.data.map((x: any) => x.title));
+      expect(await seen('sales1@triconna.demo')).toContain('About your leave');
+      expect(await seen(HR)).toContain('About your leave');
+      expect(await seen('finance1@triconna.demo')).not.toContain('About your leave');
+      expect((await c.get('sales1@triconna.demo', '/notifications')).body.data.some((n: any) => n.type === 'announcement' && n.link.announcement_id === m.id)).toBe(true);
+      expect((await c.get('finance1@triconna.demo', '/notifications')).body.data.some((n: any) => n.link?.announcement_id === m.id)).toBe(false);
+      const mine = (await c.get(HR, '/hr/announcements')).body.data.find((x: any) => x.id === m.id);
+      expect(mine.is_private).toBe(true); expect(mine.recipient_names).toEqual(['Sade Sales Executive']); expect(mine.audience).toBe(1);
+      // someone not addressed cannot read or acknowledge it, or see its receipts
+      expect((await c.post('finance1@triconna.demo', `/hr/announcements/${m.id}/acknowledge`)).status).toBe(404);
+      expect((await c.post('finance1@triconna.demo', `/hr/announcements/${m.id}/read`)).status).toBe(404);
+      expect((await c.post('sales1@triconna.demo', `/hr/announcements/${m.id}/acknowledge`)).status).toBeLessThan(300);
+      const r = (await c.get(HR, `/hr/announcements/${m.id}/receipts`)).body;
+      expect(r.audience).toBe(1); expect(r.acknowledged).toBe(1); expect(r.outstanding).toEqual([]);
+      expect((await c.post(HR, '/hr/announcements', { title: 'Nobody', body: 'No such person', recipient_ids: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(400);
+    });
+  });
+
   describe('Onboarding and offboarding (HR-05)', () => {
     it('starts a checklist that creates tasks for HR, IT, Finance and the line manager, once', async () => {
       const e = (await c.post(HR, '/hr/employees', { full_name: 'Tunde Newstarter', start_date: '2026-12-01', line_manager_id: emp[MGR] })).body;

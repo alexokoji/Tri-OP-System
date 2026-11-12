@@ -61,7 +61,7 @@ class HolidayDto extends createZodDto(z.object({ holiday_date: date, name: z.str
 class ClockInDto extends createZodDto(z.object({ mode: z.enum(['office', 'remote', 'field']), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), note: z.string().max(300).optional() })) {}
 class ClockOutDto extends createZodDto(z.object({ note: z.string().max(300).optional() })) {}
 class CorrectionDto extends createZodDto(z.object({ clock_in: z.string().datetime().optional(), clock_out: z.string().datetime().optional(), reason: z.string().min(5) })) {}
-class AnnouncementDto extends createZodDto(z.object({ title: z.string().min(3), body: z.string().min(3), department_id: z.string().uuid().optional(), requires_ack: z.boolean().optional(), expires_at: z.string().datetime().optional() })) {}
+class AnnouncementDto extends createZodDto(z.object({ title: z.string().min(3), body: z.string().min(3), department_id: z.string().uuid().optional(), recipient_ids: z.array(z.string().uuid()).min(1).max(200).optional(), requires_ack: z.boolean().optional(), expires_at: z.string().datetime().optional() })) {}
 class TemplateDto extends createZodDto(z.object({ items: z.array(z.object({ title: z.string().min(3), owner: z.enum(['hr', 'it', 'finance', 'line_manager']), due_days: z.number().int().min(0).max(90) })).min(1) })) {}
 class PayrollAdjDto extends createZodDto(z.object({ employee_id: z.string().uuid(), month, kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() })) {}
 
@@ -286,14 +286,18 @@ export class HrController {
   async announcements(@CurrentUser() u: AuthUser) {
     return { data: await this.db.rows(
       `SELECT a.id, a.title, a.body, a.requires_ack, a.published_at, a.expires_at, p.full_name AS published_by, a.published_by AS published_by_id, r.read_at, r.acknowledged_at,
+              (a.recipient_ids IS NOT NULL) AS is_private,
+              CASE WHEN a.recipient_ids IS NOT NULL AND a.published_by = $1 THEN (SELECT json_agg(x.full_name ORDER BY x.full_name) FROM users x WHERE x.id = ANY(a.recipient_ids)) END AS recipient_names,
               (SELECT count(*)::int FROM announcement_reads x WHERE x.announcement_id = a.id AND x.acknowledged_at IS NOT NULL) AS ack_count,
-              (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND (a.department_id IS NULL OR x.department_id = a.department_id)) AS audience
+              CASE WHEN a.recipient_ids IS NOT NULL THEN (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND x.id = ANY(a.recipient_ids))
+                   ELSE (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND (a.department_id IS NULL OR x.department_id = a.department_id)) END AS audience
          FROM announcements a LEFT JOIN users p ON p.id = a.published_by LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.user_id = $1
-        WHERE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
+        WHERE (CASE WHEN a.recipient_ids IS NOT NULL THEN ($1 = ANY(a.recipient_ids) OR a.published_by = $1) ELSE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) END) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
   }
 
   @Post('announcements/:id/read')
   async read(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    await this.assertAddressedTo(id, u);
     await this.db.query(`INSERT INTO announcement_reads (announcement_id, user_id, company_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [id, u.id, this.db.companyId]);
     return { ok: true };
   }
@@ -302,6 +306,7 @@ export class HrController {
   async acknowledge(@Param('id') id: string, @CurrentUser() u: AuthUser) {
     const a = await this.db.one(`SELECT requires_ack FROM announcements WHERE id = $1`, [id]);
     if (!a) throw new NotFoundException('Announcement not found');
+    await this.assertAddressedTo(id, u);
     await this.db.query(
       `INSERT INTO announcement_reads (announcement_id, user_id, company_id, acknowledged_at) VALUES ($1,$2,$3, now())
        ON CONFLICT (announcement_id, user_id) DO UPDATE SET acknowledged_at = coalesce(announcement_reads.acknowledged_at, now())`, [id, u.id, this.db.companyId]);
@@ -309,14 +314,20 @@ export class HrController {
     return { ok: true };
   }
 
+  /** A private announcement can only be read or acknowledged by the people it was sent to. */
+  private async assertAddressedTo(id: string, u: AuthUser) {
+    const a = await this.db.one(`SELECT recipient_ids FROM announcements WHERE id = $1`, [id]);
+    if (a?.recipient_ids && !a.recipient_ids.includes(u.id)) throw new NotFoundException('Announcement not found');
+  }
+
   /** Read receipts: who has read and acknowledged, and who is still outstanding. */
   @Get('announcements/:id/receipts') @Can('hr', 'announce')
-  async receipts(@Param('id') id: string) {
+  async receipts(@Param('id') id: string, @CurrentUser() u: AuthUser) {
     const a = await this.db.one(`SELECT * FROM announcements WHERE id = $1`, [id]);
-    if (!a) throw new NotFoundException('Announcement not found');
+    if (!a || (a.recipient_ids && a.published_by !== u.id)) throw new NotFoundException('Announcement not found');
     const rows = await this.db.rows(
       `SELECT u.id, u.full_name, r.read_at, r.acknowledged_at FROM users u LEFT JOIN announcement_reads r ON r.announcement_id = $1 AND r.user_id = u.id
-        WHERE u.status = 'active' AND ($2::uuid IS NULL OR u.department_id = $2) ORDER BY u.full_name`, [id, a.department_id]);
+        WHERE u.status = 'active' AND (CASE WHEN $3::uuid[] IS NOT NULL THEN u.id = ANY($3::uuid[]) ELSE ($2::uuid IS NULL OR u.department_id = $2) END) ORDER BY u.full_name`, [id, a.department_id, a.recipient_ids ?? null]);
     return {
       announcement: { id: a.id, title: a.title, requires_ack: a.requires_ack }, audience: rows.length,
       read: rows.filter((r: any) => r.read_at).length, acknowledged: rows.filter((r: any) => r.acknowledged_at).length,
