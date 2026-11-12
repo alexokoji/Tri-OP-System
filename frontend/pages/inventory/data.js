@@ -41,7 +41,7 @@ COLL.plots = async () => {
   return rows.map(p => {
     const block = String(p.block || '').replace(/^block\s+/i, ''); const no = block && String(p.plot_number).startsWith(block) && String(p.plot_number).length > block.length ? String(p.plot_number).slice(block.length) : String(p.plot_number);
     return {
-      id: p.id, estate: p.estate_id, estateName: p.estate_name, block, blockId: p.block_id || '', no, number: p.plot_number, sqm: Number(p.size_sqm), price: naira(p.price_kobo),
+      id: p.id, estate: p.estate_id, estateName: p.estate_name, block, blockId: p.block_id || '', no, number: p.plot_number, sqm: Number(p.size_sqm), sizeClass: p.size_class || 'standard', price: naira(p.price_kobo),
       status: PLOT_STATUS_IN[p.status] || p.status, survey: p.survey_number || '', titleType: p.title_type || '', type: p.property_type,
       saleId: p.sale_id || '', saleNo: p.sale_no || '', clientId: p.client_id || '', clientName: p.client_name || '', log: null, docs: null, created: ms(p.created_at),
       pos: p.map_x != null && p.map_y != null ? { x: Number(p.map_x), y: Number(p.map_y) } : null,

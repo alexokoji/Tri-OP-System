@@ -14,7 +14,7 @@ COLL.adminUsers = async () => {
 COLL.adminRoles = async () => perm('admin', 'manage_roles') ? (await API.list('/admin/roles')).map(r => ({ id: r.id, key: r.key, name: r.name, description: r.description || '', tfa: !!r.requires_mfa, groupWide: !!r.group_wide, system: !!r.is_system, users: r.users, permissions: r.permissions || [] })) : [];
 COLL.permCatalog = async () => perm('admin', 'manage_roles') ? (await API.maybe('/admin/permissions/catalog')) || {} : {};
 /* Company settings (GET /admin/company); the screens' DB.setting() names are filled from them */
-const SETTING_MAP = { reservationDays: 'reservation_days', lateTime: 'work_start', staleLeadHours: 'stale_lead_hours', protectionDays: 'realtor_protection_days', realtorStallDays: 'realtor_stall_days', retentionDays: 'chat_retention_days' };
+const SETTING_MAP = { reservationDays: 'reservation_days', lateTime: 'work_start', staleLeadHours: 'stale_lead_hours', protectionDays: 'realtor_protection_days', realtorStallDays: 'realtor_stall_days', retentionDays: 'chat_retention_days', stdPlotMin: 'standard_plot_min_sqm', stdPlotMax: 'standard_plot_max_sqm' };
 COLL.company = async () => {
   if (!perm('admin', 'manage_settings')) return null;
   const c = await API.get('/admin/company'); const s = c.settings || {};

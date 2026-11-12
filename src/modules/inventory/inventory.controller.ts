@@ -7,6 +7,7 @@ import { pageOf } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { sizeClass, standardBand } from './plot-size';
 import { InventoryBackground } from './inventory-demo.service';
 import { InventoryService, PLOT_TRANSITIONS } from './inventory.service';
 
@@ -170,7 +171,8 @@ export class InventoryController {
          FROM plots p JOIN estates e ON e.id = p.estate_id LEFT JOIN phases_blocks b ON b.id = p.block_id
          LEFT JOIN sales s ON s.plot_id = p.id AND s.status IN ('active','completed') LEFT JOIN clients c ON c.id = s.client_id
         WHERE ${sql} ORDER BY e.name, length(p.plot_number), p.plot_number LIMIT ${limit} OFFSET ${offset}`, p);
-    return { data: rows };
+    const band = standardBand((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings);
+    return { data: rows.map((r: any) => ({ ...r, size_class: sizeClass(r.size_sqm, band) })), standard_plot: band };
   }
 
   @Get('plots/:id') @Can('inventory', 'view')
@@ -183,7 +185,8 @@ export class InventoryController {
       this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [id]),
       this.db.rows(`SELECT id, ticket_no, subject, status, priority FROM tickets WHERE plot_id = $1 ORDER BY created_at DESC LIMIT 20`, [id]),
     ]);
-    return { ...p, allowed_transitions: PLOT_TRANSITIONS[p.status], history, sale: sale ?? null, reservation: reservation ?? null, tickets };
+    const band = standardBand((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings);
+    return { ...p, size_class: sizeClass(p.size_sqm, band), allowed_transitions: PLOT_TRANSITIONS[p.status], history, sale: sale ?? null, reservation: reservation ?? null, tickets };
   }
 
   @Patch('plots/:id') @Can('inventory', 'edit')

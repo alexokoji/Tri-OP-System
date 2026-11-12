@@ -27,7 +27,7 @@ COLL.leads = async () => {
     id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', budget: naira(l.budget_kobo),
     estateId: estateByName(l.property_interest)?.id || '', interest: l.property_interest || '', stage: stageName(l.stage_key), stageKey: l.stage_key,
     officer: l.assigned_to || '', created: ms(l.created_at), lastTouch: ms(l.last_activity_at), nextFollow: day(l.next_followup_at), lostReason: l.lost_reason || '',
-    realtorId: l.realtor_ref || '', protectedUntil: day(l.protection_until), clientId: l.client_id || '', dupOf: l.duplicate_of || '', notes: '',
+    location: l.location || '', ready: l.ready_for_inspection === true ? 'yes' : l.ready_for_inspection === false ? 'no' : '', realtorId: l.realtor_ref || '', protectedUntil: day(l.protection_until), clientId: l.client_id || '', dupOf: l.duplicate_of || '', notes: '',
   }));
 };
 COLL.clients = async () => (await API.list('/clients')).map(c => ({

@@ -12,7 +12,7 @@ import { buildSchedule, planTotal } from '../inventory/plans';
 
 export interface LeadInput {
   name: string; phone?: string; email?: string; source?: string; campaign?: string; budget_kobo?: number;
-  property_interest?: string; assigned_to?: string; realtor_ref?: string;
+  property_interest?: string; assigned_to?: string; realtor_ref?: string; location?: string; ready_for_inspection?: boolean;
 }
 
 @Injectable()
@@ -48,12 +48,12 @@ export class CrmService {
 
     const lead = await this.db.one(
       `INSERT INTO leads (company_id, name, phone, phone_norm, email, email_norm, source, campaign, budget_kobo, property_interest, assigned_to,
-                          realtor_ref, protection_until, duplicate_of, client_id, created_by, next_followup_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() + ($13 || ' days')::interval END, $14,$15,$16, now() + interval '24 hours')
+                          realtor_ref, protection_until, duplicate_of, client_id, created_by, next_followup_at, location, ready_for_inspection)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12::text IS NULL THEN NULL ELSE now() + ($13 || ' days')::interval END, $14,$15,$16, now() + interval '24 hours', $17, $18)
        RETURNING *`,
       [this.db.companyId, input.name, input.phone ?? null, phone, input.email ?? null, email, input.source ?? 'manual', input.campaign ?? null,
         input.budget_kobo ?? null, input.property_interest ?? null, assigned, input.realtor_ref ?? null, String(protectionDays),
-        dup?.id ?? null, existingClient?.id ?? null, actorId ?? null]);
+        dup?.id ?? null, existingClient?.id ?? null, actorId ?? null, input.location?.trim() || null, input.ready_for_inspection ?? null]);
     await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,NULL,'new',$3)`, [this.db.companyId, lead.id, actorId ?? null]);
     await this.audit.record({ action: 'lead.created', entity: 'lead', entityId: lead.id, after: { name: lead.name, source: lead.source, assigned_to: assigned, duplicate_of: dup?.id ?? null } });
     if (assigned) await this.notifications.notify([assigned], { type: 'lead.assigned', title: `New lead assigned: ${lead.name}`, link: { lead_id: lead.id } });

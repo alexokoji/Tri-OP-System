@@ -16,6 +16,7 @@ export const leadShape = z.object({
   name: z.string().min(2), phone: z.string().optional(), email: z.string().email().optional(), source: z.string().max(40).optional(),
   campaign: z.string().optional(), budget_kobo: z.number().int().min(0).optional(), property_interest: z.string().optional(),
   assigned_to: z.string().uuid().optional(), realtor_ref: z.string().optional(),
+  location: z.string().max(200).optional(), ready_for_inspection: z.boolean().optional(),
 });
 class LeadDto extends createZodDto(leadShape) {}
 class LeadPatchDto extends createZodDto(leadShape.partial().extend({ next_followup_at: z.string().datetime().optional() })) {}

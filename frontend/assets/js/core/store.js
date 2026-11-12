@@ -50,7 +50,7 @@ const DB = {
 const short = v => { const s = typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''); return s.length > 40 ? s.slice(0, 40) + '…' : s; };
 const DEFAULT_SETTINGS = {
   reservationDays: 7, secondApprovalAmount: 5000000, lateTime: '08:30', closeTime: '17:30', staleLeadHours: 48, realtorStallDays: 14, protectionDays: 30,
-  slaHours: { Urgent: 4, High: 24, Medium: 48, Low: 96 }, commissionRates: { Associate: 5, Maverick: 7, Referral: 3 }, followupHours: 48,
+  slaHours: { Urgent: 4, High: 24, Medium: 48, Low: 96 }, commissionRates: { Associate: 5, Maverick: 7, Referral: 3 }, followupHours: 48, stdPlotMin: 450, stdPlotMax: 465,
   officeIp: '41.58.0.0/16', retentionDays: 365, vatRate: 7.5, whtRate: 5
 };
 

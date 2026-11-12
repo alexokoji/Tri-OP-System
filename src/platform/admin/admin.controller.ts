@@ -2,6 +2,7 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Get, 
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { randomBytes } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
+import { DEFAULT_STANDARD_PLOT } from '../../modules/inventory/plot-size';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../audit/audit.service';
@@ -45,6 +46,8 @@ class SettingsDto extends createZodDto(z.object({
   commission_rates: z.object({ associate: z.number().min(0).max(100), maverick: z.number().min(0).max(100), referral: z.number().min(0).max(100) }),
   company_address: z.string().max(300), company_phone: z.string().max(60), company_email: z.string().max(120),
   verify_base_url: z.string().url().or(z.literal('')),
+  // Plots between these sizes (inclusive, sqm) are standard; smaller are mini, larger are premium.
+  standard_plot_min_sqm: z.number().positive().max(1e6), standard_plot_max_sqm: z.number().positive().max(1e6),
 }).partial()) {}
 class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
 
@@ -185,6 +188,10 @@ export class AdminController {
   @Patch('company/settings') @Can('admin', 'manage_settings')
   async settings(@Body() dto: SettingsDto) {
     const before = (await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))!.settings;
+    if (dto.standard_plot_min_sqm !== undefined || dto.standard_plot_max_sqm !== undefined) {
+      const lo = dto.standard_plot_min_sqm ?? before.standard_plot_min_sqm ?? DEFAULT_STANDARD_PLOT.min, hi = dto.standard_plot_max_sqm ?? before.standard_plot_max_sqm ?? DEFAULT_STANDARD_PLOT.max;
+      if (Number(hi) < Number(lo)) throw new BadRequestException('The largest standard plot size cannot be smaller than the smallest');
+    }
     const after = (await this.db.one(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1 RETURNING settings`, [this.db.companyId, JSON.stringify(dto)]))!.settings;
     await this.audit.record({ action: 'company.settings_changed', entity: 'company', entityId: this.db.companyId, before, after });
     return after;
