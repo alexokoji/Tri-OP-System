@@ -5,6 +5,7 @@ import {
   metaSignature, MetaWhatsapp, numberedBody, parseMeta, parseTwilio, renderTemplate, templateFields, templateSlug, twilioSignature, TwilioWhatsapp, keywordIntent,
 } from '../src/platform/channels/whatsapp.providers';
 import { parseDriveUrl, parseMeetUrl } from '../src/platform/channels/google';
+import { meetingName, parseMeetingUrl } from '../src/platform/channels/zoho';
 import { PermanentSendError } from '../src/platform/messaging/providers';
 import { boot, Ctx } from './helpers';
 
@@ -74,6 +75,16 @@ describe('Channels: pure helpers', () => {
       `https://user:pw@drive.google.com/file/d/${id}/view`, 'https://drive.google.com/drive/my-drive', 'https://drive.google.com/file/d/x/view', `https://dropbox.com/s/${id}`]) {
       expect(() => parseDriveUrl(bad)).toThrow();
     }
+  });
+
+  it('accepts Zoho Meeting and Google Meet links for calls, and nothing else', () => {
+    expect(parseMeetingUrl('https://meeting.zoho.com/meeting/join?key=12345#x')).toEqual({ url: 'https://meeting.zoho.com/meeting/join?key=12345', provider: 'zoho' });
+    expect(parseMeetingUrl('https://meeting.zoho.eu/join?key=1').provider).toBe('zoho');
+    expect(parseMeetingUrl('https://meet.google.com/abc-defg-hij').provider).toBe('google');
+    for (const bad of ['', 'meeting.zoho.com/join', 'http://meeting.zoho.com/join?key=1', 'https://meeting.zoho.com.evil.example/join', 'https://u:p@meeting.zoho.com/join?key=1', 'https://zoom.us/j/123', 'https://meet.google.com/abc'])
+      expect(() => parseMeetingUrl(bad)).toThrow();
+    expect(meetingName('https://meeting.zoho.com/join?key=1')).toBe('Zoho Meeting');
+    expect(meetingName('https://meet.google.com/abc-defg-hij')).toBe('Google Meet');
   });
 
   it('accepts a Meet link only', () => {
@@ -669,10 +680,10 @@ describe('Channels: calls in chat', () => {
 
   it('sends the person to Meet to create the meeting when the server cannot, then shares the pasted link', async () => {
     const cfg = (await c.get(S1, '/chat/calls/config')).body;
-    expect(cfg).toMatchObject({ auto_link: false, create_url: 'https://meet.google.com/new' });
+    expect(cfg).toMatchObject({ auto_link: false, provider: null, provider_name: 'Zoho Meeting', create_url: 'https://meeting.zoho.com/', my_room_url: null });
     const ask = await c.post(S1, `/chat/channels/${dm}/calls`, {});
     expect(ask.status).toBe(200);
-    expect(ask.body).toMatchObject({ needs_link: true, create_url: 'https://meet.google.com/new' });
+    expect(ask.body).toMatchObject({ needs_link: true, create_url: 'https://meeting.zoho.com/' });
     expect(await raw(`SELECT 1 FROM chat_calls`)).toHaveLength(0);
     expect((await c.post(S1, `/chat/channels/${dm}/calls`, { meet_url: 'https://zoom.us/j/12345' })).status).toBe(400);
     const link = meet();
@@ -681,7 +692,7 @@ describe('Channels: calls in chat', () => {
     expect(started.body.call).toMatchObject({ status: 'active', mode: 'video', provider: 'manual', meet_url: link, started_by_name: expect.any(String), join_count: 1, joined_by_me: true });
     const msgs = await messages(S2, dm);
     const callMsg = msgs.find((m) => m.id === started.body.call.message_id);
-    expect(callMsg.body).toBe(`Started a video call. Join: ${link}`);
+    expect(callMsg.body).toBe(`Started a video call on Google Meet. Join: ${link}`);
     expect((await c.get(S2, '/notifications')).body.data.find((n: any) => n.type === 'chat.message')).toBeTruthy();
     expect((await c.post(S1, `/chat/channels/${dm}/calls`, { meet_url: meet() })).status).toBe(409);                    // one call at a time
     expect((await c.post(S1, `/chat/channels/${dm}/calls`, { meet_url: meet() })).body.call.id).toBe(started.body.call.id);
@@ -735,6 +746,57 @@ describe('Channels: calls in chat', () => {
     expect((await c.post(S1, `/chat/channels/${ann.id}/calls`, { meet_url: meet() })).status).toBe(403);               // management only
   });
 
+  it('keeps a person\'s own meeting room link, so the next call starts with one click and the link is posted in the chat', async () => {
+    const hr = (await c.get(HR, '/me')).body.id;
+    const dm3 = (await c.post(S2, '/chat/conversations', { user_ids: [hr] })).body.id;
+    expect((await c.put(S2, '/chat/calls/my-room', { meet_url: 'https://zoom.us/j/1' })).status).toBe(400);
+    const room = 'https://meeting.zoho.com/meeting/join?key=2468';
+    const first = await c.post(S2, `/chat/channels/${dm3}/calls`, { meet_url: room, remember: true });
+    expect(first.body.call).toMatchObject({ provider: 'manual', meet_url: room });
+    expect((await c.get(S2, '/chat/calls/config')).body.my_room_url).toBe(room);
+    expect((await messages(S2, dm3)).some((m) => String(m.body).includes(`Join: ${room}`) && String(m.body).includes('Zoho Meeting'))).toBe(true);
+    await c.post(S2, `/chat/calls/${first.body.call.id}/end`);
+    const again = await c.post(S2, `/chat/channels/${dm3}/calls`, {});                    // no link given: the saved room is used
+    expect(again.body).toMatchObject({ needs_link: false, call: { meet_url: room } });
+    await c.post(S2, `/chat/calls/${again.body.call.id}/end`);
+    expect((await c.put(S2, '/chat/calls/my-room', { meet_url: null })).body.my_room_url).toBeNull();
+    expect((await c.post(S2, `/chat/channels/${dm3}/calls`, {})).body.needs_link).toBe(true);
+  });
+
+  describe('with Zoho Meeting set up', () => {
+    let api: ReturnType<typeof fake>;
+    const saved: Record<string, string | undefined> = {};
+    beforeAll(async () => {
+      api = fake((r) => {
+        if (r.method === 'POST' && r.url === '/oauth/v2/token') return { json: { access_token: '1000.zoho', expires_in: 3600 } };
+        if (r.method === 'GET' && r.url === '/api/v2/user.json') return { json: { userDetails: { zsoid: '555', zuid: '777' } } };
+        if (r.method === 'POST' && r.url === '/api/v2/555/sessions.json') return { json: { session: { meetingKey: 'MK1', joinLink: 'https://meeting.zoho.com/meeting/join?key=MK1' } } };
+        if (r.method === 'DELETE' && r.url === '/api/v2/555/sessions/MK1.json') return { status: 204 };
+        return { status: 404 };
+      });
+      const base = await api.url();
+      const env: Record<string, string> = { ZOHO_CLIENT_ID: 'cid', ZOHO_CLIENT_SECRET: 'sec', ZOHO_REFRESH_TOKEN: 'rt', ZOHO_ACCOUNTS_URL: base, ZOHO_MEETING_API_URL: base };
+      for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; process.env[k] = v; }
+    });
+    afterAll(async () => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } await api.close(); });
+
+    it('makes the Zoho meeting itself, posts the link in the chat and cancels the meeting when the call ends', async () => {
+      expect((await c.get(S1, '/chat/calls/config')).body).toMatchObject({ auto_link: true, provider: 'zoho', provider_name: 'Zoho Meeting' });
+      const ch = (await c.post(S1, '/chat/conversations', { user_ids: [(await c.get(STAFF, '/me')).body.id] })).body.id;
+      const started = await c.post(S1, `/chat/channels/${ch}/calls`, {});
+      expect(started.body).toMatchObject({ needs_link: false, call: { provider: 'zoho', meet_url: 'https://meeting.zoho.com/meeting/join?key=MK1' } });
+      const post = api.seen.find((x) => x.method === 'POST' && x.url.endsWith('/sessions.json'))!;
+      expect(post.headers.authorization).toBe('Zoho-oauthtoken 1000.zoho');
+      const body = JSON.parse(post.body).session;
+      expect(body).toMatchObject({ presenter: '777', duration: 3600000, timezone: 'Africa/Lagos' });
+      expect(body.startTime).toMatch(/^[A-Z][a-z]{2} \d{2}, \d{4} \d{2}:\d{2} (AM|PM)$/);
+      expect((await messages(S1, ch)).some((m) => String(m.body).includes('https://meeting.zoho.com/meeting/join?key=MK1'))).toBe(true);
+      await c.post(S1, `/chat/calls/${started.body.call.id}/end`);
+      expect(api.seen.some((x) => x.method === 'DELETE' && x.url.includes('/sessions/MK1.json'))).toBe(true);
+      expect((await c.get(ADMIN, '/admin/channels/meet/status')).body).toMatchObject({ mode: 'zoho_meeting', auto_link: true });
+    });
+  });
+
   describe('with Google Calendar set up', () => {
     let api: ReturnType<typeof fake>;
     const saved: Record<string, string | undefined> = {};
@@ -769,7 +831,7 @@ describe('Channels: calls in chat', () => {
 
   it('shows the call setup to administrators', async () => {
     expect((await c.get(S1, '/admin/channels/meet/status')).status).toBe(403);
-    expect((await c.get(ADMIN, '/admin/channels/meet/status')).body).toMatchObject({ mode: 'meet_link_pasted', auto_link: false, create_url: 'https://meet.google.com/new' });
+    expect((await c.get(ADMIN, '/admin/channels/meet/status')).body).toMatchObject({ mode: 'room_link', auto_link: false, create_url: 'https://meeting.zoho.com/' });
   });
 });
 

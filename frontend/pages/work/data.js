@@ -161,10 +161,7 @@ AUTOPRE.tasks = (id, patch, rec) => {
 };
 
 /* Downloads an attachment with the signed-in person's token. */
-ACT['task.file'] = async el => {
-  try { const r = await apiRequest('GET', el.dataset.url, { raw: true }); const blob = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = el.dataset.name || 'file'; document.body.appendChild(a); a.click(); a.remove(); }
-  catch (e) { toast(e.message || 'Could not download the file', 'bad'); }
-};
+ACT['task.file'] = el => viewFile(el.dataset.url, el.dataset.name);
 /* Form file fields hold a data URL; the API takes an upload. */
 async function uploadDataUrl(url, name) { const blob = await (await fetch(url)).blob(); return API.upload(new File([blob], name || 'file', { type: blob.type })); }
 const deptIdOf = name => DB.q('depts').find(d => d.name === name)?.id;

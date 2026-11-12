@@ -75,11 +75,7 @@ NEEDS.learning = parts => {
 };
 
 /* Files kept by the API are fetched with the person's sign-in, so they open through this rather than a plain link. */
-async function lndOpenFile(ref, name) {
-  const id = String(ref || '').replace(/^file:/, '');
-  try { const r = await apiRequest('GET', '/files/' + id + '/download', { raw: true }); const b = await r.blob(); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name || 'file'; document.body.appendChild(a); a.click(); a.remove(); }
-  catch (e) { toast(e.message || 'Could not open the file', 'bad'); }
-}
+const lndOpenFile = (ref, name) => viewFile('/files/' + String(ref || '').replace(/^file:/, '') + '/download', name);
 ACT['lnd.file'] = el => lndOpenFile(el.dataset.ref, el.dataset.name);
 /* A material or submitted link: web links open in a new tab, uploaded files download. */
 const lndLink = (u, label, cls = 'tag', ic = '') => String(u || '').startsWith('file:') ? `<a class="${cls}" href="#" data-act="lnd.file" data-ref="${esc(u)}" data-name="${esc(label)}">${ic}${esc(label)}</a>` : `<a class="${cls}" href="${esc(u)}" target="_blank" rel="noopener">${ic}${esc(label)}</a>`;

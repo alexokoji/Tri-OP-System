@@ -4,6 +4,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service';
 import { normalizePhone, pageOf } from '../../common/util';
+import { decryptJson, encryptJson } from '../../common/crypto';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
@@ -35,15 +36,44 @@ const saleShape = z.object({
   price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
 });
 class SaleDto extends createZodDto(saleShape.extend({ client_id: z.string().uuid(), officer_id: z.string().uuid().optional() })) {}
+const short = (n = 120) => z.string().max(n).optional().or(z.literal(''));
+/** The fuller client record: personal details, identification and next of kin. The NIN and the other ID number are stored encrypted. */
+const profileShape = z.object({
+  title: short(20), gender: z.enum(['male', 'female', 'other']).optional().or(z.literal('')), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the date format YYYY-MM-DD').optional().or(z.literal('')),
+  marital_status: short(30), nationality: short(60), state_of_origin: short(60), occupation: short(120), employer: short(160), alternate_phone: short(30),
+  nin: z.string().regex(/^\d{11}$/, 'The NIN is 11 digits').optional().or(z.literal('')),
+  id_type: short(40), id_number: short(60),
+  next_of_kin: z.object({ name: short(120), relationship: short(60), phone: short(30), email: z.string().email().optional().or(z.literal('')), address: short(300) }).partial().optional(),
+  notes: short(2000),
+}).partial();
 const clientShape = z.object({
   name: z.string().min(2), phone: z.string().min(5), email: z.string().email().optional().or(z.literal('')), address: z.string().max(500).optional(),
-  assigned_officer_id: z.string().uuid().optional(),
+  assigned_officer_id: z.string().uuid().optional(), profile: profileShape.optional(),
 });
 class ClientDto extends createZodDto(clientShape) {}
 /** kyc: document name -> verified */
 class ClientPatchDto extends createZodDto(clientShape.partial().extend({ kyc: z.record(z.string(), z.boolean()).optional() })) {}
 /** Clients carry their address and KYC checklist in the kyc document ({ address, docs }); there is no separate column. */
-const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address`;
+const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address, c.profile`;
+const mask = (v?: string | null) => (v ? '*'.repeat(Math.max(0, v.length - 4)) + v.slice(-4) : null);
+/** What leaves the server: the profile without the encrypted identification numbers, which are shown masked (full values: GET clients/:id/identity). */
+function shapeClient<T extends { profile?: any }>(row: T | null | undefined): T | null {
+  if (!row) return null;
+  const { nin_enc, id_number_enc, ...rest } = (row.profile ?? {}) as Record<string, any>;
+  const read = (blob?: string) => { try { return blob ? String(decryptJson(blob)) : null; } catch { return null; } };
+  return { ...row, profile: { ...rest, has_nin: !!nin_enc, nin_masked: mask(read(nin_enc)), id_number_masked: mask(read(id_number_enc)) } };
+}
+/** Merges what was sent into the stored profile. Empty text clears a field; the identification numbers are encrypted before they are stored. */
+function mergeProfile(stored: Record<string, any>, sent: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = { ...stored };
+  for (const [k, v] of Object.entries(sent)) {
+    if (v === undefined) continue;
+    if (k === 'nin' || k === 'id_number') { const col = k + '_enc'; if (v === '') delete out[col]; else out[col] = encryptJson(v); continue; }
+    if (k === 'next_of_kin') { const nok = { ...(out.next_of_kin ?? {}) }; for (const [nk, nv] of Object.entries(v as Record<string, any>)) { if (nv === '' || nv == null) delete nok[nk]; else nok[nk] = nv; } out.next_of_kin = nok; continue; }
+    if (v === '' || v == null) delete out[k]; else out[k] = v;
+  }
+  return out;
+}
 
 @ApiTags('CRM') @ApiBearerAuth() @Controller()
 export class CrmController {
@@ -184,8 +214,8 @@ export class CrmController {
   async clients(@Query('q') q?: string) {
     const p: any[] = []; let w = 'c.deleted_at IS NULL';
     if (q) { p.push(`%${q}%`); w += ` AND (c.name ILIKE $1 OR c.phone ILIKE $1 OR c.email ILIKE $1)`; }
-    return { data: await this.db.rows(
-      `SELECT ${CLIENT_COLS}, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 500`, p) };
+    return { data: (await this.db.rows(
+      `SELECT ${CLIENT_COLS}, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 500`, p)).map((r: any) => shapeClient(r)) };
   }
 
   @Post('clients') @Can('crm', 'create')
@@ -194,11 +224,11 @@ export class CrmController {
     if (!phone) throw new BadRequestException('Phone number is not valid');
     if (dto.assigned_officer_id && dto.assigned_officer_id !== u.id) this.policy.require(u, 'crm', 'assign');
     const r = await this.db.attempt(() => this.db.one(
-      `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id, kyc) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, dto.assigned_officer_id ?? u.id, JSON.stringify({ address: dto.address ?? null, docs: {} })]));
+      `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id, kyc, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, dto.assigned_officer_id ?? u.id, JSON.stringify({ address: dto.address ?? null, docs: {} }), JSON.stringify(mergeProfile({}, dto.profile ?? {}))]));
     if (!r.ok) throw new ConflictException('A client with this phone number already exists');
     await this.audit.record({ action: 'client.created', entity: 'client', entityId: r.value.id, after: { name: dto.name } });
-    return this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [r.value.id]);
+    return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [r.value.id]));
   }
 
   @Patch('clients/:id') @Can('crm', 'edit')
@@ -216,12 +246,14 @@ export class CrmController {
     if (dto.address !== undefined) kyc.address = dto.address;
     if (dto.kyc !== undefined) kyc.docs = { ...(kyc.docs ?? {}), ...dto.kyc };
     if (dto.address !== undefined || dto.kyc !== undefined) set('kyc', JSON.stringify(kyc));
+    if (dto.profile !== undefined) set('profile', JSON.stringify(mergeProfile(before.profile ?? {}, dto.profile)));
     if (sets.length) {
       const r = await this.db.attempt(() => this.db.query(`UPDATE clients SET ${sets.join(', ')} WHERE id = $1`, p));
       if (!r.ok) throw new ConflictException('A client with this phone number already exists');
     }
-    const after = await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]);
-    await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, before, after });
+    const after = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+    /* the audit trail records which profile fields changed, never the identification numbers */
+    await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, before: { ...before, profile: undefined }, after: { ...after, profile: undefined }, meta: dto.profile ? { profile_fields: Object.keys(dto.profile) } : undefined });
     return after;
   }
 
@@ -240,7 +272,17 @@ export class CrmController {
       this.db.rows(`SELECT t.* FROM tasks t WHERE t.linked_type = 'client' AND t.linked_id = $1 AND t.deleted_at IS NULL ORDER BY t.created_at DESC`, [id]),
       this.db.rows(`SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.channel, t.plot_id, t.created_at, t.breached_resolution FROM tickets t WHERE t.client_id = $1 ORDER BY t.created_at DESC`, [id]),
     ]);
-    return { ...c, sales, interactions, payments, tasks, tickets };
+    return { ...shapeClient(c as any), sales, interactions, payments, tasks, tickets };
+  }
+
+  /** The full NIN and ID number, for people who may edit clients. Every view is written to the audit trail. */
+  @Get('clients/:id/identity') @Can('crm', 'edit')
+  async clientIdentity(@Param('id') id: string) {
+    const c = await this.db.one<any>(`SELECT profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!c) throw new NotFoundException('Client not found');
+    const read = (blob?: string) => { try { return blob ? String(decryptJson(blob)) : null; } catch { return null; } };
+    await this.audit.record({ action: 'client.identity_viewed', entity: 'client', entityId: id });
+    return { nin: read(c.profile?.nin_enc), id_number: read(c.profile?.id_number_enc), id_type: c.profile?.id_type ?? null };
   }
 
   @Post('clients/:id/interactions') @Can('crm', 'edit')

@@ -2,7 +2,7 @@
 /* Customer experience (M-CX), performance management (M-PRF) and departmental reporting (M-RPT) */
 
 /* ================= Customer experience ================= */
-const CX_TABS = [{ k: 'tickets', l: 'Tickets' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys & Notices' }];
+const CX_TABS = [{ k: 'clients', l: 'Clients' }, { k: 'tickets', l: 'Tickets' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys & Notices' }];
 const TK_STATUS = ['Open', 'In progress', 'Waiting on client', 'Resolved', 'Closed'];
 const TK_CATS = ['Documentation', 'Payment', 'Allocation', 'Site visit', 'Complaint', 'General enquiry'];
 const cxW = () => can('cx.write') && modAccess('cx') === 'write';
@@ -10,8 +10,10 @@ const slaLeft = t => t.slaDue - Date.now();
 const slaText = t => { if (['Resolved', 'Closed'].includes(t.status)) return t.resolvedAt && t.resolvedAt <= t.slaDue ? spill('Met SLA', 'ok') : spill('Missed SLA', 'bad'); const l = slaLeft(t); if (l < 0) return spill('Breached ' + Math.round(-l / 36e5) + 'h ago', 'bad'); const h = l / 36e5; return spill(h < 1 ? Math.round(h * 60) + ' min left' : Math.round(h) + 'h left', h < 4 ? 'warn' : 'mute'); };
 
 PAGES.cx = (parts, q) => {
-  const tab = parts[0] || 'tickets'; const open = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
-  let body = ''; if (tab === 'tickets') body = cxTickets(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
+  if (parts[0] === 'client') return cxClientPage(parts[1]);
+  const tab = parts[0] && CX_TABS.some(t => t.k === parts[0]) ? parts[0] : 'clients'; const open = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
+  let body = ''; if (tab === 'clients') body = cxClients(); else if (tab === 'tickets') body = cxTickets(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
   openFromQuery('t', id => openTicket(id));
-  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: `Customer${pi('headset', true)}experience`, sub: `${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts: cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '' }) + tabs('cx', CX_TABS, tab) + body);
+  const acts = tab === 'clients' ? (perm('crm', 'create') ? `<button class="btn primary" data-act="cxc.new">${icon('plus', 'sm')} New Client</button>` : '') : (cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '');
+  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: 'Customer Experience', sub: `${DB.q('clients').length} clients · ${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts }) + tabs('cx', CX_TABS, tab) + body);
 };

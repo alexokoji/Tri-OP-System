@@ -461,3 +461,16 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
 /* the mark fills a box that is sized by its parent (the rules for .homebtn, .amark and so on win over this one) */
 .logoimg{display:block;object-fit:contain;user-select:none}
 :where(span,div)>.logoimg{width:100%;height:auto}
+
+/* ---------- document viewer ---------- */
+.vwr{min-height:40vh}
+.vwr-frame{width:100%;height:72vh;border:0;border-radius:14px;background:#fff;display:block}
+.vwr-img{max-width:100%;max-height:72vh;display:block;margin:0 auto;border-radius:12px}
+.vwr-media{width:100%;display:block;border-radius:12px}
+.vwr-text{max-height:72vh;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--surface);border-radius:14px;padding:16px;font:12.5px/1.55 ui-monospace,Menlo,monospace;margin:0;color:var(--ink)}
+.vwr-table{max-height:72vh;overflow:auto;border-radius:14px}
+.vwr-table .tbl th{position:sticky;top:0}
+.vwr-none{display:grid;justify-items:center;gap:8px;text-align:center;padding:48px 16px;color:var(--muted)}
+.vwr-none svg{width:40px;height:40px}.vwr-none b{color:var(--ink)}
+.vwr-meta{margin-top:8px}
+.msg img.pic{cursor:zoom-in}

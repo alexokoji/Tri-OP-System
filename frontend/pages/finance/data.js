@@ -98,12 +98,7 @@ COLL.collOverdue = async () => {
 /* Follow-up entries (the last one for each overdue instalment), keyed like the prototype: sale id and instalment number. */
 COLL.collections = async () => { await DB.ensure(['collOverdue']); return DB.q('collOverdue').filter(o => o.fu).map(o => ({ id: o.fu.id, key: o.key, saleId: o.saleId, ts: o.fu.ts, by: o.fu.by, note: o.fu.note, outcome: o.fu.outcome, promise: o.fu.promise })); };
 /* Download a file the server protects (the browser's own links carry no sign-in). */
-async function finFile(path, name) {
-  try {
-    const r = await apiRequest('GET', path, { raw: true }); const blob = await r.blob(); const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (e) { toast(e.message || 'Could not open the file', 'bad'); }
-}
+const finFile = (path, name) => viewFile(path, name);
 /* Upload a file picked in a form (a data URL) and return its reference. */
 async function finUpload(dataUrl, name) { const blob = await (await fetch(dataUrl)).blob(); return (await API.upload(new File([blob], name || 'attachment', { type: blob.type }))).ref; }
 /* Approval screens know these document types by name. */

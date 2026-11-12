@@ -31,6 +31,22 @@ export const ccfg = {
   /** The server's public address, for the webhook addresses shown to the administrator and for Twilio's signature check. */
   get publicUrl(): string { return (process.env.PUBLIC_BASE_URL || process.env.WHATSAPP_WEBHOOK_BASE_URL || '').replace(/\/$/, ''); },
 
+  /** Zoho Meeting: calls in chat. An OAuth client with a refresh token (scope ZohoMeeting.meeting.CREATE and ZohoMeeting.meeting.DELETE) lets the server make the meeting. */
+  get zoho() {
+    const dc = (process.env.ZOHO_DC || 'com').replace(/^\./, '');
+    return {
+      clientId: process.env.ZOHO_CLIENT_ID || '',
+      clientSecret: process.env.ZOHO_CLIENT_SECRET || '',
+      refreshToken: process.env.ZOHO_REFRESH_TOKEN || '',
+      zsoid: process.env.ZOHO_MEETING_ZSOID || '',
+      presenter: process.env.ZOHO_MEETING_PRESENTER || '',
+      timezone: process.env.ZOHO_MEETING_TIMEZONE || 'Africa/Lagos',
+      accountsUrl: (process.env.ZOHO_ACCOUNTS_URL || `https://accounts.zoho.${dc}`).replace(/\/$/, ''),
+      apiUrl: (process.env.ZOHO_MEETING_API_URL || `https://meeting.zoho.${dc}`).replace(/\/$/, ''),
+      startUrl: process.env.ZOHO_MEETING_START_URL || `https://meeting.zoho.${dc}/`,
+    };
+  },
+
   /** Google: a service account for Drive checks and (with a delegated user) Calendar events that carry a Meet link. */
   get google() {
     return {

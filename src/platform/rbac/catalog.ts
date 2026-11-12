@@ -75,7 +75,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     grants: { crm: ['view', 'create', 'edit', 'convert'], inventory: ['view', 'reserve'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
   { key: 'property_manager', name: 'Property Manager', description: 'Manages the property inventory and inspections.',
     scope: 'company',
-    grants: { inventory: ['view', 'create', 'edit', 'reserve', 'export'], crm: ['view'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
+    grants: { inventory: ['view', 'create', 'edit', 'delete', 'reserve', 'export'], crm: ['view'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },
   { key: 'customer_experience', name: 'Customer Experience Officer', description: 'Client records and follow-up.',
     scope: 'company',
     grants: { crm: ['view', 'create', 'edit'], inventory: ['view'], finance: ['view'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'] } },

@@ -34,8 +34,17 @@ Not checked against the live services: the Meta and Twilio adapters were exercis
 
 Links to Drive files and folders can be attached to a client, plot, sale, employee document, project or ticket (`/linked-documents`). Without credentials only the shape of the link is checked (https, `drive.google.com` or `docs.google.com`, a file or folder id). With `GOOGLE_SERVICE_ACCOUNT_JSON` (the key, plain or base64; or `GOOGLE_SERVICE_ACCOUNT_FILE`) each link is checked in Drive when it is added and the file's name and type are stored; share the files or a parent folder with the service account's address (Viewer is enough). Adding, opening and removing a link are audited.
 
-## Calls in chat — Google Meet
+## Calls in chat — Zoho Meeting (Tri-Connect)
 
-"Call" in a conversation shares a Meet link as a call card; people join with one click and the end of the call is written into the conversation. With `GOOGLE_SERVICE_ACCOUNT_JSON` and `GOOGLE_DELEGATED_USER` (a user the service account may act for, through domain-wide delegation; optional `GOOGLE_CALENDAR_ID`) the server makes the Meet link through the Calendar API. Without them, Meet opens in a new tab and the caller pastes the link back.
+"Call" in a conversation starts a **Zoho Meeting** call and posts the join link in the conversation as a call card. People join with one click, and the end of the call is written into the conversation. The link comes from the first of these that applies:
+
+1. **A link the person pastes** (with "Remember this as my meeting room" ticked, it is saved for next time).
+2. **A meeting made through the Zoho Meeting API**, when the server has Zoho credentials: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET` and `ZOHO_REFRESH_TOKEN` (an OAuth client from the Zoho API console with the scopes `ZohoMeeting.meeting.CREATE` and `ZohoMeeting.meeting.DELETE`, and a refresh token for the account that will own the meetings). `ZOHO_DC` is the data centre (`com` by default; `eu`, `in`, `com.au`, `jp`, `ca`, `sa`). The organisation id and presenter are asked from Zoho the first time; set `ZOHO_MEETING_ZSOID` and `ZOHO_MEETING_PRESENTER` to skip that, and `ZOHO_MEETING_TIMEZONE` (default `Africa/Lagos`) for the meeting's time zone. The meeting is cancelled when the call is ended in the chat.
+3. **The person's saved meeting room link** (Tri-Connect, "My meeting room"). This needs no server set-up at all: each person copies their Zoho Meeting room link once.
+4. **A Google Meet link** made through Calendar, when `GOOGLE_SERVICE_ACCOUNT_JSON` and `GOOGLE_DELEGATED_USER` are set (older set-up, kept as a fallback).
+
+If none of those exist, Zoho Meeting opens in a new tab and the person pastes the link back. Only `meeting.zoho.*` and `meet.google.com` links are accepted.
+
+The Zoho adapter is built to Zoho's documented API and is tested against a stand-in server, **not the live service**. Before relying on it, send one real call from a test account and check that the link opens and that ending the call cancels the meeting in Zoho Meeting. Test hooks: `ZOHO_ACCOUNTS_URL`, `ZOHO_MEETING_API_URL`, `ZOHO_MEETING_START_URL`.
 
 Test hooks: `GOOGLE_TOKEN_URL`, `GOOGLE_DRIVE_API_URL`, `GOOGLE_CALENDAR_API_URL` point the adapters at a stand-in server.

@@ -4,9 +4,12 @@ import { ChatService } from '../../modules/chat/chat.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../auth/auth.types';
 import { PolicyService } from '../rbac/policy.service';
-import { GoogleMeet, parseMeetUrl } from './google';
+import { GoogleMeet } from './google';
+import { meetingName, parseMeetingUrl, ZohoMeeting } from './zoho';
+import { ccfg } from './channels.config';
 
-export const MEET_NEW_URL = 'https://meet.google.com/new';
+/** Where a person goes to copy their Zoho Meeting room link. */
+export const MEET_NEW_URL = 'https://meeting.zoho.com/';
 const STALE_HOURS = 4;
 
 const CALL_COLS = `c.id, c.channel_id, c.message_id, c.end_message_id, c.mode, c.provider, c.meet_url, c.status, c.started_by, su.full_name AS started_by_name, c.started_at, c.ended_by, eu.full_name AS ended_by_name, c.ended_at, c.ended_reason`;
@@ -49,39 +52,56 @@ export class CallsService {
     return (await this.view([r], me))[0];
   }
 
-  /** What this server can do for a call: make the link itself, or send the person to Meet to make it. */
-  config() {
-    const auto = GoogleMeet.configured();
-    return { auto_link: auto, missing: auto ? [] : GoogleMeet.missing(), create_url: MEET_NEW_URL };
+  /** What this server can do for a call: make the Zoho Meeting link itself, use the person's saved room link, or ask them to paste one. */
+  async config(user: AuthUser) {
+    const auto = ZohoMeeting.configured() || GoogleMeet.configured();
+    const me = await this.db.one<{ meeting_url: string | null }>(`SELECT meeting_url FROM users WHERE id = $1`, [user.id]);
+    return { auto_link: auto, provider: ZohoMeeting.configured() ? 'zoho' : GoogleMeet.configured() ? 'google' : null, provider_name: ZohoMeeting.configured() || !GoogleMeet.configured() ? 'Zoho Meeting' : 'Google Meet',
+      missing: ZohoMeeting.configured() ? [] : ZohoMeeting.missing(), create_url: ccfg.zoho.startUrl || MEET_NEW_URL, my_room_url: me?.meeting_url ?? null };
+  }
+
+  /** Saves (or clears, with null) the person's own meeting room link, which is used when they start a call. */
+  async setMyRoom(user: AuthUser, url: string | null) {
+    const clean = url ? parseMeetingUrl(url).url : null;
+    await this.db.query(`UPDATE users SET meeting_url = $2 WHERE id = $1`, [user.id, clean]);
+    return { my_room_url: clean };
   }
 
   /**
-   * Starts a call in a channel or direct conversation. With `meet_url` the link was made by the person. Without it, the link is made through
-   * Google Calendar if that is set up; otherwise the answer is `needs_link` with the address to open, and nothing is created yet.
+   * Starts a call in a channel or direct conversation and posts the join link in it. The link comes from, in this order: a link the person pasted,
+   * a meeting made through the Zoho Meeting API (when the server has Zoho credentials), the person's saved meeting room, a Google Meet made through
+   * Calendar (when set up). If none of those exist the answer is `needs_link` with the address to open, and nothing is created yet.
    */
-  async start(user: AuthUser, channelId: string, i: { mode?: 'video' | 'voice'; meet_url?: string }) {
+  async start(user: AuthUser, channelId: string, i: { mode?: 'video' | 'voice'; meet_url?: string; remember?: boolean }) {
     const ch = await this.chat.getChannel(user, channelId);
     if (!ch.can_post) throw new ForbiddenException(ch.archived_at ? 'This channel is archived' : 'You cannot post in this channel');
     await this.expire(channelId);
     const active = await this.db.one<any>(`SELECT id FROM chat_calls WHERE channel_id = $1 AND status = 'active'`, [channelId]);
     if (active) throw new ConflictException({ statusCode: 409, message: 'There is already a call in progress here. Join it instead.', call: await this.one(active.id, user.id) });
     const mode = i.mode ?? 'video';
-    let url: string, provider: 'google' | 'manual', eventId: string | null = null;
-    if (i.meet_url) { url = parseMeetUrl(i.meet_url).url; provider = 'manual'; }
-    else if (GoogleMeet.configured()) {
-      try {
-        const made = await GoogleMeet.create(ch.kind === 'dm' || ch.kind === 'group' ? `Call with ${user.fullName}` : `#${ch.name} call`);
-        url = made.url; eventId = made.eventId; provider = 'google';
-      } catch (e: any) { throw new BadRequestException(`Google could not create the meeting: ${String(e?.message ?? e).slice(0, 200)}. Open ${MEET_NEW_URL}, start a meeting and paste its link here.`); }
+    const topic = ch.kind === 'dm' || ch.kind === 'group' ? `Call with ${user.fullName}` : `#${ch.name} call`;
+    let url: string, provider: 'google' | 'zoho' | 'manual', eventId: string | null = null;
+    const mine = (await this.db.one<{ meeting_url: string | null }>(`SELECT meeting_url FROM users WHERE id = $1`, [user.id]))?.meeting_url;
+    if (i.meet_url) {
+      url = parseMeetingUrl(i.meet_url).url; provider = 'manual';
+      if (i.remember) await this.db.query(`UPDATE users SET meeting_url = $2 WHERE id = $1`, [user.id, url]);
+    } else if (ZohoMeeting.configured()) {
+      try { const made = await ZohoMeeting.create(topic); url = made.url; eventId = made.meetingKey || null; provider = 'zoho'; }
+      catch (e: any) { throw new BadRequestException(`Zoho Meeting could not create the meeting: ${String(e?.message ?? e).slice(0, 200)}. Paste your meeting room link instead.`); }
+    } else if (mine) {
+      url = mine; provider = 'manual';
+    } else if (GoogleMeet.configured()) {
+      try { const made = await GoogleMeet.create(topic); url = made.url; eventId = made.eventId; provider = 'google'; }
+      catch (e: any) { throw new BadRequestException(`Google could not create the meeting: ${String(e?.message ?? e).slice(0, 200)}. Paste your meeting room link instead.`); }
     } else {
-      return { needs_link: true, create_url: MEET_NEW_URL, message: 'Open Google Meet, start a new meeting, then paste its link here to share it.' };
+      return { needs_link: true, create_url: ccfg.zoho.startUrl || MEET_NEW_URL, message: 'Open Zoho Meeting, copy your meeting room link, and paste it here. Tick "Remember it" and the next call starts with one click.' };
     }
     const row = await this.db.attempt(() => this.db.one<{ id: string }>(
       `INSERT INTO chat_calls (company_id, channel_id, mode, provider, meet_url, calendar_event_id, started_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
       [this.db.companyId, channelId, mode, provider, url, eventId, user.id]));
     if (!row.ok) throw new ConflictException('There is already a call in progress here. Join it instead.');
     const callId = row.value!.id;
-    const msg = await this.chat.post(user, channelId, { body: `Started a ${mode} call. Join: ${url}` });
+    const msg = await this.chat.post(user, channelId, { body: `Started a ${mode} call on ${meetingName(url)}. Join: ${url}` });
     await this.db.query(`UPDATE chat_calls SET message_id = $2 WHERE id = $1`, [callId, msg.id]);
     await this.db.query(`INSERT INTO chat_call_joins (call_id, user_id, company_id) VALUES ($1,$2,$3)`, [callId, user.id, this.db.companyId]);
     await this.audit.record({ action: 'chat.call_started', entity: 'chat_channel', entityId: channelId, meta: { call_id: callId, mode, provider } });
@@ -115,13 +135,13 @@ export class CallsService {
       `INSERT INTO chat_messages (company_id, channel_id, author_id, kind, body) VALUES ($1,$2,$3,'system',$4) RETURNING id`,
       [this.db.companyId, c.channel_id, user.id, `${user.fullName} ended the call after ${mins} ${mins === 1 ? 'minute' : 'minutes'}. ${joins} ${joins === 1 ? 'person' : 'people'} joined.`]);
     await this.db.query(`UPDATE chat_calls SET end_message_id = $2 WHERE id = $1`, [callId, sys!.id]);
-    if (c.calendar_event_id) await GoogleMeet.remove(c.calendar_event_id);
+    if (c.calendar_event_id) { if (c.provider === 'zoho') await ZohoMeeting.remove(c.calendar_event_id); else if (c.provider === 'google') await GoogleMeet.remove(c.calendar_event_id); }
     await this.audit.record({ action: 'chat.call_ended', entity: 'chat_channel', entityId: c.channel_id, meta: { call_id: callId, minutes: mins, joined: joins } });
     return this.one(callId, user.id);
   }
 
   status() {
-    const auto = GoogleMeet.configured();
-    return { mode: auto ? 'google_calendar' : 'meet_link_pasted', auto_link: auto, missing: auto ? [] : GoogleMeet.missing(), create_url: MEET_NEW_URL };
+    const zoho = ZohoMeeting.configured(), google = GoogleMeet.configured();
+    return { mode: zoho ? 'zoho_meeting' : google ? 'google_calendar' : 'room_link', auto_link: zoho || google, missing: zoho ? [] : ZohoMeeting.missing(), create_url: ccfg.zoho.startUrl || MEET_NEW_URL };
   }
 }

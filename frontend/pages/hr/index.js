@@ -12,5 +12,5 @@ PAGES.hr = (parts, q) => {
   let body = ''; if (tab === 'directory') body = hrDirectory(); else if (tab === 'org') body = hrOrg(); else if (tab === 'leave') body = hrLeave(); else if (tab === 'attendance') body = hrAttendance(); else if (tab === 'vault') body = hrVault(); else if (tab === 'onboarding') body = hrOnboarding(); else if (tab === 'announcements') body = hrAnnouncements(); else if (tab === 'payroll') body = hrPayroll(); else if (tab === 'exit') body = hrExit();
   openFromQuery('e', id => openEmployee(id));
   const emps = DB.q('employees').filter(e => e.status === 'Active');
-  return pplPage('pg-hr pg-hr-' + tab, pageHead({ title: `HR${pi('briefcase', true)}and administration`, sub: `${emps.length} active staff · ${DB.q('leaves').filter(l => l.status === 'pending').length} leave requests pending`, acts: hrW() ? `<button class="btn primary" data-act="emp.new">${icon('plus', 'sm')} Add employee</button>` : '' }) + seg(tl, tab, { base: 'hr' }) + body);
+  return pplPage('pg-hr pg-hr-' + tab, pageHead({ title: 'HR', sub: `${emps.length} active staff · ${DB.q('leaves').filter(l => l.status === 'pending').length} leave requests pending`, acts: hrW() ? `<button class="btn primary" data-act="emp.new">${icon('plus', 'sm')} Add employee</button>` : '' }) + seg(tl, tab, { base: 'hr' }) + body);
 };

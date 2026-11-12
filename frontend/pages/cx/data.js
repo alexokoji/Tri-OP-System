@@ -40,7 +40,7 @@ COLL.surveys = async () => {
       note: (NPS_MS_IN[n.milestone] || capWords(n.milestone)) + ' notice for ' + n.sale_no + (n.channels && n.channels.length ? ' sent by ' + n.channels.map(c => c === 'sms' ? 'SMS' : c).join(' and ') : '') })));
 };
 
-NEEDS.cx = (parts) => ['tickets', 'clients', 'sales', 'plots', 'estates',...(parts[0] === 'surveys' ? ['surveys'] : [])];
+NEEDS.cx = (parts) => ['tickets', 'clients', 'sales', 'plots', 'estates', 'users', ...(parts[0] === 'surveys' ? ['surveys'] : [])];
 
 /* Ticket detail (conversation, client, sale and plot), fetched when a ticket is opened. */
 async function loadTicketDetail(id) {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Param, Post, Patch, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -16,8 +16,9 @@ class EstateDto extends createZodDto(z.object({
 })) {}
 class EstatePatchDto extends createZodDto(z.object({
   name: z.string().min(2), location: z.string(), status: z.enum(['active', 'closed']),
+  code: z.string().min(2).max(20), tripay_estate_ref: z.string().max(100).nullable(),
 }).partial()) {}
-class BlockDto extends createZodDto(z.object({ name: z.string().min(1) })) {}
+class BlockDto extends createZodDto(z.object({ name: z.string().min(1).max(60) })) {}
 const plotShape = z.object({
   plot_number: z.string().min(1), block_id: z.string().uuid().optional(), survey_number: z.string().optional(),
   size_sqm: z.number().positive(), title_type: z.string().optional(), property_type: z.string().default('land'),
@@ -25,7 +26,7 @@ const plotShape = z.object({
 });
 class PlotDto extends createZodDto(plotShape) {}
 class BulkPlotsDto extends createZodDto(z.object({ plots: z.array(plotShape).min(1).max(500) })) {}
-class PlotPatchDto extends createZodDto(plotShape.partial().omit({ plot_number: true })) {}
+class PlotPatchDto extends createZodDto(plotShape.partial().extend({ block_id: z.string().uuid().nullable().optional(), survey_number: z.string().nullable().optional(), title_type: z.string().nullable().optional() })) {}
 class StatusDto extends createZodDto(z.object({ status: PLOT_STATUS, reason: z.string().min(3, 'A reason is required') })) {}
 class ReserveDto extends createZodDto(z.object({
   lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), days: z.number().int().min(1).max(90).optional(),
@@ -59,16 +60,62 @@ export class InventoryController {
   async patchEstate(@Param('id') id: string, @Body() dto: EstatePatchDto) {
     const before = await this.db.one(`SELECT * FROM estates WHERE id = $1`, [id]);
     if (!before) throw new NotFoundException('Estate not found');
-    const after = await this.db.one(
-      `UPDATE estates SET name = coalesce($2, name), location = coalesce($3, location), status = coalesce($4, status) WHERE id = $1 RETURNING *`,
-      [id, dto.name ?? null, dto.location ?? null, dto.status ?? null]);
-    await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: id, before, after });
-    return after;
+    const r = await this.db.attempt(() => this.db.one(
+      `UPDATE estates SET name = coalesce($2, name), location = coalesce($3, location), status = coalesce($4, status), code = coalesce($5, code),
+              tripay_estate_ref = CASE WHEN $6::boolean THEN $7 ELSE tripay_estate_ref END WHERE id = $1 RETURNING *`,
+      [id, dto.name ?? null, dto.location ?? null, dto.status ?? null, dto.code ? dto.code.toUpperCase() : null, dto.tripay_estate_ref !== undefined, dto.tripay_estate_ref ?? null]));
+    if (!r.ok) throw new ConflictException('Another estate already uses that code');
+    await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: id, before, after: r.value });
+    return r.value;
+  }
+
+  /**
+   * Removes an estate that was never used: its plots must have no sales, reservations, titles, inspections or status history.
+   * Anything else is refused, because those records belong to the clients and the books; close the estate instead.
+   */
+  @Delete('estates/:id') @Can('inventory', 'delete')
+  async deleteEstate(@Param('id') id: string) {
+    const before = await this.db.one(`SELECT * FROM estates WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Estate not found');
+    const r = await this.db.attempt(async () => {
+      await this.db.query(`DELETE FROM plots WHERE estate_id = $1`, [id]);
+      await this.db.query(`DELETE FROM phases_blocks WHERE estate_id = $1`, [id]);
+      await this.db.query(`DELETE FROM estate_plans WHERE estate_id = $1`, [id]);
+      await this.db.query(`DELETE FROM estate_prices WHERE estate_id = $1`, [id]);
+      await this.db.query(`DELETE FROM estates WHERE id = $1`, [id]);
+    });
+    if (!r.ok) throw new ConflictException('This estate has plots with sales, reservations, titles, inspections or status history, so it cannot be deleted. Close the estate instead (Edit estate, then set it to Closed).');
+    await this.audit.record({ action: 'estate.deleted', entity: 'estate', entityId: id, before });
+    return { deleted: true };
   }
 
   @Post('estates/:id/blocks') @Can('inventory', 'create')
   async addBlock(@Param('id') id: string, @Body() dto: BlockDto) {
-    return this.db.one(`INSERT INTO phases_blocks (company_id, estate_id, name) VALUES ($1,$2,$3) RETURNING *`, [this.db.companyId, id, dto.name]);
+    if (!(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [id]))) throw new NotFoundException('Estate not found');
+    const r = await this.db.attempt(() => this.db.one(`INSERT INTO phases_blocks (company_id, estate_id, name) VALUES ($1,$2,$3) RETURNING *`, [this.db.companyId, id, dto.name.trim()]));
+    if (!r.ok) throw new ConflictException(`A block called "${dto.name.trim()}" already exists in this estate`);
+    await this.audit.record({ action: 'block.created', entity: 'estate', entityId: id, meta: { name: dto.name.trim() } });
+    return r.value;
+  }
+
+  @Patch('estates/:id/blocks/:blockId') @Can('inventory', 'edit')
+  async renameBlock(@Param('id') id: string, @Param('blockId') blockId: string, @Body() dto: BlockDto) {
+    const r = await this.db.attempt(() => this.db.one(`UPDATE phases_blocks SET name = $3 WHERE id = $2 AND estate_id = $1 RETURNING *`, [id, blockId, dto.name.trim()]));
+    if (!r.ok) throw new ConflictException(`A block called "${dto.name.trim()}" already exists in this estate`);
+    if (!r.value) throw new NotFoundException('Block not found');
+    await this.audit.record({ action: 'block.renamed', entity: 'estate', entityId: id, meta: { block_id: blockId, name: dto.name.trim() } });
+    return r.value;
+  }
+
+  /** Removing a block does not remove its plots: they stay in the estate with no block. */
+  @Delete('estates/:id/blocks/:blockId') @Can('inventory', 'delete')
+  async deleteBlock(@Param('id') id: string, @Param('blockId') blockId: string) {
+    const b = await this.db.one<any>(`SELECT * FROM phases_blocks WHERE id = $2 AND estate_id = $1`, [id, blockId]);
+    if (!b) throw new NotFoundException('Block not found');
+    const moved = await this.db.rows(`UPDATE plots SET block_id = NULL WHERE block_id = $1 RETURNING id`, [blockId]);
+    await this.db.query(`DELETE FROM phases_blocks WHERE id = $1`, [blockId]);
+    await this.audit.record({ action: 'block.deleted', entity: 'estate', entityId: id, meta: { name: b.name, plots_unassigned: moved.length } });
+    return { deleted: true, plots_unassigned: moved.length };
   }
 
   /** INV-06: colour-coded grid data: every plot with its status, plus counts per status. */
@@ -90,13 +137,15 @@ export class InventoryController {
   async addPlotsBulk(@Param('id') id: string, @Body() dto: BulkPlotsDto) { return { created: (await this.insertPlots(id, dto.plots)).length }; }
 
   private async insertPlots(estateId: string, plots: z.infer<typeof plotShape>[]) {
+    if (!(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [estateId]))) throw new NotFoundException('Estate not found');
     const out: any[] = [];
     for (const p of plots) {
-      const row = await this.db.one(
+      const r = await this.db.attempt(() => this.db.one(
         `INSERT INTO plots (company_id, estate_id, block_id, plot_number, survey_number, size_sqm, title_type, property_type, price_kobo)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-        [this.db.companyId, estateId, p.block_id ?? null, p.plot_number, p.survey_number ?? null, p.size_sqm, p.title_type ?? null, p.property_type, p.price_kobo]);
-      out.push(row);
+        [this.db.companyId, estateId, p.block_id ?? null, p.plot_number.trim(), p.survey_number ?? null, p.size_sqm, p.title_type ?? null, p.property_type, p.price_kobo]));
+      if (!r.ok) throw new ConflictException(`Plot ${p.plot_number} already exists in this estate`);
+      out.push(r.value);
     }
     await this.audit.record({ action: 'plots.created', entity: 'estate', entityId: estateId, meta: { count: out.length } });
     return out;
@@ -139,14 +188,31 @@ export class InventoryController {
 
   @Patch('plots/:id') @Can('inventory', 'edit')
   async patchPlot(@Param('id') id: string, @Body() dto: PlotPatchDto) {
-    const before = await this.db.one(`SELECT * FROM plots WHERE id = $1`, [id]);
+    const before = await this.db.one<any>(`SELECT * FROM plots WHERE id = $1`, [id]);
     if (!before) throw new NotFoundException('Plot not found');
+    const sold = ['allocated', 'fully_paid', 'documented'].includes(before.status);
+    if (sold && ((dto.price_kobo !== undefined && Number(dto.price_kobo) !== Number(before.price_kobo)) || (dto.size_sqm !== undefined && Number(dto.size_sqm) !== Number(before.size_sqm))))
+      throw new ConflictException('This plot is sold, so its price and size are fixed. Change the sale instead.');
+    if (dto.block_id) { const b = await this.db.one(`SELECT 1 FROM phases_blocks WHERE id = $1 AND estate_id = $2`, [dto.block_id, before.estate_id]); if (!b) throw new NotFoundException('That block is not in this estate'); }
+    if (dto.plot_number !== undefined) dto.plot_number = dto.plot_number.trim();
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(dto)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
     if (!sets.length) return before;
-    const after = await this.db.one(`UPDATE plots SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
-    await this.audit.record({ action: 'plot.updated', entity: 'plot', entityId: id, before, after });
-    return after;
+    const r = await this.db.attempt(() => this.db.one(`UPDATE plots SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p));
+    if (!r.ok) throw new ConflictException(`Plot ${dto.plot_number} already exists in this estate`);
+    await this.audit.record({ action: 'plot.updated', entity: 'plot', entityId: id, before, after: r.value });
+    return r.value;
+  }
+
+  /** A plot that was never reserved, sold, titled or inspected can be removed. Otherwise it is kept for the record: withhold or revoke it. */
+  @Delete('plots/:id') @Can('inventory', 'delete')
+  async deletePlot(@Param('id') id: string) {
+    const before = await this.db.one<any>(`SELECT * FROM plots WHERE id = $1`, [id]);
+    if (!before) throw new NotFoundException('Plot not found');
+    const r = await this.db.attempt(() => this.db.query(`DELETE FROM plots WHERE id = $1`, [id]));
+    if (!r.ok) throw new ConflictException('This plot has sales, reservations, titles, inspections or status history, so it cannot be deleted. Withhold or revoke it instead.');
+    await this.audit.record({ action: 'plot.deleted', entity: 'plot', entityId: id, before });
+    return { deleted: true };
   }
 
   @Post('plots/:id/status') @Can('inventory', 'edit')

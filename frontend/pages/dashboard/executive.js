@@ -35,7 +35,7 @@ function dashExec() {
     ${card('Lead sources', sources.length ? dHrows(sources, { tone: 'lime' }) : dEmpty('Leads will be grouped by where they came from.', 'share'), { ic: 'share', acts: '<a class="btn sm" href="#/crm/leads">Details</a>' })}</div>
     ${card('Inventory', dHrows(PLOT_STATUSES.map(s => ({ l: PLOT_LABEL[s], v: pc[s] })), { cols: 2 }), { ic: 'estate', acts: '<a class="btn sm" href="#/inventory/estates">Open</a>' })}</div>`;
 
-  const side = `<div class="stack"><div class="acards2">${dAcard({ sq: true, ic: 'shield', title: 'Approvals', href: '#/approvals', chip: approvalCount() ? dMchip(approvalCount() + ' waiting', 'lime') : dMchip('All clear', 'dash') })}${dAcard({ sq: true, ic: 'chat', title: 'Team chat', href: '#/chat', chip: chatUnread() ? dMchip(chatUnread() + ' unread', 'lime') : dMchip('Caught up', 'dash') })}</div>
+  const side = `<div class="stack"><div class="acards2">${dAcard({ sq: true, ic: 'shield', title: 'Approvals', href: '#/approvals', chip: approvalCount() ? dMchip(approvalCount() + ' waiting', 'lime') : dMchip('All clear', 'dash') })}${dAcard({ sq: true, ic: 'chat', title: 'Tri-Connect', href: '#/chat', chip: chatUnread() ? dMchip(chatUnread() + ' unread', 'lime') : dMchip('Caught up', 'dash') })}</div>
     ${dAcard({ ic: 'coins', title: 'Receivables', desc: moneyShort(outstanding) + ' outstanding · ' + moneyShort(overdue) + ' overdue', href: '#/finance/collections', cls: 'dark' })}
     ${dAcard({ ic: 'estate', title: 'Property inventory', desc: pc.available + ' plots available · ' + pc.reserved + ' reserved', href: '#/inventory/estates' })}
     ${dAcard({ ic: 'headset', title: 'Open tickets', desc: tOpen + ' open · ' + tBreached + ' breached SLA', href: '#/cx/tickets' })}

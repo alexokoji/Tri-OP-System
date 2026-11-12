@@ -16,6 +16,7 @@ export interface Ctx {
   post: (email: string, path: string, body?: object) => Promise<request.Response>;
   patch: (email: string, path: string, body?: object) => Promise<request.Response>;
   put: (email: string, path: string, body?: object) => Promise<request.Response>;
+  delete: (email: string, path: string, body?: object) => Promise<request.Response>;
   webhook: (type: string, data: object, eventId?: string) => Promise<request.Response>;
   companyId: () => Promise<string>;
 }
@@ -39,13 +40,13 @@ export async function boot(): Promise<Ctx> {
     }
     return tokens[email];
   };
-  const call = (method: 'get' | 'post' | 'patch' | 'put') => async (email: string, path: string, body?: object) => {
+  const call = (method: 'get' | 'post' | 'patch' | 'put' | 'delete') => async (email: string, path: string, body?: object) => {
     const req = (http as any)[method](path).set('authorization', `Bearer ${await as(email)}`);
     return body ? req.send(body) : req;
   };
   return {
     app, db, http, tokens, as,
-    get: call('get'), post: call('post'), patch: call('patch'), put: call('put'),
+    get: call('get'), post: call('post'), patch: call('patch'), put: call('put'), delete: call('delete'),
     webhook: async (type, data, eventId = `evt-${Math.random().toString(36).slice(2)}`) => {
       const body = JSON.stringify({ event_id: eventId, type, company_code: 'TRC', data });
       const ts = String(Math.floor(Date.now() / 1000));

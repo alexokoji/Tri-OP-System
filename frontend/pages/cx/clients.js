@@ -1,0 +1,139 @@
+'use strict';
+/* ----- Customer experience: clients -----
+   The people the company sells to. Customer experience keeps their records: personal details, contact, identification (NIN and another ID),
+   next of kin and notes. The NIN and the other ID number are stored encrypted by the server and shown masked; "Show NIN" opens them in full for
+   people who may edit clients, and each view is written to the audit trail. */
+const CXC_TITLES = ['Mr', 'Mrs', 'Miss', 'Ms', 'Chief', 'Dr', 'Engr.', 'Barr.', 'Pastor', 'Alhaji', 'Alhaja', 'Prof.'];
+const CXC_MARITAL = ['Single', 'Married', 'Divorced', 'Widowed', 'Separated'];
+const CXC_ID_TYPES = ['National ID (NIN slip)', "Driver's licence", 'International passport', "Voter's card", 'Other'];
+const CXC_KIN = ['Spouse', 'Parent', 'Child', 'Sibling', 'Other relative', 'Friend', 'Employer', 'Other'];
+const CXC_STATES = ['Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT Abuja', 'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara', 'Outside Nigeria'];
+const cxcW = () => perm('crm', 'create') || perm('crm', 'edit');
+const cxcCanEdit = () => perm('crm', 'edit');
+const cxcAge = dob => { if (!dob) return ''; const d = new Date(dob + 'T00:00:00'); if (isNaN(d)) return ''; const n = new Date(); let a = n.getFullYear() - d.getFullYear(); if (n < new Date(n.getFullYear(), d.getMonth(), d.getDate())) a--; return a >= 0 && a < 130 ? a : ''; };
+const cxcP = c => c.profile || {};
+const cxcKin = c => cxcP(c).next_of_kin || {};
+const cxcComplete = c => { const p = cxcP(c), k = cxcKin(c); const need = [c.name, c.phone, c.address, p.date_of_birth, p.gender, p.has_nin, k.name, k.phone]; return Math.round(need.filter(Boolean).length / need.length * 100); };
+
+function cxcRow(c) {
+  const p = cxcP(c), k = cxcKin(c); const tks = DB.q('tickets').filter(t => t.clientId === c.id);
+  const ss = DB.q('sales').filter(s => s.clientId === c.id && !['revoked', 'expired'].includes(s.status));
+  return { ...c, nin: p.has_nin ? p.nin_masked : '', kinName: k.name || '', kinPhone: k.phone || '', occupation: p.occupation || '', nSales: ss.length, openTk: tks.filter(t => !['Resolved', 'Closed'].includes(t.status)).length, complete: cxcComplete(c), officerName: userName(c.officer) };
+}
+
+function cxClients() {
+  const rows = () => DB.q('clients').map(cxcRow);
+  const all = rows(); const noKin = all.filter(c => !c.kinName).length, noNin = all.filter(c => !c.nin).length;
+  const tiles = sgTiles([
+    { cls: 'lime', ic: 'users', title: 'Clients', value: all.length, sub: all.filter(c => c.nSales).length + ' with a purchase' },
+    { ic: 'shield', title: 'NIN on record', value: all.length - noNin, unit: '/ ' + all.length, sub: noNin ? noNin + ' still without a NIN' : 'Everyone has a NIN' },
+    { ic: 'user', title: 'Next of kin on record', value: all.length - noKin, unit: '/ ' + all.length, sub: noKin ? noKin + ' still without one' : 'Everyone has one' },
+    { cls: 'dark', ic: 'headset', title: 'Open tickets', value: sum(all, c => c.openTk), sub: all.filter(c => c.openTk).length + ' clients waiting for us' }
+  ]);
+  const seg = sgFilter('cxclients', 'gap', [['nin', 'No NIN', noNin], ['kin', 'No next of kin', noKin], ['tk', 'Open ticket', all.filter(c => c.openTk).length]], 'All clients');
+  return tiles + sgBar(seg) + table({ id: 'cxclients', title: 'Clients', rows, ph: 'Search by name, phone, email or NIN', sort: { k: 'name', dir: 1 }, onRow: c => go('cx/client/' + c.id),
+    filters: [{ k: 'gap', l: 'Record', o: [['nin', 'No NIN'], ['kin', 'No next of kin'], ['tk', 'Open ticket']], get: c => (!c.nin ? 'nin ' : '') + (!c.kinName ? 'kin ' : '') + (c.openTk ? 'tk' : ''), match: (v, g) => g.includes(v) }],
+    cols: [
+      { k: 'name', l: 'Client', r: c => `<div class="row">${avatar(c.name, '')}<div class="cellmain"><b>${esc(c.name)}</b><span>${esc(c.phone)}${c.email ? ' · ' + esc(c.email) : ''}</span></div></div>`, x: c => c.name },
+      { k: 'occupation', l: 'Occupation', r: c => c.occupation ? esc(c.occupation) : '<span class="muted">—</span>', x: c => c.occupation },
+      { k: 'nin', l: 'NIN', r: c => c.nin ? `<code>${esc(c.nin)}</code>` : '<span class="pill mute">Not on record</span>', x: c => c.nin },
+      { k: 'kinName', l: 'Next of kin', r: c => c.kinName ? `<div class="cellmain"><b>${esc(c.kinName)}</b><span>${esc(c.kinPhone || '')}</span></div>` : '<span class="pill mute">Not on record</span>', x: c => c.kinName },
+      { k: 'nSales', l: 'Purchases', num: true, r: c => c.nSales, x: c => c.nSales },
+      { k: 'openTk', l: 'Open tickets', num: true, r: c => c.openTk ? spill(String(c.openTk), 'warn') : '0', x: c => c.openTk },
+      { k: 'complete', l: 'Record', num: true, r: c => `<span class="small">${c.complete}%</span>`, x: c => c.complete + '%' }
+    ] });
+}
+
+/* The form is the same for a new client and for editing one. */
+function cxcFields(c, editing) {
+  const p = cxcP(c || {}), k = cxcKin(c || {});
+  const hasNin = !!p.has_nin;
+  return [
+    { n: 'sep1', t: 'sep', l: 'Basic information' },
+    { n: 'title', l: 'Title', t: 'select', o: CXC_TITLES, half: true },
+    { n: 'name', l: 'Full name', req: true, half: true, ph: 'As on their ID' },
+    { n: 'gender', l: 'Gender', t: 'select', o: [['male', 'Male'], ['female', 'Female'], ['other', 'Other']], half: true },
+    { n: 'date_of_birth', l: 'Date of birth', t: 'date', half: true, vf: v => v && v > today() ? 'The date of birth cannot be in the future' : '' },
+    { n: 'marital_status', l: 'Marital status', t: 'select', o: CXC_MARITAL, half: true },
+    { n: 'nationality', l: 'Nationality', half: true },
+    { n: 'state_of_origin', l: 'State of origin', t: 'select', o: CXC_STATES, half: true },
+    { n: 'occupation', l: 'Occupation', half: true },
+    { n: 'employer', l: 'Employer or business', half: true },
+    { n: 'sep2', t: 'sep', l: 'Contact' },
+    { n: 'phone', l: 'Phone', t: 'tel', req: true, half: true },
+    { n: 'alternate_phone', l: 'Alternative phone', t: 'tel', half: true },
+    { n: 'email', l: 'Email', t: 'email', half: true },
+    { n: 'address', l: 'Residential address', t: 'textarea' },
+    { n: 'sep3', t: 'sep', l: 'Identification' },
+    { n: 'nin', l: 'National Identification Number (NIN)', half: true, ph: hasNin ? 'Saved (' + p.nin_masked + '). Type to replace' : '11 digits', hint: hasNin ? 'Leave blank to keep the saved NIN.' : 'Kept encrypted. Shown masked on screen.', vf: v => v && !/^\d{11}$/.test(v) ? 'The NIN is exactly 11 digits' : '' },
+    { n: 'id_type', l: 'Other ID (optional)', t: 'select', o: CXC_ID_TYPES, half: true },
+    { n: 'id_number', l: 'Other ID number', half: true, ph: p.id_number_masked ? 'Saved (' + p.id_number_masked + '). Type to replace' : '' },
+    { n: 'sep4', t: 'sep', l: 'Next of kin' },
+    { n: 'nok_name', l: 'Full name', half: true },
+    { n: 'nok_relationship', l: 'Relationship', t: 'select', o: CXC_KIN, half: true },
+    { n: 'nok_phone', l: 'Phone', t: 'tel', half: true },
+    { n: 'nok_email', l: 'Email', t: 'email', half: true },
+    { n: 'nok_address', l: 'Address', t: 'textarea' },
+    { n: 'sep5', t: 'sep', l: 'Other' },
+    { n: 'officer', l: 'Assigned officer', t: 'select', o: coUsers().map(u => [u.id, u.name]), half: true },
+    { n: 'notes', l: 'Notes', t: 'textarea', ph: 'Preferences, how to reach them, anything the team should know' }
+  ];
+}
+const cxcVals = c => { const p = cxcP(c || {}), k = cxcKin(c || {}); return c ? { title: p.title || '', name: c.name, gender: p.gender || '', date_of_birth: p.date_of_birth || '', marital_status: p.marital_status || '', nationality: p.nationality || 'Nigerian', state_of_origin: p.state_of_origin || '', occupation: p.occupation || '', employer: p.employer || '', phone: c.phone, alternate_phone: p.alternate_phone || '', email: c.email || '', address: c.address || '', nin: '', id_type: p.id_type || '', id_number: '', nok_name: k.name || '', nok_relationship: k.relationship || '', nok_phone: k.phone || '', nok_email: k.email || '', nok_address: k.address || '', officer: c.officer || '', notes: p.notes || '' } : { nationality: 'Nigerian' }; };
+function cxcBody(v, editing) {
+  const profile = { title: v.title || '', gender: v.gender || '', date_of_birth: v.date_of_birth || '', marital_status: v.marital_status || '', nationality: v.nationality || '', state_of_origin: v.state_of_origin || '', occupation: v.occupation || '', employer: v.employer || '', alternate_phone: v.alternate_phone || '', id_type: v.id_type || '', notes: v.notes || '',
+    next_of_kin: { name: v.nok_name || '', relationship: v.nok_relationship || '', phone: v.nok_phone || '', email: v.nok_email || '', address: v.nok_address || '' } };
+  if (v.nin) profile.nin = v.nin;                  // blank keeps what is saved
+  if (v.id_number) profile.id_number = v.id_number;
+  const body = { name: v.name.trim(), phone: v.phone.trim(), email: v.email || (editing ? '' : undefined), address: v.address || undefined, profile };
+  if (v.officer) body.assigned_officer_id = v.officer;
+  return body;
+}
+ACT['cxc.new'] = () => {
+  if (!perm('crm', 'create')) return toast('You do not have permission to add clients.', 'warn');
+  openForm({ title: 'New client', wide: true, draft: 'cx-client-new', fields: cxcFields(null), vals: cxcVals(null), submit: 'Add client',
+    onSubmit: v => {
+      const d = typeof findDup === 'function' ? findDup(v) : null; if (d && DB.get('clients', d.id)) { toast('A client with this phone or email already exists: ' + d.name, 'bad'); return false; }
+      apiAct(() => API.post('/clients', cxcBody(v, false)), { reload: ['clients'], ok: 'Client added' }).then(c => { if (c) { try { sessionStorage.removeItem('triop.draft.cx-client-new'); } catch (e) { } go('cx/client/' + c.id); } });
+    } });
+};
+ACT['cxc.edit'] = el => {
+  const c = DB.get('clients', el.dataset.id); if (!c) return;
+  if (!cxcCanEdit()) return toast('You do not have permission to edit clients.', 'warn');
+  openForm({ title: 'Edit client', wide: true, fields: cxcFields(c, true), vals: cxcVals(c), submit: 'Save changes',
+    onSubmit: v => { apiAct(() => API.patch('/clients/' + c.id, cxcBody(v, true)), { reload: ['clients'], ok: 'Client saved' }); } });
+};
+ACT['cxc.nin'] = async el => {
+  const id = el.dataset.id; const c = DB.get('clients', id);
+  try {
+    const r = await API.get('/clients/' + id + '/identity');
+    openModal({ title: 'Identification: ' + esc(c.name), live: false, body: `<div class="stack"><div class="kv"><dt>NIN</dt><dd><code>${esc(r.nin || 'Not on record')}</code></dd><dt>${esc(r.id_type || 'Other ID')}</dt><dd><code>${esc(r.id_number || 'Not on record')}</code></dd></div><p class="small muted">This view has been written to the audit log.</p></div>`, foot: '<button class="btn" data-act="ov.close">Close</button>' });
+  } catch (e) { toast(e.message, 'bad'); }
+};
+
+function cxClientPage(id) {
+  const c = DB.get('clients', id);
+  if (!c) return pageHead({ title: 'Client not found' }) + card('', `<p>This client does not exist or was deleted.</p><p style="margin-top:12px"><a class="btn" href="#/cx/clients">Back to clients</a></p>`);
+  const p = cxcP(c), k = cxcKin(c); const w = cxcCanEdit();
+  const ss = DB.q('sales').filter(s => s.clientId === id); const live = ss.filter(s => !['revoked', 'expired'].includes(s.status));
+  const tks = DB.q('tickets').filter(t => t.clientId === id).sort(by(t => t.created || 0, -1));
+  const dash = '<span class="muted">—</span>'; const v = x => x ? esc(x) : dash;
+  const age = cxcAge(p.date_of_birth);
+  const tiles = sgTiles([
+    { cls: 'lime', ic: 'estate', title: 'Plots', value: live.reduce((n, s) => n + (s.plotIds || []).length, 0), sub: live.length + ' active sales' },
+    { ic: 'coins', title: 'Total paid', value: moneyShort(sum(live, s => s.paid)), sub: 'of ' + moneyShort(sum(live, s => s.total)) },
+    { ic: 'headset', title: 'Tickets', value: tks.length, sub: tks.filter(t => !['Resolved', 'Closed'].includes(t.status)).length + ' open' },
+    { cls: 'dark', ic: 'shield', title: 'Record complete', value: cxcComplete(c) + '%', sub: 'Details, NIN and next of kin' }
+  ]);
+  const acts = (w ? `<button class="btn primary" data-act="cxc.edit" data-id="${id}">${icon('edit', 'sm')} Edit Client</button>` : '') + (cxW() ? `<button class="btn" data-act="tk.new" data-client="${id}">${icon('headset', 'sm')} Log Ticket</button>` : '') + `<a class="btn" href="#/crm/client/${id}">${icon('users', 'sm')} Sales View</a>`;
+  const cards = [
+    card('Basic information', kv([['Title', v(p.title)], ['Full name', v(c.name)], ['Gender', p.gender ? esc(capWords(p.gender)) : dash], ['Date of birth', p.date_of_birth ? esc(fmtDate(p.date_of_birth)) + (age !== '' ? ` <span class="muted">(${age} years)</span>` : '') : dash], ['Marital status', v(p.marital_status)], ['Nationality', v(p.nationality)], ['State of origin', v(p.state_of_origin)], ['Occupation', v(p.occupation)], ['Employer or business', v(p.employer)]]), { ic: 'user' }),
+    card('Contact', kv([['Phone', v(c.phone)], ['Alternative phone', v(p.alternate_phone)], ['Email', v(c.email)], ['Residential address', v(c.address)], ['Assigned officer', v(userName(c.officer))]]), { ic: 'phone' }),
+    card('Identification', kv([['NIN', p.has_nin ? `<code>${esc(p.nin_masked)}</code>` : '<span class="pill mute">Not on record</span>'], [p.id_type || 'Other ID', p.id_number_masked ? `<code>${esc(p.id_number_masked)}</code>` : dash]]) + (p.has_nin || p.id_number_masked ? (w ? `<div style="margin-top:12px"><button class="btn sm" data-act="cxc.nin" data-id="${id}">${icon('eye', 'sm')} Show Full NIN</button><span class="small muted" style="margin-left:10px">Each view is recorded in the audit log.</span></div>` : '') : (w ? `<p class="small muted" style="margin-top:10px">Use Edit Client to add the NIN.</p>` : '')), { ic: 'shield' }),
+    card('Next of kin', kv([['Full name', v(k.name)], ['Relationship', v(k.relationship)], ['Phone', v(k.phone)], ['Email', v(k.email)], ['Address', v(k.address)]]), { ic: 'users' }),
+    card('Notes', p.notes ? `<p style="white-space:pre-wrap">${esc(p.notes)}</p>` : emptyState('No notes yet.', 'file'), { ic: 'file' }),
+    card('Purchases', ss.length ? ss.map(s => lrow({ ic: 'receipt', title: esc(s.no) + ' · ' + esc((s.plotIds || []).map(i => plotLabel(DB.get('plots', i))).join('; ')), sub: fmtDate(s.date) + ' · ' + money(s.paid) + ' of ' + money(s.total), right: spill(s.status), href: '#/crm/sales' })).join('') : emptyState('No purchases yet.', 'estate'), { ic: 'estate' }),
+    card('Tickets', tks.length ? tks.slice(0, 10).map(t => lrow({ ic: 'headset', title: esc(t.subject), sub: esc(t.no) + ' · ' + esc(t.category || ''), right: spill(t.status), href: `#/cx/tickets?t=${t.id}` })).join('') : emptyState('No tickets for this client.', 'headset'), { ic: 'headset' })
+  ];
+  return sgPage('cx pg-sales-cx-client', pageHead({ title: esc(c.name), sub: esc(c.phone) + (c.email ? ' · ' + esc(c.email) : ''), acts }) + tiles + `<div class="grid g2" style="align-items:start"><div class="stack">${cards[0]}${cards[2]}${cards[4]}</div><div class="stack">${cards[1]}${cards[3]}${cards[5]}${cards[6]}</div></div>`);
+}

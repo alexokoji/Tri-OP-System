@@ -13,7 +13,7 @@ function viewOpts(id) { let v = []; try { v = JSON.parse(localStorage.getItem('t
 function tableRows(id) {
   const st = TBL[id], def = st.def; let rows = typeof def.rows === 'function' ? def.rows() : def.rows; const q = st.q.trim().toLowerCase();
   if (q) rows = rows.filter(r => (def.search ? def.search(r) : def.cols.map(c => c.sv ? c.sv(r) : r[c.k]).join(' ')).toString().toLowerCase().includes(q));
-  for (const f of (def.filters || [])) { const v = st.f[f.k]; if (v) rows = rows.filter(r => String(f.get(r)) === v); }
+  for (const f of (def.filters || [])) { const v = st.f[f.k]; if (v) rows = rows.filter(r => f.match ? f.match(v, f.get(r)) : String(f.get(r)) === v); }
   if (st.sort) { const c = def.cols.find(c => c.k === st.sort.k); if (c) rows = rows.slice().sort(by(r => { const x = c.sv ? c.sv(r) : r[c.k]; return typeof x === 'string' ? x.toLowerCase() : (x ?? 0); }, st.sort.dir)); }
   return rows;
 }

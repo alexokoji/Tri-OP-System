@@ -97,4 +97,4 @@ async function chatBlob(url) {
   return (CHAT.blobs[url] = URL.createObjectURL(await r.blob()));
 }
 function chatImgs(root) { (root || document).querySelectorAll('img[data-src]').forEach(img => { const u = img.dataset.src; img.removeAttribute('data-src'); chatBlob(u).then(b => { img.src = b; }).catch(() => { img.alt = 'Could not load ' + img.alt; }); }); }
-ACT['chat.file'] = async el => { try { const u = el.dataset.url; if (!u.startsWith('/files/')) return window.open(u, '_blank', 'noopener'); const r = await apiRequest('GET', u, { raw: true }); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = el.dataset.name || 'file'; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { toast(e.message || 'Could not download the file', 'bad'); } };
+ACT['chat.file'] = el => viewFile(el.dataset.url, el.dataset.name, el.dataset.type);

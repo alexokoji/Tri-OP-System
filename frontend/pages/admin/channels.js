@@ -18,9 +18,9 @@ function admChannelCards() {
   const wd = !w ? '' : (w.configured ? '' : 'Missing: ' + w.missing.join(', ') + '. ') + `${w.templates.approved || 0} approved templates · ${w.replies_24h} replies in 24 hours · ${w.opted_out} opted out` + (w.unmatched ? ` · ${w.unmatched} replies not matched` : '');
   const ds = !d ? none : d.configured ? ['Connected (files are checked)', 'ok'] : ['Links only (no Google account set)', 'warn'];
   const dd = !d ? '' : `${d.links} links on records · ${d.verified} found in Drive${d.with_errors ? ' · ' + d.with_errors + ' with a problem' : ''}`;
-  const ms_ = !m ? none : m.auto_link ? ['Links made automatically', 'ok'] : ['Link pasted by the caller', 'warn'];
-  const md = !m ? '' : m.auto_link ? 'Calls get a Google Meet link through Google Calendar.' : 'Without Google Calendar access, starting a call opens meet.google.com/new and the caller pastes the link back.';
-  return [['WhatsApp Business', 'chat', ws[0], ws[1], wd], ['Google Drive archive', 'layers', ds[0], ds[1], dd], ['Google Meet calls', 'phone', ms_[0], ms_[1], md]];
+  const ms_ = !m ? none : m.auto_link ? ['Links made automatically', 'ok'] : ['Saved room links (no server set-up)', 'warn'];
+  const md = !m ? '' : m.mode === 'zoho_meeting' ? 'Calls get a fresh Zoho Meeting link made through the Zoho Meeting API.' : m.auto_link ? 'Calls get a Google Meet link through Google Calendar.' : 'Calls use each person\'s saved Zoho Meeting room link. The first time, they copy it from Zoho Meeting and paste it once. To have the server make a meeting for every call, add the Zoho credentials (see docs/channels.md).';
+  return [['WhatsApp Business', 'chat', ws[0], ws[1], wd], ['Google Drive archive', 'layers', ds[0], ds[1], dd], ['Calls (Zoho Meeting)', 'phone', ms_[0], ms_[1], md]];
 }
 const waTplTone = s => ({ approved: 'ok', pending: 'warn', rejected: 'bad', paused: 'warn', disabled: 'mute', draft: 'mute' }[s] || 'mute');
 function admChannelTables() {
