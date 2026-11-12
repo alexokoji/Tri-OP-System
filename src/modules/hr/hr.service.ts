@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { decryptJson, encryptJson } from '../../common/crypto';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
@@ -13,9 +14,11 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 export interface EmployeeInput {
   full_name: string; personal_email?: string; phone?: string; date_of_birth?: string; gender?: string; address?: string; job_title?: string; grade?: string;
   employment_type?: string; department_id?: string | null; line_manager_id?: string | null; work_location?: string; start_date: string; user_id?: string | null;
-  emergency_contact?: { name?: string; phone?: string; relationship?: string };
+  emergency_contact?: { name?: string; phone?: string; relationship?: string }; profile?: EmployeeProfile;
 }
-export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string }
+/** The parts of an employee's profile that HR keeps adding to. Lists are replaced as a whole by what is sent; each item keeps an id. */
+export type EmployeeProfile = Record<string, any>;
+export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string; medical?: Record<string, string> }
 
 @Injectable()
 export class HrService implements OnModuleInit {
@@ -23,6 +26,8 @@ export class HrService implements OnModuleInit {
 
   onModuleInit() {
     // Employees open their own documents; HR opens everyone's
+    // Everybody in the company sees colleagues' photos (the directory and the org chart show them)
+    this.files.registerOwner('employee_photo', async () => true);
     this.files.registerOwner('employee_document', async (user, employeeId) => {
       if (this.policy.can(user, 'hr', 'documents')) return true;
       return !!(await this.db.one(`SELECT 1 FROM employees WHERE id = $1 AND user_id = $2`, [employeeId, user.id]));
@@ -76,13 +81,14 @@ export class HrService implements OnModuleInit {
     await this.assertNoCycle(null, input.line_manager_id ?? null);
     await this.linkUser(input.user_id, null);
     const no = await this.numbering.next('employee', 'EMP', { date: input.start_date, pad: 4 });
-    const e = await this.db.one(
+    const e: any = await this.db.one(
       `INSERT INTO employees (company_id, employee_no, user_id, full_name, personal_email, phone, date_of_birth, gender, address, job_title, grade, employment_type,
                               department_id, line_manager_id, work_location, start_date, emergency_contact, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
       [this.db.companyId, no, input.user_id ?? null, input.full_name, input.personal_email ?? null, input.phone ?? null, input.date_of_birth ?? null, input.gender ?? null,
         input.address ?? null, input.job_title ?? null, input.grade ?? null, input.employment_type ?? 'full_time', input.department_id ?? null, input.line_manager_id ?? null,
         input.work_location ?? null, input.start_date, JSON.stringify(input.emergency_contact ?? {}), actorId]);
+    if (input.profile && Object.keys(input.profile).length) await this.setProfile(e.id, input.profile, { id: actorId ?? '' });
     await this.syncLogin(e.id);
     await this.audit.record({ action: 'employee.created', entity: 'employee', entityId: e.id, after: { employee_no: no, full_name: e.full_name, department_id: e.department_id } });
     return e;
@@ -93,19 +99,84 @@ export class HrService implements OnModuleInit {
     if (!before) throw new NotFoundException('Employee not found');
     if (patch.line_manager_id !== undefined) await this.assertNoCycle(id, patch.line_manager_id);
     if (patch.user_id) await this.linkUser(patch.user_id, id);
+    const { profile, ...columns } = patch as any;
+    if (profile && Object.keys(profile).length) await this.setProfile(id, profile, { id: actorId });
+    patch = columns;
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
       p.push(k === 'emergency_contact' ? JSON.stringify(v) : v);
       sets.push(`${k} = $${p.length}`);
     }
-    if (!sets.length) return before;
+    if (!sets.length) return profile ? await this.db.one(`SELECT * FROM employees WHERE id = $1`, [id]) : before;
     const after = await this.db.one(`UPDATE employees SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
     await this.syncLogin(id);
     const changed = Object.keys(patch).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((after as any)[k]));
     await this.audit.record({ action: 'employee.updated', entity: 'employee', entityId: id,
       before: Object.fromEntries(changed.map((k) => [k, (before as any)[k]])), after: Object.fromEntries(changed.map((k) => [k, (after as any)[k]])), meta: { by: actorId } });
     return after;
+  }
+
+  // ───────── Profile: biodata, education, certifications, work history, extra information ─────────
+
+  private cleanScalar(prev: Record<string, any>, k: string, v: any) { if (v === '' || v == null) delete prev[k]; else prev[k] = v; }
+
+  /**
+   * Saves the parts of the profile that were sent: single values replace what was there (empty clears), next of kin is merged field by field, and lists
+   * (education, certifications, work history, referees, skills, languages, extra information) are replaced by the list that was sent. A certification can
+   * carry `file_ref`, a file the person uploaded; it is attached to the employee's documents (same access rules and audit as the document vault).
+   */
+  async setProfile(employeeId: string, sent: EmployeeProfile, actor: { id: string }) {
+    const e: any = await this.db.one(`SELECT id, profile FROM employees WHERE id = $1 FOR UPDATE`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const out: Record<string, any> = { ...(e.profile ?? {}) };
+    const LISTS = ['education', 'certifications', 'work_history', 'referees', 'custom'];
+    const prevCertFiles = new Set<string>(((e.profile?.certifications ?? []) as any[]).map((c) => c.file_id).filter(Boolean));
+    for (const [k, v] of Object.entries(sent)) {
+      if (v === undefined) continue;
+      if (k === 'next_of_kin') { const nok: Record<string, any> = { ...(out.next_of_kin ?? {}) }; for (const [nk, nv] of Object.entries(v as Record<string, any>)) this.cleanScalar(nok, nk, nv); if (Object.keys(nok).length) out.next_of_kin = nok; else delete out.next_of_kin; continue; }
+      if (k === 'skills' || k === 'languages') { const list = Array.from(new Set((v as string[]).map((x) => x.trim()).filter(Boolean))); if (list.length) out[k] = list; else delete out[k]; continue; }
+      if (LISTS.includes(k)) {
+        const items: any[] = [];
+        for (const raw of v as any[]) {
+          const it: Record<string, any> = { ...raw, id: raw.id || randomUUID() };
+          for (const f of Object.keys(it)) if (it[f] === '' || it[f] == null) delete it[f];
+          if (k === 'certifications') {
+            if (it.file_ref) { const f = await this.files.attach(it.file_ref, 'employee_document', employeeId, actor); it.file_id = f.id; it.file_name = f.name; it.file_type = f.content_type; }
+            else if (it.file_id && !prevCertFiles.has(it.file_id)) { delete it.file_id; delete it.file_name; delete it.file_type; }
+            delete it.file_ref;
+          }
+          items.push(it);
+        }
+        if (items.length) out[k] = items; else delete out[k];
+        continue;
+      }
+      this.cleanScalar(out, k, v);
+    }
+    await this.db.query(`UPDATE employees SET profile = $2 WHERE id = $1`, [employeeId, JSON.stringify(out)]);
+    await this.audit.record({ action: 'employee.profile_updated', entity: 'employee', entityId: employeeId, meta: { fields: Object.keys(sent), by: actor.id } });
+    return out;
+  }
+
+  /** The employee's photograph: an image the person uploaded. Everyone in the company can see it; only HR can change it. */
+  async setPhoto(employeeId: string, ref: string, actor: AuthUser) {
+    const e: any = await this.db.one(`SELECT id, profile FROM employees WHERE id = $1 FOR UPDATE`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const f = await this.files.assertUsable(ref, actor);
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.content_type)) throw new BadRequestException('The photo must be a PNG, JPG, GIF or WebP picture');
+    await this.files.attach(ref, 'employee_photo', employeeId, actor);
+    await this.db.query(`UPDATE employees SET profile = $2 WHERE id = $1`, [employeeId, JSON.stringify({ ...(e.profile ?? {}), photo_file_id: f.id })]);
+    await this.audit.record({ action: 'employee.photo_set', entity: 'employee', entityId: employeeId, meta: { by: actor.email } });
+    return { photo_file_id: f.id };
+  }
+
+  async removePhoto(employeeId: string, actor: AuthUser) {
+    const e: any = await this.db.one(`SELECT id, profile FROM employees WHERE id = $1 FOR UPDATE`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const { photo_file_id, ...rest } = e.profile ?? {};
+    await this.db.query(`UPDATE employees SET profile = $2 WHERE id = $1`, [employeeId, JSON.stringify(rest)]);
+    await this.audit.record({ action: 'employee.photo_removed', entity: 'employee', entityId: employeeId, meta: { by: actor.email } });
+    return { removed: !!photo_file_id };
   }
 
   // ───────── Protected data: salary, ID, bank (encrypted; HR and executives only) ─────────

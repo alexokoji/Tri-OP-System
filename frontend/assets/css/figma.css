@@ -474,3 +474,24 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
 .vwr-none svg{width:40px;height:40px}.vwr-none b{color:var(--ink)}
 .vwr-meta{margin-top:8px}
 .msg img.pic{cursor:zoom-in}
+
+/* ---------- pictures of people ---------- */
+.av.photo{position:relative;overflow:hidden}
+.av.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.profpic{position:relative;width:132px;height:132px;border-radius:50%;overflow:hidden;flex:none;background:var(--icon-bg);color:var(--icon-fg);display:grid;place-items:center;font-size:40px;font-weight:700;box-shadow:var(--card-shadow)}
+.profpic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.profpic.clk{cursor:zoom-in}
+.prof-hero{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-bottom:18px}
+.prof-hero .who{min-width:0}
+.prof-hero h2{font-size:clamp(22px,3vw,30px);letter-spacing:-.03em;font-weight:800;margin:0 0 4px}
+.prof-hero .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.prof-hero .pacts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tagrow{display:flex;gap:6px;flex-wrap:wrap}
+.lrow .rt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+/* the initials give way to the picture once it has loaded */
+.profpic.has-img>span{visibility:hidden}
+.av.has-img{color:transparent}
+/* rows with several buttons (certifications): the buttons wrap below the text instead of squeezing it */
+.lrow.wrapr{flex-wrap:wrap}
+.lrow.wrapr .lm{flex:1 1 200px;min-width:0}
+.lrow.wrapr .rt{flex:0 1 auto}

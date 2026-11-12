@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Header, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -15,17 +15,38 @@ import { PayrollService } from './payroll.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const month = z.string().regex(/^\d{4}-\d{2}$/, 'Use YYYY-MM');
+const txt = (n = 200) => z.string().max(n).optional().or(z.literal(''));
+const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional().or(z.literal(''));
+const item = <T extends z.ZodRawShape>(shape: T) => z.object({ id: z.string().max(60).optional(), ...shape });
+/** The profile HR keeps adding to. Lists are sent whole; each item gets an id. */
+const profileShape = z.object({
+  title: txt(20), marital_status: txt(30), nationality: txt(60), state_of_origin: txt(60), lga: txt(80), home_town: txt(80), religion: txt(40), alternate_phone: txt(30), about: txt(3000),
+  next_of_kin: z.object({ name: txt(120), relationship: txt(60), phone: txt(30), email: z.string().email().optional().or(z.literal('')), address: txt(300) }).partial().optional(),
+  languages: z.array(z.string().max(60)).max(30), skills: z.array(z.string().max(80)).max(60),
+  education: z.array(item({ institution: z.string().min(1).max(160), qualification: txt(120), field: txt(120), from_year: txt(4), to_year: txt(4), grade: txt(60) })).max(30),
+  certifications: z.array(item({ name: z.string().min(1).max(160), issuer: txt(160), credential_no: txt(80), issued_on: optDate, expires_on: optDate, file_ref: z.string().max(100).optional(), file_id: z.string().max(60).optional(), file_name: txt(200), file_type: txt(80) })).max(50),
+  work_history: z.array(item({ employer: z.string().min(1).max(160), role: txt(120), from: optDate, to: optDate, reason_left: txt(200), notes: txt(500) })).max(30),
+  referees: z.array(item({ name: z.string().min(1).max(120), company: txt(160), relationship: txt(60), phone: txt(30), email: z.string().email().optional().or(z.literal('')) })).max(10),
+  custom: z.array(item({ label: z.string().min(1).max(80), value: txt(1000) })).max(60),
+}).partial();
+class ProfileDto extends createZodDto(profileShape) {}
+class PhotoDto extends createZodDto(z.object({ file_ref: z.string().min(3).max(100) })) {}
+const medicalShape = z.object({
+  blood_group: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', '']).optional(), genotype: z.enum(['AA', 'AS', 'AC', 'SS', 'SC', '']).optional(),
+  allergies: txt(500), conditions: txt(800), medications: txt(500), disability: txt(300), hmo_provider: txt(120), hmo_number: txt(60), doctor_name: txt(120), doctor_phone: txt(30), last_checkup: optDate, notes: txt(1000),
+}).partial();
 const employeeShape = {
   full_name: z.string().min(2), personal_email: z.string().email().optional(), phone: z.string().optional(), date_of_birth: date.optional(), gender: z.string().optional(),
   address: z.string().optional(), job_title: z.string().optional(), grade: z.string().optional(), employment_type: z.enum(['full_time', 'part_time', 'contract', 'intern']).optional(),
   department_id: z.string().uuid().nullable().optional(), line_manager_id: z.string().uuid().nullable().optional(), work_location: z.string().optional(),
+  profile: profileShape.optional(),
   user_id: z.string().uuid().nullable().optional(), emergency_contact: z.object({ name: z.string().optional(), phone: z.string().optional(), relationship: z.string().optional() }).optional(),
 };
 class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: date })) {}
 class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date }).partial()) {}
 class SensitiveDto extends createZodDto(z.object({
   salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
-  account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(),
+  account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(), medical: medicalShape.optional(),
 }).refine((o) => Object.keys(o).length > 0, 'Nothing to update')) {}
 class DisciplinaryDto extends createZodDto(z.object({ kind: z.enum(['query', 'warning', 'final_warning', 'suspension', 'other']), occurred_on: date, summary: z.string().min(5) })) {}
 class DocumentDto extends createZodDto(z.object({
@@ -72,7 +93,7 @@ export class HrController {
     const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
     return { data: await this.db.rows(
       `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id,
-              e.phone, e.personal_email, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
+              e.phone, e.personal_email, e.profile->>'photo_file_id' AS photo_file_id, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
          FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
         WHERE ${w.join(' AND ')} ORDER BY e.full_name LIMIT ${limit} OFFSET ${offset}`, p) };
   }
@@ -100,6 +121,17 @@ export class HrController {
     ]);
     return { ...e, direct_reports: reports, checklists };
   }
+
+  /** Saves parts of the profile (personal details, next of kin, education, certifications, work history, referees, skills, extra information). */
+  @Put('employees/:id/profile') @Can('hr', 'edit')
+  async setProfile(@Param('id') id: string, @Body() dto: ProfileDto, @CurrentUser() u: AuthUser) { return { profile: await this.hr.setProfile(id, dto as any, u) }; }
+
+  /** The photograph: upload the picture with POST /files, then send its reference here. */
+  @Put('employees/:id/photo') @Can('hr', 'edit')
+  setPhoto(@Param('id') id: string, @Body() dto: PhotoDto, @CurrentUser() u: AuthUser) { return this.hr.setPhoto(id, dto.file_ref, u); }
+
+  @Delete('employees/:id/photo') @Can('hr', 'edit')
+  removePhoto(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.hr.removePhoto(id, u); }
 
   @Patch('employees/:id') @Can('hr', 'edit')
   updateEmployee(@Param('id') id: string, @Body() dto: EmployeePatchDto, @CurrentUser() u: AuthUser) { return this.hr.updateEmployee(id, dto, u.id); }

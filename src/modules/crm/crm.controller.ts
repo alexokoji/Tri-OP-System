@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, NotFoundException, Param, Patch, Post, Query, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, NotFoundException, Param, Patch, Post, Put, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -8,6 +8,7 @@ import { decryptJson, encryptJson } from '../../common/crypto';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
+import { FilesService } from '../../platform/files/files.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { CrmService } from './crm.service';
 
@@ -52,6 +53,7 @@ const clientShape = z.object({
 });
 class ClientDto extends createZodDto(clientShape) {}
 /** kyc: document name -> verified */
+class FileRefDto extends createZodDto(z.object({ file_ref: z.string().min(3).max(100) })) {}
 class ClientPatchDto extends createZodDto(clientShape.partial().extend({ kyc: z.record(z.string(), z.boolean()).optional() })) {}
 /** Clients carry their address and KYC checklist in the kyc document ({ address, docs }); there is no separate column. */
 const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address, c.profile`;
@@ -77,7 +79,11 @@ function mergeProfile(stored: Record<string, any>, sent: Record<string, any>): R
 
 @ApiTags('CRM') @ApiBearerAuth() @Controller()
 export class CrmController {
-  constructor(private db: DbService, private svc: CrmService, private policy: PolicyService, private audit: AuditService) {}
+  constructor(private db: DbService, private svc: CrmService, private policy: PolicyService, private audit: AuditService, private files: FilesService) {
+    // A client's photograph is seen by everyone who can see clients; the NIN document only by people who may edit clients
+    this.files.registerOwner('client_photo', async (user) => this.policy.can(user, 'crm', 'view'));
+    this.files.registerOwner('client_nin_document', async (user) => this.policy.can(user, 'crm', 'edit'));
+  }
 
   private async scopedLead(u: AuthUser, id: string, action: string) {
     const scope = this.policy.require(u, 'crm', action);
@@ -255,6 +261,53 @@ export class CrmController {
     /* the audit trail records which profile fields changed, never the identification numbers */
     await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, before: { ...before, profile: undefined }, after: { ...after, profile: undefined }, meta: dto.profile ? { profile_fields: Object.keys(dto.profile) } : undefined });
     return after;
+  }
+
+  /** The client's photograph (the passport picture they sent). Upload it with POST /files, then send its reference here. */
+  @Put('clients/:id/photo') @Can('crm', 'edit')
+  async setClientPhoto(@Param('id') id: string, @Body() dto: FileRefDto, @CurrentUser() u: AuthUser) {
+    const c = await this.db.one<any>(`SELECT id, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!c) throw new NotFoundException('Client not found');
+    const f = await this.files.assertUsable(dto.file_ref, u);
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(f.content_type)) throw new BadRequestException('The photograph must be a PNG, JPG, GIF or WebP picture');
+    await this.files.attach(dto.file_ref, 'client_photo', id, u);
+    await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(c.profile ?? {}), photo_file_id: f.id })]);
+    await this.audit.record({ action: 'client.photo_set', entity: 'client', entityId: id });
+    return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+  }
+
+  @Delete('clients/:id/photo') @Can('crm', 'edit')
+  async removeClientPhoto(@Param('id') id: string) {
+    const c = await this.db.one<any>(`SELECT id, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!c) throw new NotFoundException('Client not found');
+    const { photo_file_id, ...rest } = c.profile ?? {};
+    await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify(rest)]);
+    await this.audit.record({ action: 'client.photo_removed', entity: 'client', entityId: id });
+    return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+  }
+
+  /** The scan or photo of the client's NIN slip or card. Kept private to people who may edit clients; every download is written to the audit trail. */
+  @Put('clients/:id/nin-document') @Can('crm', 'edit')
+  async setNinDocument(@Param('id') id: string, @Body() dto: FileRefDto, @CurrentUser() u: AuthUser) {
+    const c = await this.db.one<any>(`SELECT id, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!c) throw new NotFoundException('Client not found');
+    const f = await this.files.assertUsable(dto.file_ref, u);
+    if (!/^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(f.content_type)) throw new BadRequestException('The NIN document must be a PDF or a picture (PNG, JPG, GIF or WebP)');
+    await this.files.attach(dto.file_ref, 'client_nin_document', id, u);
+    const doc = { file_id: f.id, name: f.name, content_type: f.content_type, size_bytes: f.size_bytes, added_at: new Date().toISOString() };
+    await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(c.profile ?? {}), nin_doc: doc })]);
+    await this.audit.record({ action: 'client.nin_document_set', entity: 'client', entityId: id, meta: { name: f.name } });
+    return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+  }
+
+  @Delete('clients/:id/nin-document') @Can('crm', 'edit')
+  async removeNinDocument(@Param('id') id: string) {
+    const c = await this.db.one<any>(`SELECT id, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!c) throw new NotFoundException('Client not found');
+    const { nin_doc, ...rest } = c.profile ?? {};
+    await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify(rest)]);
+    await this.audit.record({ action: 'client.nin_document_removed', entity: 'client', entityId: id });
+    return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
   }
 
   @Delete('clients/:id') @Can('crm', 'delete')

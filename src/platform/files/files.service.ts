@@ -74,7 +74,7 @@ export class FilesService {
     let data: Buffer;
     try { data = await this.storage.provider.get(r.storage_key); } catch (e) { if (e instanceof StorageNotFound) throw new NotFoundException('The stored file is missing'); throw e; }
     if (createHash('sha256').update(data).digest('hex') !== r.sha256) throw new ConflictException('The stored file does not match its record and was not sent');
-    if (r.owner_type === 'employee_document') await this.audit.record({ action: 'file.downloaded', entity: 'file', entityId: id, meta: { owner_type: r.owner_type, owner_id: r.owner_id } });
+    if (['employee_document', 'client_nin_document'].includes(r.owner_type)) await this.audit.record({ action: 'file.downloaded', entity: 'file', entityId: id, meta: { owner_type: r.owner_type, owner_id: r.owner_id } });
     return { data, name: r.name, contentType: r.content_type as string };
   }
 

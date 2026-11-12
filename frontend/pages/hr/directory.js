@@ -12,37 +12,52 @@ function hrDirectory() {
     tile({ cls: '', ic: 'calendar', title: 'Away today', value: away, sub: away ? 'On approved leave' : 'Everyone is in' }),
     tile({ cls: 'dark', ic: 'clipboard', title: 'Checklists open', value: lists, sub: 'Onboarding and offboarding in progress', href: '#/hr/onboarding' }),
   ]) + `<div class="pp-bar">${pplChips('emps', '', [['', 'All', all.length]].concat(sts.map(s => [s, s, cnt(s)])), cur, 'empStatus')}</div>`
-    + table({ id: 'emps', title: 'Staff directory', rows, ph: 'Search staff', sort: { k: 'name', dir: 1 }, onRow: e => openEmployee(e.id), filters: [{ k: 'dept', l: 'Department', o: DB.q('depts').map(d => d.name), get: e => e.dept }], empty: 'No staff match. Try another filter.', cols: [{ k: 'name', l: 'Employee', r: e => pplWho(e.name, e.title), x: e => e.name }, { k: 'dept', l: 'Department' }, { k: 'mgr', l: 'Line manager', r: e => e.mgr && e.mgr !== '—' ? esc(e.mgr) : '<span class="pill mute">No manager</span>', x: e => e.mgr }, { k: 'grade', l: 'Grade', r: e => e.grade ? `<span class="tag">${esc(e.grade)}</span>` : '—', x: e => e.grade }, { k: 'start', l: 'Started', r: e => fmtDate(e.start), sv: e => e.start }, { k: 'status', l: 'Status', r: e => spill(e.status, EMP_TONE[e.status] ?? ''), x: e => e.status }] });
+    + table({ id: 'emps', title: 'Staff directory', rows, ph: 'Search staff', sort: { k: 'name', dir: 1 }, onRow: e => openEmployee(e.id), filters: [{ k: 'dept', l: 'Department', o: DB.q('depts').map(d => d.name), get: e => e.dept }], empty: 'No staff match. Try another filter.', cols: [{ k: 'name', l: 'Employee', r: e => pplWho(e.name, e.title, e.photo ? photoAvatar(e.name, e.photo, 'pp-photo') : undefined), x: e => e.name }, { k: 'dept', l: 'Department' }, { k: 'mgr', l: 'Line manager', r: e => e.mgr && e.mgr !== '—' ? esc(e.mgr) : '<span class="pill mute">No manager</span>', x: e => e.mgr }, { k: 'grade', l: 'Grade', r: e => e.grade ? `<span class="tag">${esc(e.grade)}</span>` : '—', x: e => e.grade }, { k: 'start', l: 'Started', r: e => fmtDate(e.start), sv: e => e.start }, { k: 'status', l: 'Status', r: e => spill(e.status, EMP_TONE[e.status] ?? ''), x: e => e.status }] });
 }
-async function openEmployee(id) {
-  const rec = DB.get('employees', id); if (rec && !rec.limited) await loadEmployeeDetail(id);
-  openDrawer(() => {
-    const e = DB.get('employees', id); if (!e) return null; const w = hrW(); const sens = hrSens(); const u = userById(e.userId); const apps = DB.q('appraisals').filter(a => a.userId === e.userId); const vault = DB.q('vault').filter(v => v.empId === id);
-    const fields = [{ n: 'name', l: 'Full name' }, { n: 'title', l: 'Role' }, { n: 'dept', l: 'Department', t: 'select', o: DB.q('depts').map(d => d.name), blank: false, half: true }, { n: 'grade', l: 'Grade', half: true }, { n: 'manager', l: 'Line manager', t: 'select', o: coUsers().map(x => [x.id, x.name]), blank: 'None' }, { n: 'start', l: 'Employment start', t: 'date', half: true }, { n: 'status', l: 'Status', t: 'select', blank: false, o: ['Active', 'On leave', 'Exited'], half: true }, { n: 'phone', l: 'Phone', t: 'tel', half: true }, { n: 'email', l: 'Email', t: 'email', half: true }];
-    const rec = w ? autoForm('employees', id, fields, e) : pplKv([['Department', esc(e.dept)], ['Line manager', esc(userName(e.manager))], ['Grade', esc(e.grade)], ['Started', fmtDate(e.start)], ['Phone', esc(e.phone)], ['Email', esc(e.email)]]);
-    const docs = vault.length ? vault.filter(v => !v.restricted || sens || e.userId === SESS.uid).map(v => lrow({ ic: 'file', title: esc(v.name), sub: esc(v.type || ''), right: v.expiry ? spill('Expires ' + fmtDate(v.expiry), v.expiry <= addDays(today(), 30) ? 'warn' : 'mute') : '' })).join('') || pplEmpty('None visible to you.', 'lock') : pplEmpty('No documents yet.', 'file');
-    const disc = (e.disciplinary || []).map(d => lrow({ ic: 'flag', tone: 'sage', title: esc(d.note), sub: fmtDate(d.date) })).join('') || pplEmpty('None on file.', 'check');
-    return { title: esc(e.name), body: `<div class="pp-hero">${pplLead(e.name, 'lg')}<div><b>${esc(e.title)}</b><div class="chips">${spill(e.dept || 'No department', 'mute')}${spill(e.status, EMP_TONE[e.status] ?? '')}${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ''}</div></div></div>
-    ${pplSec('Employee record', rec, 'user')}
-    ${pplSec('Emergency contact', sens || e.userId === SESS.uid ? pplKv([['Name', esc(e.emergency?.name)], ['Relationship', esc(e.emergency?.rel)], ['Phone', esc(e.emergency?.phone)]]) : pplEmpty('Visible to HR and the employee.', 'lock'), 'phone')}
-    ${pplSec('Restricted records', sens ? (w ? autoForm('employees', id + '|s', [{ n: 'salary', l: 'Monthly salary (₦)', t: 'money', half: true }, { n: 'nin', l: 'National ID number', half: true }, { n: 'leaveAllow', l: 'Annual leave days', t: 'number', half: true }], e) : pplKv([['Salary', money(e.salary)], ['National ID', esc(e.nin)]])) + `<div class="pp-sub-h">Disciplinary record</div>${disc}${w ? `<div class="pp-actions" style="margin-top:10px"><button class="btn sm" data-act="emp.disc" data-id="${id}">${icon('plus', 'sm')} Add note</button></div>` : ''}` : pplEmpty('Salary, ID and disciplinary records are visible only to HR and executives.', 'lock'), 'shield')}
-    ${pplSec('Documents', docs, 'file')}
-    ${pplSec('Training history', trainingHtml(e), 'cap')}
-    ${pplSec('Appraisals', apps.map(a => lrow({ ic: 'trophy', title: esc(a.cycle), right: spill(a.status) })).join('') || pplEmpty('No appraisals yet.', 'trophy'), 'trophy')}`, foot: w ? `<button class="btn" data-act="hr.offboard" data-id="${id}">${icon('logout', 'sm')} Start offboarding</button>` : '<button class="btn" data-act="ov.close">Close</button>' };
-  }, { wide: true });
-}
+/* A person's record is a full page (see profile.js). */
+function openEmployee(id) { location.hash = '#/hr/employee/' + id; }
 ACT['emp.disc'] = el => askText('Disciplinary note', 'Note', n => { const id = el.dataset.id; apiAct(async () => { await API.post('/hr/employees/' + id + '/disciplinary', { kind: 'other', occurred_on: today(), summary: n }); await loadEmployeeDetail(id); }, { reload: ['employees'], ok: 'Note added' }); });
 const SYS_ROLE = { staff: 'staff', hod: 'head_of_department', finance: 'finance_officer', hr: 'hr_officer' };
-ACT['emp.new'] = () => openForm({ title: 'Add employee', fields: [{ n: 'name', l: 'Full name', req: true }, { n: 'email', l: 'Work email', t: 'email', req: true, half: true }, { n: 'phone', l: 'Phone', t: 'tel', half: true }, { n: 'dept', l: 'Department', t: 'select', req: true, o: DB.q('depts').map(d => d.name), half: true }, { n: 'title', l: 'Role', req: true, half: true }, { n: 'manager', l: 'Line manager', t: 'select', o: coUsers().map(x => [x.id, x.name]), half: true }, { n: 'grade', l: 'Grade', half: true }, { n: 'start', l: 'Start date', t: 'date', req: true, v: today() }, { n: 'salary', l: 'Monthly salary (₦)', t: 'money' }, { n: 'role', l: 'System role', t: 'select', blank: false, o: [['staff', 'Staff'], ['hod', 'Head of Department'], ['finance', 'Finance Officer'], ['hr', 'HR Officer']], v: 'staff' }], vals: { role: 'staff', start: today() }, onSubmit: v => {
-  const deptId = DB.q('depts').find(d => d.name === v.dept)?.id; const mgr = v.manager ? empOf(v.manager)?.id : undefined; let login = null;
-  apiAct(async () => {
-    // Only administrators may create logins; otherwise the record is created and an administrator links the login later.
-    if (perm('admin', 'manage_users')) { login = await API.post('/admin/users', { email: v.email, full_name: v.name, phone: v.phone || undefined, role_keys: [SYS_ROLE[v.role] || 'staff'], department_id: deptId }); directory(true); }
-    const e = await API.post('/hr/employees', { full_name: v.name, personal_email: login ? undefined : v.email, phone: v.phone || undefined, department_id: deptId || null, job_title: v.title, line_manager_id: mgr || null, grade: v.grade || 'G3', start_date: v.start, user_id: login ? login.id : undefined });
-    if (v.salary && hrSens()) await API.put('/hr/employees/' + e.id + '/sensitive', { salary_kobo: kobo(v.salary) });
-    await startChecklist(e, 'onboarding');
-  }, { reload: ['employees', 'tasks', 'users'], ok: () => v.name + ' added with an onboarding checklist' + (login ? '' : '. An administrator creates the login.') });
-} });
+ACT['emp.new'] = () => {
+  const sens = hrSens();
+  const fields = [
+    { t: 'sep', l: 'Basic information' },
+    { n: 'name', l: 'Full name', req: true }, { n: 'gender', l: 'Gender', t: 'select', o: ['Male', 'Female', 'Other'], half: true, blank: 'Not stated' }, { n: 'dob', l: 'Date of birth', t: 'date', half: true },
+    { n: 'marital_status', l: 'Marital status', t: 'select', o: EP_MARITAL, half: true, blank: 'Not stated' }, { n: 'nationality', l: 'Nationality', half: true, ph: 'Nigerian' },
+    { n: 'state_of_origin', l: 'State of origin', half: true }, { n: 'address', l: 'Residential address', half: true },
+    { n: 'email', l: 'Work email', t: 'email', req: true, half: true }, { n: 'phone', l: 'Phone', t: 'tel', half: true }, { n: 'alt_phone', l: 'Alternative phone', t: 'tel' },
+    { t: 'sep', l: 'Job' },
+    { n: 'dept', l: 'Department', t: 'select', req: true, o: DB.q('depts').map(d => d.name), half: true }, { n: 'title', l: 'Role', req: true, half: true },
+    { n: 'manager', l: 'Line manager', t: 'select', o: coUsers().map(x => [x.id, x.name]), half: true }, { n: 'grade', l: 'Grade', half: true },
+    { n: 'emp_type', l: 'Employment type', t: 'select', o: EP_TYPES, blank: false, half: true }, { n: 'work_loc', l: 'Work location', half: true, ph: 'Head office, site, remote' },
+    { n: 'start', l: 'Start date', t: 'date', req: true, half: true }, { n: 'role', l: 'System role', t: 'select', blank: false, o: [['staff', 'Staff'], ['hod', 'Head of Department'], ['finance', 'Finance Officer'], ['hr', 'HR Officer']], half: true },
+    { t: 'sep', l: 'Next of kin' },
+    { n: 'k_name', l: 'Full name', half: true }, { n: 'k_rel', l: 'Relationship', half: true }, { n: 'k_phone', l: 'Phone', t: 'tel', half: true }, { n: 'k_address', l: 'Address', half: true },
+    { t: 'sep', l: 'Emergency contact (leave blank to use the next of kin)' },
+    { n: 'e_name', l: 'Name', half: true }, { n: 'e_rel', l: 'Relationship', half: true }, { n: 'e_phone', l: 'Phone', t: 'tel' },
+  ];
+  if (sens) fields.push({ t: 'sep', l: 'Private details (HR and executives only)' }, { n: 'salary', l: 'Monthly salary (₦)', t: 'money', half: true }, { n: 'nin', l: 'National ID number (NIN)', half: true },
+    { n: 'blood', l: 'Blood group', t: 'select', o: EP_BLOOD, half: true, blank: 'Not recorded' }, { n: 'geno', l: 'Genotype', t: 'select', o: EP_GENO, half: true, blank: 'Not recorded' }, { n: 'allergies', l: 'Allergies', half: true }, { n: 'conditions', l: 'Known medical conditions', half: true });
+  openForm({ title: 'Add employee', wide: true, fields, vals: { role: 'staff', start: today(), emp_type: 'full_time' }, onSubmit: v => {
+    const deptId = DB.q('depts').find(d => d.name === v.dept)?.id; const mgr = v.manager ? empOf(v.manager)?.id : undefined; let login = null;
+    const kin = { name: v.k_name, relationship: v.k_rel, phone: v.k_phone, address: v.k_address };
+    const prof = {}; [['marital_status', v.marital_status], ['nationality', v.nationality], ['state_of_origin', v.state_of_origin], ['alternate_phone', v.alt_phone]].forEach(([k, x]) => { if (x) prof[k] = x; });
+    if (Object.values(kin).some(Boolean)) prof.next_of_kin = Object.fromEntries(Object.entries(kin).filter(([, x]) => x));
+    const ec = v.e_name || v.e_phone ? { name: v.e_name, relationship: v.e_rel, phone: v.e_phone } : (v.k_name || v.k_phone ? { name: v.k_name, relationship: v.k_rel, phone: v.k_phone } : null);
+    apiAct(async () => {
+      // Only administrators may create logins; otherwise the record is created and an administrator links the login later.
+      if (perm('admin', 'manage_users')) { login = await API.post('/admin/users', { email: v.email, full_name: v.name, phone: v.phone || undefined, role_keys: [SYS_ROLE[v.role] || 'staff'], department_id: deptId }); directory(true); }
+      const e = await API.post('/hr/employees', { full_name: v.name, personal_email: login ? undefined : v.email, phone: v.phone || undefined, gender: v.gender || undefined, date_of_birth: v.dob || undefined, address: v.address || undefined, employment_type: v.emp_type || undefined, work_location: v.work_loc || undefined, department_id: deptId || null, job_title: v.title, line_manager_id: mgr || null, grade: v.grade || 'G3', start_date: v.start, user_id: login ? login.id : undefined, emergency_contact: ec || undefined, profile: Object.keys(prof).length ? prof : undefined });
+      if (sens) {
+        const s = {}; if (v.salary) s.salary_kobo = kobo(v.salary); if (v.nin) Object.assign(s, { id_type: 'NIN', id_number: v.nin });
+        const med = {}; [['blood_group', v.blood], ['genotype', v.geno], ['allergies', v.allergies], ['conditions', v.conditions]].forEach(([k, x]) => { if (x) med[k] = x; }); if (Object.keys(med).length) s.medical = med;
+        if (Object.keys(s).length) await API.put('/hr/employees/' + e.id + '/sensitive', s);
+      }
+      await startChecklist(e, 'onboarding');
+      return e;
+    }, { reload: ['employees', 'tasks', 'users'], ok: () => v.name + ' added with an onboarding checklist' + (login ? '' : '. An administrator creates the login.') }).then(e => { if (e && e.id) location.hash = '#/hr/employee/' + e.id; });
+  } });
+};
 
 /* HR-09: the person's programmes with their scores, assessment results and certificates, read from Learning and Development when the record is opened. */
 function trainingHtml(e) {

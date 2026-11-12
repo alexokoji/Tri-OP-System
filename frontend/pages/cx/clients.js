@@ -34,7 +34,7 @@ function cxClients() {
   return tiles + sgBar(seg) + table({ id: 'cxclients', title: 'Clients', rows, ph: 'Search by name, phone, email or NIN', sort: { k: 'name', dir: 1 }, onRow: c => go('cx/client/' + c.id),
     filters: [{ k: 'gap', l: 'Record', o: [['nin', 'No NIN'], ['kin', 'No next of kin'], ['tk', 'Open ticket']], get: c => (!c.nin ? 'nin ' : '') + (!c.kinName ? 'kin ' : '') + (c.openTk ? 'tk' : ''), match: (v, g) => g.includes(v) }],
     cols: [
-      { k: 'name', l: 'Client', r: c => `<div class="row">${avatar(c.name, '')}<div class="cellmain"><b>${esc(c.name)}</b><span>${esc(c.phone)}${c.email ? ' · ' + esc(c.email) : ''}</span></div></div>`, x: c => c.name },
+      { k: 'name', l: 'Client', r: c => `<div class="row">${photoAvatar(c.name, cxcP(c).photo_file_id)}<div class="cellmain"><b>${esc(c.name)}</b><span>${esc(c.phone)}${c.email ? ' · ' + esc(c.email) : ''}</span></div></div>`, x: c => c.name },
       { k: 'occupation', l: 'Occupation', r: c => c.occupation ? esc(c.occupation) : '<span class="muted">—</span>', x: c => c.occupation },
       { k: 'nin', l: 'NIN', r: c => c.nin ? `<code>${esc(c.nin)}</code>` : '<span class="pill mute">Not on record</span>', x: c => c.nin },
       { k: 'kinName', l: 'Next of kin', r: c => c.kinName ? `<div class="cellmain"><b>${esc(c.kinName)}</b><span>${esc(c.kinPhone || '')}</span></div>` : '<span class="pill mute">Not on record</span>', x: c => c.kinName },
@@ -129,11 +129,30 @@ function cxClientPage(id) {
   const cards = [
     card('Basic information', kv([['Title', v(p.title)], ['Full name', v(c.name)], ['Gender', p.gender ? esc(capWords(p.gender)) : dash], ['Date of birth', p.date_of_birth ? esc(fmtDate(p.date_of_birth)) + (age !== '' ? ` <span class="muted">(${age} years)</span>` : '') : dash], ['Marital status', v(p.marital_status)], ['Nationality', v(p.nationality)], ['State of origin', v(p.state_of_origin)], ['Occupation', v(p.occupation)], ['Employer or business', v(p.employer)]]), { ic: 'user' }),
     card('Contact', kv([['Phone', v(c.phone)], ['Alternative phone', v(p.alternate_phone)], ['Email', v(c.email)], ['Residential address', v(c.address)], ['Assigned officer', v(userName(c.officer))]]), { ic: 'phone' }),
-    card('Identification', kv([['NIN', p.has_nin ? `<code>${esc(p.nin_masked)}</code>` : '<span class="pill mute">Not on record</span>'], [p.id_type || 'Other ID', p.id_number_masked ? `<code>${esc(p.id_number_masked)}</code>` : dash]]) + (p.has_nin || p.id_number_masked ? (w ? `<div style="margin-top:12px"><button class="btn sm" data-act="cxc.nin" data-id="${id}">${icon('eye', 'sm')} Show Full NIN</button><span class="small muted" style="margin-left:10px">Each view is recorded in the audit log.</span></div>` : '') : (w ? `<p class="small muted" style="margin-top:10px">Use Edit Client to add the NIN.</p>` : '')), { ic: 'shield' }),
+    card('Identification', kv([['NIN', p.has_nin ? `<code>${esc(p.nin_masked)}</code>` : '<span class="pill mute">Not on record</span>'], [p.id_type || 'Other ID', p.id_number_masked ? `<code>${esc(p.id_number_masked)}</code>` : dash]]) + cxcNinDoc(c, w) + (p.has_nin || p.id_number_masked ? (w ? `<div style="margin-top:12px"><button class="btn sm" data-act="cxc.nin" data-id="${id}">${icon('eye', 'sm')} Show Full NIN</button><span class="small muted" style="margin-left:10px">Each view is recorded in the audit log.</span></div>` : '') : (w ? `<p class="small muted" style="margin-top:10px">Use Edit Client to add the NIN.</p>` : '')), { ic: 'shield' }),
     card('Next of kin', kv([['Full name', v(k.name)], ['Relationship', v(k.relationship)], ['Phone', v(k.phone)], ['Email', v(k.email)], ['Address', v(k.address)]]), { ic: 'users' }),
     card('Notes', p.notes ? `<p style="white-space:pre-wrap">${esc(p.notes)}</p>` : emptyState('No notes yet.', 'file'), { ic: 'file' }),
     card('Purchases', ss.length ? ss.map(s => lrow({ ic: 'receipt', title: esc(s.no) + ' · ' + esc((s.plotIds || []).map(i => plotLabel(DB.get('plots', i))).join('; ')), sub: fmtDate(s.date) + ' · ' + money(s.paid) + ' of ' + money(s.total), right: spill(s.status), href: '#/crm/sales' })).join('') : emptyState('No purchases yet.', 'estate'), { ic: 'estate' }),
     card('Tickets', tks.length ? tks.slice(0, 10).map(t => lrow({ ic: 'headset', title: esc(t.subject), sub: esc(t.no) + ' · ' + esc(t.category || ''), right: spill(t.status), href: `#/cx/tickets?t=${t.id}` })).join('') : emptyState('No tickets for this client.', 'headset'), { ic: 'headset' })
   ];
-  return sgPage('cx pg-sales-cx-client', pageHead({ title: esc(c.name), sub: esc(c.phone) + (c.email ? ' · ' + esc(c.email) : ''), acts }) + tiles + `<div class="grid g2" style="align-items:start"><div class="stack">${cards[0]}${cards[2]}${cards[4]}</div><div class="stack">${cards[1]}${cards[3]}${cards[5]}${cards[6]}</div></div>`);
+  const hero = `<div class="prof-hero">${profilePic(c.name, p.photo_file_id)}<div class="who"><h2>${esc(c.name)}</h2><div class="small muted">${p.occupation ? esc(p.occupation) + (p.employer ? ' · ' + esc(p.employer) : '') : 'Client'}</div><div class="pacts">${w ? `<button class="btn sm" data-act="cxc.photo" data-id="${id}">${icon('upload', 'sm')} ${p.photo_file_id ? 'Change Photo' : 'Upload Photo'}</button>` : ''}${w && p.photo_file_id ? `<button class="btn sm" data-act="cxc.photo.rm" data-id="${id}">${icon('trash', 'sm')} Remove Photo</button>` : ''}</div></div></div>`;
+  return sgPage('cx pg-sales-cx-client', pageHead({ title: esc(c.name), sub: esc(c.phone) + (c.email ? ' · ' + esc(c.email) : ''), acts }) + hero + tiles + `<div class="grid g2" style="align-items:start"><div class="stack">${cards[0]}${cards[2]}${cards[4]}</div><div class="stack">${cards[1]}${cards[3]}${cards[5]}${cards[6]}</div></div>`);
 }
+
+/* The client's photograph (the passport picture they sent) and the copy of their NIN slip: uploaded from the client's page, viewed in the document viewer. */
+const cxcNinDoc = (c, w) => {
+  const d = cxcP(c).nin_doc;
+  if (!d) return `<div class="sec-nin">${w ? `<button class="btn sm" data-act="cxc.ninfile" data-id="${c.id}">${icon('upload', 'sm')} Upload NIN Document</button><span class="small muted" style="margin-left:10px">A scan or photo of the NIN slip or card (PDF or picture).</span>` : '<span class="small muted">No NIN document on file.</span>'}</div>`;
+  return `<div class="sec-nin" style="margin-top:12px">${lrow({ ic: 'file', title: esc(d.name), sub: 'NIN document · ' + Math.max(1, Math.round((d.size_bytes || 0) / 1024)) + ' KB · added ' + fmtDate(isoDate(Date.parse(d.added_at))), right: `<button class="btn sm" data-act="file.view" data-url="/files/${esc(d.file_id)}/download" data-name="${esc(d.name)}" data-type="${esc(d.content_type || '')}">${icon('eye', 'sm')} View</button>` + (w ? `<button class="btn sm" data-act="cxc.ninfile" data-id="${c.id}">${icon('upload', 'sm')} Replace</button><button class="btn sm" data-act="cxc.ninfile.rm" data-id="${c.id}" aria-label="Remove the NIN document">${icon('trash', 'sm')}</button>` : '') })}</div>`;
+};
+ACT['cxc.photo'] = async el => {
+  const id = el.dataset.id; const f = await uploadPicked(await pickFile('image/png,image/jpeg,image/gif,image/webp')); if (!f) return;
+  const old = cxcP(DB.get('clients', id)).photo_file_id;
+  apiAct(() => API.put('/clients/' + id + '/photo', { file_ref: f.ref }), { reload: ['clients'], ok: 'Photo saved' }).then(r => { if (r && old) forgetImg(old); });
+};
+ACT['cxc.photo.rm'] = el => confirmDlg('Remove this client\'s photograph?', () => { const id = el.dataset.id; apiAct(() => API.del('/clients/' + id + '/photo'), { reload: ['clients'], ok: 'Photo removed' }); }, { title: 'Remove photo', yes: 'Remove', danger: true });
+ACT['cxc.ninfile'] = async el => {
+  const id = el.dataset.id; const f = await uploadPicked(await pickFile('application/pdf,image/png,image/jpeg,image/gif,image/webp')); if (!f) return;
+  apiAct(() => API.put('/clients/' + id + '/nin-document', { file_ref: f.ref }), { reload: ['clients'], ok: 'NIN document saved' });
+};
+ACT['cxc.ninfile.rm'] = el => confirmDlg('Remove the NIN document from this client\'s record?', () => { const id = el.dataset.id; apiAct(() => API.del('/clients/' + id + '/nin-document'), { reload: ['clients'], ok: 'NIN document removed' }); }, { title: 'Remove NIN document', yes: 'Remove', danger: true });
