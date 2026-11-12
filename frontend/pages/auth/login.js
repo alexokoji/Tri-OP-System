@@ -20,7 +20,6 @@ function loginPage() {
       <button class="btn dark go" type="submit"><span>Sign in</span>${icon('chevr')}</button>
     </form>
     <p class="help">Executive, Finance, HR and Admin roles also confirm with a code from an authenticator app.<br>Forgot your password? Ask your administrator to reset it.</p>
-    <div class="alt"><a class="btn" href="#/f/form-a">${icon('share', 'sm')} Realtor registration (Form A)</a></div>
   </div><div id="demo-accts">${demoCards()}</div><div class="foot">TRC-OPS-SPEC-001 · Secure sign-in</div></div></main></div>`;
 }
 function demoCards() {
