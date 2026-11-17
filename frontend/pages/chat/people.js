@@ -4,21 +4,22 @@
 const personPic = (u, cls = '') => `<div class="profpic sm ${cls}"><span>${esc(initials(u.name))}</span>${u.photo ? `<img data-auth-src="/files/${esc(u.photo)}/download" alt="${esc(u.name)}">` : ''}</div>`;
 const dirPeople = () => coUsers().filter(u => !u.off).sort(by(u => u.name));
 
-function chatPeople() {
+/* The directory is a pop-up inside Tri-Connect (open it from "Directory" in the channel list). Pressing a person opens their details in a drawer. */
+function dirList() {
   const all = dirPeople(); const q = (UI.dirQ || '').toLowerCase(); const dep = UI.dirDept || '';
   const list = all.filter(u => (!dep || u.dept === dep) && (!q || [u.name, u.title, u.dept, u.email].some(x => String(x || '').toLowerCase().includes(q))));
-  const depts = uniq(all.map(u => u.dept).filter(Boolean)).sort();
-  const card_ = u => `<div class="pcard" data-act="dir.open" data-id="${u.id}" role="button" tabindex="0">
-    ${personPic(u)}<span class="pdot ${presence(u.id) === 'online' ? 'on' : ''}" title="${presence(u.id) === 'online' ? 'Online' : ''}"></span>
-    <b>${esc(u.name)}</b><span class="ptitle">${esc(u.title || '')}</span>${u.dept ? `<span class="pill mute nodot">${esc(u.dept)}</span>` : ''}
-    <div class="pq"><button class="iconbtn" data-act="dir.msg" data-id="${u.id}" aria-label="Message ${esc(u.name)}" title="Message">${icon('chat', 'sm')}</button><button class="iconbtn" data-act="dir.call" data-id="${u.id}" aria-label="Call ${esc(u.name)}" title="Call">${icon('phone', 'sm')}</button></div></div>`;
-  const body = `<div class="pp-bar"><label class="chip" style="flex:1;max-width:360px">${icon('search', 'sm')}<input id="dirq" type="search" placeholder="Search by name, role or department" value="${esc(UI.dirQ || '')}" aria-label="Search people" data-live="dir.q"></label><label class="chip"><select data-on="dir.dept" aria-label="Department">${opts(depts, dep, 'All departments')}</select></label><span class="sp"></span><a class="btn" href="#/chat">${icon('chat', 'sm')} Back To Messages</a></div>
-    <p class="small muted" style="margin:6px 4px 12px">${list.length} ${list.length === 1 ? 'person' : 'people'}${dep ? ' in ' + esc(dep) : ''}</p>
-    <div class="people-grid">${list.map(card_).join('') || emptyState('No one matches that search.', 'users')}</div>`;
-  return pplPage('pg-chat pg-people', pageHead({ title: 'Directory', sub: 'Everyone at ' + esc(company().name) + '. Open a person for their details, or message or call them.' }) + body);
+  const row = u => `<div class="dirrow" data-act="dir.open" data-id="${u.id}" role="button" tabindex="0">${personPic(u, 'xs')}<span class="pdot ${presence(u.id) === 'online' ? 'on' : ''}"></span><div class="dm"><b>${esc(u.name)}</b><span>${esc(u.title || '')}${u.dept ? ' · ' + esc(u.dept) : ''}</span></div><div class="pq"><button class="iconbtn" data-act="dir.msg" data-id="${u.id}" aria-label="Message ${esc(u.name)}" title="Message">${icon('chat', 'sm')}</button><button class="iconbtn" data-act="dir.call" data-id="${u.id}" aria-label="Call ${esc(u.name)}" title="Call">${icon('phone', 'sm')}</button></div></div>`;
+  return `<p class="small muted" style="margin:0 2px 10px">${list.length} ${list.length === 1 ? 'person' : 'people'}${dep ? ' in ' + esc(dep) : ''}</p><div class="dirgrid">${list.map(row).join('') || emptyState('No one matches that search.', 'users')}</div>`;
 }
-ACT['dir.q'] = el => { UI.dirQ = el.value; clearTimeout(ACT._dirT); ACT._dirT = setTimeout(() => { const pos = el.selectionStart; render(); const n = $('#dirq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 200); };
-ACT['dir.dept'] = el => { UI.dirDept = el.value; render(); };
+function dirPop() {
+  UI.dirQ = ''; UI.dirDept = ''; const depts = uniq(dirPeople().map(u => u.dept).filter(Boolean)).sort();
+  openModal({ title: 'Directory', wide: true, live: false, body: `<div class="row" style="gap:10px;margin-bottom:12px"><label class="chip" style="flex:1">${icon('search', 'sm')}<input id="dirq" type="search" placeholder="Search by name, role or department" aria-label="Search people" data-live="dir.q" autocomplete="off"></label><label class="chip"><select data-on="dir.dept" aria-label="Department">${opts(depts, '', 'All departments')}</select></label></div><div id="dirlist">${dirList()}</div>`, foot: '<button class="btn" data-act="ov.close">Close</button>' });
+  setTimeout(() => { const n = $('#dirq'); if (n) n.focus(); }, 50);
+}
+const dirRepaint = () => { const b = $('#dirlist'); if (b) b.innerHTML = dirList(); };
+ACT['dir.pop'] = () => dirPop();
+ACT['dir.q'] = el => { UI.dirQ = el.value; dirRepaint(); };
+ACT['dir.dept'] = el => { UI.dirDept = el.value; dirRepaint(); };
 
 /* A person: photo, role, contact details; Message and Call; HR profile for people who may see it. */
 function dirOpen(id) {
@@ -32,7 +33,7 @@ function dirOpen(id) {
       foot: '<button class="btn" data-act="ov.close">Close</button>' };
   });
 }
-ACT['dir.open'] = (el, ev) => { if (ev && ev.target.closest('.pq')) return; closeAllOverlays(); dirOpen(el.dataset.id); };
+ACT['dir.open'] = (el, ev) => { if (ev && ev.target.closest('.pq')) return; dirOpen(el.dataset.id); };
 /* Opens (or creates) the one-to-one conversation with a person and goes to it. */
 async function dirConversation(id) {
   const c = await apiAct(() => API.post('/chat/conversations', { user_ids: [id] }), { reload: ['channels', 'messages'], render: false }); if (!c) return null;

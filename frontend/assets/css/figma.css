@@ -508,3 +508,14 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
 .profpic.lg{width:104px;height:104px;font-size:32px}
 .dir-hero{display:flex;align-items:center;gap:18px}
 .dir-hero .dn{font-size:22px;letter-spacing:-.02em}
+/* Directory pop-up in Tri-Connect */
+.dirgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
+.dirrow{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--surface,#f4f6f4);border-radius:16px;cursor:pointer;transition:background .15s,transform .15s}
+.dirrow:hover{transform:translateY(-1px);background:var(--icon-bg)}
+.dirrow .dm{min-width:0;flex:1;display:flex;flex-direction:column}
+.dirrow .dm b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dirrow .dm span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dirrow .pq{display:flex;gap:6px}
+.dirrow .pdot{position:absolute;left:44px;bottom:10px;width:10px;height:10px;border-radius:50%}
+.dirrow .pdot.on{background:#2FB36B;border:2px solid var(--card)}
+.profpic.xs{width:44px;height:44px;font-size:15px;box-shadow:none}
