@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
+import { hashPassword } from '../../platform/auth/password';
 
 /** What an API key may do. Each key carries only the scopes it was given. */
 export const API_SCOPES: { scope: string; label: string }[] = [
@@ -10,8 +11,13 @@ export const API_SCOPES: { scope: string; label: string }[] = [
   { scope: 'sales:read', label: 'Read sales, instalments and payments' },
   { scope: 'clients:read', label: 'Read clients' },
   { scope: 'realtors:read', label: 'Read realtors and their levels' },
+  { scope: 'inspections:read', label: 'Look up an inspection code and read inspections' },
+  { scope: 'inspections:write', label: 'Book inspections (website inspection form)' },
+  { scope: 'clients:write', label: 'Register clients and upload their photo and ID (website client form)' },
+  { scope: 'realtors:write', label: 'Send realtor applications (TARP form)' },
+  { scope: 'sales:write', label: 'Create purchases from an inspection code (Tri-Pay)' },
   { scope: 'leads:write', label: 'Send leads (website forms)' },
-  { scope: 'tickets:write', label: 'Open support tickets' },
+  { scope: 'tickets:write', label: 'Open support tickets (website enquiry form)' },
 ];
 const SCOPE_SET = new Set(API_SCOPES.map((s) => s.scope));
 const RATE = () => Number(process.env.API_RATE_LIMIT || 300);                       // requests a minute for each key
@@ -57,6 +63,28 @@ export class ApiKeysService {
     if (!r) throw new NotFoundException('API key not found');
     await this.audit.record({ action: 'api_key.revoked', entity: 'api_key', entityId: id, meta: { name: r.name } });
     return { id, revoked: true };
+  }
+
+  /** The account integrations act as when they create records (so the audit trail says "Website / Tri-Pay integration"). One per company, never able to sign in. */
+  async serviceActor(): Promise<AuthUser> {
+    const email = 'integration@service.tri-op.invalid';
+    let u: any = await this.db.one(`SELECT id, full_name, department_id FROM users WHERE email = $1`, [email]);
+    if (!u) u = await this.db.one(`INSERT INTO users (company_id, email, full_name, password_hash, is_service) VALUES ($1,$2,'Integration (website and Tri-Pay)',$3,true) RETURNING id, full_name, department_id`, [this.db.companyId, email, await hashPassword(randomBytes(24).toString('base64url') + 'aA1!')]);
+    return { id: u.id, companyId: this.db.companyId, homeCompanyId: this.db.companyId, email, fullName: u.full_name, departmentId: u.department_id ?? null, roles: [], perms: {}, teamIds: [u.id], groupWide: false };
+  }
+
+  /** Checks the key, then runs the work inside the key's company (row security applies as for any user). A write can carry an Idempotency-Key. */
+  async run<T>(auth: string | undefined, apiKey: string | undefined, scope: string, res: any, fn: (ctx: ApiContext) => Promise<T>, idem?: string): Promise<T> {
+    const ctx = await this.authenticate(auth, apiKey, scope);
+    res.setHeader('x-ratelimit-remaining', String(Math.max(0, ctx.remaining)));
+    return this.db.runInTenant(ctx.companyId, undefined, async () => {
+      if (!idem) return fn(ctx);
+      const seen = await this.db.one(`SELECT status, body FROM api_idempotency WHERE key_id = $1 AND idem_key = $2`, [ctx.keyId, idem]);
+      if (seen) { res.setHeader('idempotent-replay', 'true'); res.status(seen.status); return seen.body as T; }
+      const out = await fn(ctx);
+      await this.db.query(`INSERT INTO api_idempotency (key_id, company_id, idem_key, status, body) VALUES ($1,$2,$3,201,$4::jsonb) ON CONFLICT DO NOTHING`, [ctx.keyId, ctx.companyId, idem, JSON.stringify(out)]);
+      return out;
+    });
   }
 
   /** Who is calling? Looks the key up by its hash. Throws 401 for a missing, unknown, revoked or expired key, 403 for a missing scope, 429 past the rate limit. */

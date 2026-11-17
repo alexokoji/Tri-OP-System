@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -6,7 +7,10 @@ import { NotificationsService } from '../../platform/notifications/notifications
 import { MilestonesService } from '../cx/milestones.service';
 import { CrmService } from '../crm/crm.service';
 
-export interface BookInput { lead_id?: string; client_id?: string; estate_id: string; plot_id?: string; date: string; time: string; officer_id?: string; notes?: string }
+export interface BookInput { lead_id?: string; client_id?: string; estate_id: string; plot_id?: string; date: string; time: string; officer_id?: string; notes?: string; mode?: 'physical' | 'virtual'; source?: string; interest_plot_ids?: string[] }
+
+/** Letters and digits that cannot be mistaken for each other when read out or typed (no 0, O, 1, I, L). */
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export type InspectionResult = 'interested' | 'undecided' | 'not_interested';
 
 /** Lagos is UTC+1 all year, so a booked date and time convert to an instant without a time-zone database. */
@@ -25,6 +29,36 @@ export class InspectionsService {
       u.full_name AS officer_name FROM site_inspections i JOIN estates e ON e.id = i.estate_id LEFT JOIN plots p ON p.id = i.plot_id
       LEFT JOIN leads l ON l.id = i.lead_id LEFT JOIN clients c ON c.id = i.client_id LEFT JOIN users u ON u.id = i.officer_id`;
 
+  /** A new inspection code like INS-K7M2-Q9XA. Each inspection has its own, and it never repeats. */
+  async newCode(): Promise<string> {
+    for (let i = 0; i < 20; i++) {
+      const pick = (n: number) => Array.from(randomBytes(n), (b) => CODE_CHARS[b % CODE_CHARS.length]).join('');
+      const code = `INS-${pick(4)}-${pick(4)}`;
+      if (!(await this.db.one(`SELECT 1 FROM site_inspections WHERE inspection_code = $1`, [code]))) return code;
+    }
+    throw new ConflictException('Could not make an inspection code. Try again.');
+  }
+
+  /** Sends the person their code by SMS and by email (whichever contact details we hold). Safe to call again to resend. */
+  async sendCode(id: string): Promise<{ sms: boolean; email: boolean }> {
+    const r: any = await this.db.one(`${this.select} WHERE i.id = $1`, [id]);
+    if (!r) throw new NotFoundException('Inspection not found');
+    const person: any = r.client_id ? await this.db.one(`SELECT id, name, phone_norm, email FROM clients WHERE id = $1`, [r.client_id]) : await this.db.one(`SELECT id, name, phone_norm, email FROM leads WHERE id = $1`, [r.lead_id]);
+    const first = String(person?.name ?? 'there').split(' ')[0];
+    const how = r.mode === 'virtual' ? 'virtual inspection' : 'site inspection';
+    const line = `${r.estate_name}, ${r.scheduled_date} at ${r.scheduled_time} (${how})`;
+    let sms = false, email = false;
+    if (person?.phone_norm) { await this.milestones.queue({ channel: 'sms', to: person.phone_norm, body: `Triconna: your inspection code is ${r.inspection_code} for ${line}. Keep it safe: you will need it to make payment.`, clientId: r.client_id, relatedType: 'inspection_code', relatedId: id }); sms = true; }
+    if (person?.email) {
+      await this.milestones.queue({ channel: 'email', to: person.email, subject: `Your Triconna inspection code ${r.inspection_code}`, clientId: r.client_id, relatedType: 'inspection_code', relatedId: id,
+        body: `Hello ${first},\n\nThank you for booking an inspection with Triconna.\n\nInspection code: ${r.inspection_code}\nEstate: ${r.estate_name}\nWhen: ${r.scheduled_date} at ${r.scheduled_time}\nType: ${how}\n\nKeep this code safe. When you are ready to buy, enter it on the Make payment page: it brings up your details and the plots you chose, and shows that your inspection is done.\n\nTriconna Real Estate` });
+      email = true;
+    }
+    if (sms || email) await this.db.query(`UPDATE site_inspections SET code_sent_at = now() WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'inspection.code_sent', entity: 'inspection', entityId: id, meta: { sms, email } });
+    return { sms, email };
+  }
+
   async get(id: string) {
     const r = await this.db.one(`${this.select} WHERE i.id = $1`, [id]);
     if (!r) throw new NotFoundException('Inspection not found');
@@ -41,23 +75,25 @@ export class InspectionsService {
     if (input.lead_id && !lead) throw new NotFoundException('Lead not found');
     const client = input.client_id ? await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [input.client_id]) : null;
     if (input.client_id && !client) throw new NotFoundException('Client not found');
-    const officer = input.officer_id ?? lead?.assigned_to ?? client?.assigned_officer_id ?? actor.id;
-    if (!(await this.db.one(`SELECT 1 FROM users WHERE id = $1 AND status = 'active'`, [officer]))) throw new BadRequestException('The assigned officer is not an active user');
-    // the same officer cannot be in two places at once
-    const clash = await this.db.one(`SELECT 1 FROM site_inspections WHERE officer_id = $1 AND scheduled_date = $2 AND scheduled_time = $3 AND status = 'scheduled'`, [officer, input.date, input.time]);
+    // A booking made by the website has no person behind it: the lead's officer takes it, or it waits for one to be assigned.
+    const officer = input.officer_id ?? lead?.assigned_to ?? client?.assigned_officer_id ?? (input.source === 'website' ? null : actor.id);
+    if (officer && !(await this.db.one(`SELECT 1 FROM users WHERE id = $1 AND status = 'active'`, [officer]))) throw new BadRequestException('The assigned officer is not an active user');
+    // the same officer cannot be in two places at once (a visitor choosing a time on the website is not refused for it)
+    const clash = officer && input.source !== 'website' ? await this.db.one(`SELECT 1 FROM site_inspections WHERE officer_id = $1 AND scheduled_date = $2 AND scheduled_time = $3 AND status = 'scheduled'`, [officer, input.date, input.time]) : null;
     if (clash) throw new ConflictException('That officer already has an inspection at this time');
 
     const row = await this.db.one(
-      `INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, plot_id, scheduled_date, scheduled_time, officer_id, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [this.db.companyId, input.lead_id ?? null, input.client_id ?? null, input.estate_id, input.plot_id ?? null, input.date, input.time, officer, input.notes ?? null, actor.id]);
+      `INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, plot_id, scheduled_date, scheduled_time, officer_id, notes, created_by, inspection_code, mode, source, interest_plot_ids)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      [this.db.companyId, input.lead_id ?? null, input.client_id ?? null, input.estate_id, input.plot_id ?? null, input.date, input.time, officer, input.notes ?? null, actor.id, await this.newCode(), input.mode ?? 'physical', input.source ?? 'staff', input.interest_plot_ids ?? []]);
     const who = lead?.name ?? client!.name;
     if (lead && ['new', 'contacted'].includes(lead.stage_key)) await this.crm.changeStage(lead.id, 'inspection', `Site inspection booked for ${when(input.date, input.time)}`, actor.id);
     if (lead) await this.db.query(`UPDATE leads SET last_activity_at = now() WHERE id = $1`, [lead.id]);
     await this.db.query(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id) VALUES ($1,$2,$3,'inspection',$4,$5)`,
       [this.db.companyId, lead?.id ?? null, client?.id ?? lead?.client_id ?? null, `Site inspection booked: ${estate.name}, ${when(input.date, input.time)}`, actor.id]);
     await this.audit.record({ action: 'inspection.booked', entity: 'inspection', entityId: row!.id, after: { who, estate: estate.name, date: input.date, time: input.time, officer_id: officer } });
-    if (officer !== actor.id) {
+    await this.sendCode(row!.id);
+    if (officer && officer !== actor.id) {
       await this.notifications.notify([officer], { type: 'inspection.booked', title: `Site inspection booked: ${who}`, body: `${estate.name}, ${when(input.date, input.time)}`, link: { inspection_id: row!.id } });
     }
     return this.get(row!.id);

@@ -1,0 +1,55 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { DbService } from '../../db/db.service';
+import { CLIENT_COLS, registrationChecklist, shapeClient } from '../crm/client-profile';
+import { CatalogService } from './catalog.service';
+
+/**
+ * What an inspection code opens. The website and Tri-Pay hold a code; this returns who it belongs to, what they inspected and chose, their
+ * history, and whether they have inspected (the gate for payment). Identification numbers are only ever shown masked.
+ */
+@Injectable()
+export class InspectionCodesService {
+  constructor(private db: DbService, private catalog: CatalogService) {}
+
+  private static CODE = /^INS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+  async lookup(raw: string) {
+    const code = String(raw || '').trim().toUpperCase();
+    if (!InspectionCodesService.CODE.test(code)) throw new NotFoundException('Unknown inspection code');
+    const i: any = await this.db.one(
+      `SELECT i.*, e.code AS estate_code, e.name AS estate_name, u.full_name AS officer_name FROM site_inspections i JOIN estates e ON e.id = i.estate_id LEFT JOIN users u ON u.id = i.officer_id WHERE i.inspection_code = $1`, [code]);
+    if (!i) throw new NotFoundException('Unknown inspection code');
+
+    const lead: any = i.lead_id ? await this.db.one(`SELECT id, name, phone, email, location, ready_for_inspection, budget_kobo, client_id, source, campaign, created_at FROM leads WHERE id = $1`, [i.lead_id]) : null;
+    const clientId = i.client_id ?? lead?.client_id ?? null;
+    const client: any = clientId ? shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1 AND c.deleted_at IS NULL`, [clientId])) : null;
+    const p = client?.profile ?? {};
+
+    const [history, purchases, estate, plots] = await Promise.all([
+      this.db.rows(
+        `SELECT s.inspection_code AS code, s.status, s.result, s.mode, s.scheduled_date, s.scheduled_time, e.name AS estate_name, e.code AS estate_code, s.completed_at
+           FROM site_inspections s JOIN estates e ON e.id = s.estate_id
+          WHERE s.id <> $1 AND (($2::uuid IS NOT NULL AND s.client_id = $2) OR ($3::uuid IS NOT NULL AND s.lead_id = $3)) ORDER BY s.scheduled_date DESC LIMIT 50`, [i.id, clientId, i.lead_id]),
+      clientId ? this.db.rows(
+        `SELECT s.id, s.sale_no, s.status, s.price_kobo, s.paid_kobo, (s.price_kobo - s.paid_kobo) AS balance_kobo, s.plan_name, s.created_at, pl.plot_number, e.name AS estate_name, e.code AS estate_code
+           FROM sales s JOIN plots pl ON pl.id = s.plot_id JOIN estates e ON e.id = pl.estate_id WHERE s.client_id = $1 ORDER BY s.created_at DESC`, [clientId]) : Promise.resolve([]),
+      this.catalog.estate(i.estate_id),
+      this.catalog.plotsByIds([...new Set([...(i.interest_plot_ids ?? []), ...(i.plot_id ? [i.plot_id] : [])])]),
+    ]);
+
+    const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
+    const inspected = i.status === 'completed';
+    return { data: {
+      code, inspected, can_proceed_to_payment: inspected,
+      inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
+      person: client
+        ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email, address: client.address,
+            profile: { title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null } }
+        : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
+      registration: checklist,
+      estate,
+      chosen_plots: plots,
+      history: { inspections: history, purchases },
+    } };
+  }
+}

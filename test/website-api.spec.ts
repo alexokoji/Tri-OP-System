@@ -1,0 +1,124 @@
+import { boot, Ctx } from './helpers';
+
+const ADMIN = 'admin@triconna.demo', SM = 'sales.manager@triconna.demo', PM = 'property@triconna.demo';
+const future = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNkYPhfz0AEYBxVSF+FAP5FDvcfRYWgAAAAAElFTkSuQmCC', 'base64');
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+
+describe('What the website and Tri-Pay send in', () => {
+  let c: Ctx; let siteKey: string, payKey: string, readKey: string; let estate: any, other: any; let plots: any[];
+  beforeAll(async () => {
+    c = await boot();
+    siteKey = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Triconna.com', scopes: ['inspections:write', 'inspections:read', 'clients:write', 'realtors:write', 'leads:write', 'inventory:read'] })).body.key;
+    payKey = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'sales:read', 'inventory:read'] })).body.key;
+    readKey = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Reader', scopes: ['inventory:read'] })).body.key;
+    const all = (await c.get(PM, '/estates')).body.data; estate = all[0]; other = all[1];
+    plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+  });
+  afterAll(async () => { await c.app.close(); });
+  const post = (key: string, path: string, body: any, idem?: string) => { const r = c.http.post('/api/v1' + path).set('authorization', `Bearer ${key}`); if (idem) r.set('idempotency-key', idem); return r.send(body); };
+  const lookup = (code: string) => c.http.get(`/api/v1/inspection-codes/${code}`).set('authorization', `Bearer ${payKey}`);
+  const outbound = async (id: string) => (await c.db.system(`SELECT channel FROM outbound_messages WHERE related_type = 'inspection_code' AND related_id = $1`, [id])).rows.map((r: any) => r.channel).sort();
+
+  let code1: string, code2: string, clientId: string;
+
+  it('books an inspection from the website form, makes its code and sends it', async () => {
+    expect((await post(readKey, '/inspections', { name: 'Xavier Test', phone: '08040000000', estate_code: estate.code, preferred_date: future(4) })).status).toBe(403);
+    const body = { name: 'Chioma Web', phone: '0804 000 1111', email: 'chioma.web@mail.example', location: 'Port Harcourt', estate_code: estate.code.toLowerCase(), plot_ids: [plots[0].id, plots[1].id], preferred_date: future(4), preferred_time: '11:00', mode: 'virtual' };
+    const r = await post(siteKey, '/inspections', body, 'book-1');
+    expect(r.status).toBe(201);
+    code1 = r.body.data.inspection_code;
+    expect(code1).toMatch(/^INS-/); expect(r.body.data).toMatchObject({ estate: { code: estate.code }, scheduled_date: future(4), scheduled_time: '11:00', mode: 'virtual', code_sent: true });
+    expect(await outbound(r.body.data.inspection_id)).toEqual(['email', 'sms']);
+    // the same click again changes nothing
+    const again = await post(siteKey, '/inspections', body, 'book-1');
+    expect(again.headers['idempotent-replay']).toBe('true'); expect(again.body.data.inspection_code).toBe(code1);
+    // the lead is in Sales & CRM, from the website, with location and readiness
+    const lead = (await c.get(SM, '/leads?q=Chioma%20Web')).body.data;
+    expect(lead).toHaveLength(1); expect(lead[0]).toMatchObject({ source: 'website', location: 'Port Harcourt', ready_for_inspection: true, property_interest: estate.name });
+    // what they chose is held against the code
+    const d = (await lookup(code1)).body.data;
+    expect(d.person).toMatchObject({ type: 'lead', name: 'Chioma Web' }); expect(d.chosen_plots.map((p: any) => p.id).sort()).toEqual([plots[0].id, plots[1].id].sort());
+    expect(d.inspection).toMatchObject({ mode: 'virtual', source: 'website', status: 'scheduled' });
+    // a second inspection for the same person gets a separate code and reuses the lead
+    const second = await post(siteKey, '/inspections', { name: 'Chioma Web', phone: '08040001111', estate_code: other.code, preferred_date: future(9) });
+    code2 = second.body.data.inspection_code; expect(code2).not.toBe(code1);
+    expect((await c.get(SM, '/leads?q=Chioma%20Web')).body.data).toHaveLength(1);
+    expect((await lookup(code2)).body.data.history.inspections.map((x: any) => x.code)).toEqual([code1]);
+    // bad input
+    expect((await post(siteKey, '/inspections', { name: 'Z Z', phone: '08040002222', estate_code: 'NOPE', preferred_date: future(2) })).status).toBe(404);
+    expect((await post(siteKey, '/inspections', { name: 'Z Z', phone: '08040002222', estate_code: estate.code, preferred_date: '2020-01-01' })).status).toBe(400);
+    expect((await post(siteKey, '/inspections', { name: 'Z Z', phone: '08040002222', estate_code: estate.code, preferred_date: future(2), plot_ids: [(await c.get(PM, `/plots?estate_id=${other.id}`)).body.data[0].id] })).status).toBe(400);
+    expect((await post(siteKey, '/inspections', { name: 'Z Z', phone: '08040002222', preferred_date: future(2) })).status).toBe(400);
+  });
+
+  it('takes the client form and the passport photo and ID, and ties them to the inspection', async () => {
+    const form = { name: 'Chioma Web', phone: '08040001111', email: 'chioma.web@mail.example', address: '9 Aba Road', gender: 'female', date_of_birth: '1991-05-05', marital_status: 'Single', nationality: 'Nigerian', state_of_origin: 'Rivers', occupation: 'Nurse',
+      nin: '98765432109', id_type: 'NIN', next_of_kin: { name: 'Ngozi Web', relationship: 'Mother', phone: '08040003333' }, signature_name: 'Chioma Web', terms_accepted: true, inspection_code: code1 };
+    const r = await post(siteKey, '/clients', form);
+    expect(r.status).toBe(201); clientId = r.body.data.id;
+    expect(r.body.data).toMatchObject({ created: true, registration: { identification: true, next_of_kin: true, passport_photo: false, id_document: false, terms_signed: true } });
+    let d = (await lookup(code1)).body.data;
+    expect(d.person).toMatchObject({ type: 'client', id: clientId, name: 'Chioma Web', address: '9 Aba Road' });
+    expect(d.person.profile).toMatchObject({ occupation: 'Nurse', nin_masked: '*******2109' }); expect(JSON.stringify(d)).not.toContain('98765432109');
+    // uploads
+    const up = (path: string, buf: Buffer, name: string) => c.http.post(`/api/v1/clients/${clientId}/${path}`).set('authorization', `Bearer ${siteKey}`).attach('file', buf, name);
+    expect((await up('photo', PDF, 'passport.pdf')).status).toBe(400);                           // a photograph must be a picture
+    expect((await up('photo', PNG, 'passport.png')).body.data.registration.passport_photo).toBe(true);
+    expect((await up('identity-document', PDF, 'nin.pdf')).body.data.registration.id_document).toBe(true);
+    expect((await c.get(SM, `/clients/${clientId}`)).body.profile).toMatchObject({ has_nin: true, nin_doc: { name: 'nin.pdf' } });
+    // sending the form again updates the same client
+    const upd = await post(siteKey, '/clients', { ...form, occupation: 'Doctor' });
+    expect(upd.body.data).toMatchObject({ id: clientId, created: false });
+    expect((await lookup(code1)).body.data.person.profile.occupation).toBe('Doctor');
+    expect((await post(siteKey, '/clients', { name: 'No Code', phone: '08040004444', inspection_code: 'INS-NOPE-NOPE' })).status).toBe(404);
+    expect((await post(siteKey, '/clients', { name: 'Bad Nin', phone: '08040004445', nin: '123' })).status).toBe(400);
+  });
+
+  it('takes a realtor application, once', async () => {
+    const app = { name: 'Tunde Aspirant', phone: '08040005555', email: 'tunde.asp@mail.example', city_state: 'Port Harcourt, Rivers', sales_experience: '1 to 3 years', terms_accepted: true };
+    expect((await post(siteKey, '/realtors/applications', { ...app, terms_accepted: false })).status).toBe(400);
+    const r = await post(siteKey, '/realtors/applications', app);
+    expect(r.status).toBe(201); expect(r.body.data).toMatchObject({ received: true, stage: 'entry_registered', reference: expect.stringMatching(/^[0-9A-F]{8}$/) });
+    const row = (await c.db.system(`SELECT name, home_address, application, source FROM realtors WHERE phone_norm LIKE '%8040005555'`)).rows[0] as any;
+    expect(row).toMatchObject({ name: 'Tunde Aspirant', home_address: 'Port Harcourt, Rivers', source: 'organic' }); expect(row.application).toMatchObject({ form: 'website', sales_experience: '1 to 3 years' });
+    expect((await c.get('rd.manager@triconna.demo', '/realtors?q=Tunde%20Aspirant')).body.data).toHaveLength(1);
+    expect((await post(siteKey, '/realtors/applications', app)).body.data).toEqual({ received: true, already_registered: true });
+    expect((await post(readKey, '/realtors/applications', app)).status).toBe(403);
+  });
+
+  it('turns an inspection code into purchases on Tri-Pay, only after the inspection', async () => {
+    const buy = (body: any, idem?: string) => post(payKey, '/purchases', body, idem);
+    expect((await buy({ inspection_code: 'INS-NOPE-NOPE', plots: [{ plot_id: plots[0].id }] })).status).toBe(404);
+    expect((await buy({ inspection_code: code1, plots: [{ plot_id: plots[0].id }] })).status).toBe(422);          // not inspected yet
+    // the officer records the visit
+    const ins = (await c.get(SM, '/inspections')).body.data.find((i: any) => i.inspection_code === code1);
+    expect((await c.post(SM, `/inspections/${ins.id}/outcome`, { outcome: 'Happy', result: 'interested' })).status).toBeLessThan(300);
+    expect((await lookup(code1)).body.data).toMatchObject({ inspected: true, can_proceed_to_payment: true });
+    // a plot from another estate is refused, and so is a code with no client form
+    const elsewhere = (await c.get(PM, `/plots?estate_id=${other.id}&status=available`)).body.data[0];
+    expect((await buy({ inspection_code: code1, plots: [{ plot_id: elsewhere.id }] })).status).toBe(422);
+    const nolead = (await post(siteKey, '/inspections', { name: 'No Form', phone: '08040006666', estate_code: estate.code, preferred_date: future(3) })).body.data.inspection_code;
+    const ins2 = (await c.get(SM, '/inspections')).body.data.find((i: any) => i.inspection_code === nolead);
+    await c.post(SM, `/inspections/${ins2.id}/outcome`, { outcome: 'ok', result: 'interested' });
+    expect((await buy({ inspection_code: nolead, plots: [{ plot_id: plots[2].id }] })).status).toBe(422);
+    // two plots, one request: both become sales in the client's name
+    const body = { inspection_code: code1, plots: [{ plot_id: plots[0].id }, { plot_id: plots[1].id }], deposit_kobo: 100_000_00, external_ref: 'TP-ORDER-77' };
+    const r = await buy(body, 'order-77');
+    expect(r.status).toBe(201); expect(r.body.data).toMatchObject({ client_id: clientId, inspection_code: code1 }); expect(r.body.data.sales).toHaveLength(2);
+    expect(r.body.data.sales[0]).toMatchObject({ sale_no: expect.stringMatching(/^SAL/), plot_id: plots[0].id });
+    const again = await buy(body, 'order-77');
+    expect(again.headers['idempotent-replay']).toBe('true'); expect(again.body.data.sales.map((s: any) => s.sale_id)).toEqual(r.body.data.sales.map((s: any) => s.sale_id));
+    const sales = (await c.http.get(`/api/v1/sales?client_id=${clientId}`).set('authorization', `Bearer ${payKey}`)).body.data;
+    expect(sales).toHaveLength(2); expect(sales[0]).toMatchObject({ tripay_ref: 'TP-ORDER-77', status: 'active' });
+    expect((await c.get(PM, `/plots/${plots[0].id}`)).body.status).toBe('allocated');
+    // the plots are gone from the available list, and the code now shows the purchases
+    expect((await lookup(code1)).body.data.history.purchases).toHaveLength(2);
+    expect((await buy({ inspection_code: code1, plots: [{ plot_id: plots[0].id }] })).status).toBe(409);           // a plot cannot be sold twice
+    // all or nothing: a bad second plot leaves no sale behind
+    const before = (await c.http.get('/api/v1/sales').set('authorization', `Bearer ${payKey}`)).body.data.length;
+    expect((await buy({ inspection_code: code1, plots: [{ plot_id: plots[3].id }, { plot_id: plots[0].id }] })).status).toBe(409);
+    expect((await c.http.get('/api/v1/sales').set('authorization', `Bearer ${payKey}`)).body.data.length).toBe(before);
+    expect((await post(siteKey, '/purchases', body)).status).toBe(403);                                            // the website cannot make purchases
+  });
+});

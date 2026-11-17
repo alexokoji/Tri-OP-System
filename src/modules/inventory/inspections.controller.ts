@@ -67,6 +67,10 @@ export class InspectionsController {
     return this.svc.book({ lead_id: dto.lead_id, client_id: dto.client_id, estate_id: dto.estate_id, plot_id: dto.plot_id, date: dto.date, time: dto.time, officer_id: dto.officer_id, notes: dto.notes }, u);
   }
 
+  /** Sends the person their inspection code again by SMS and email. */
+  @Post(':id/resend-code') @Can('inspections', 'edit')
+  async resend(@Param('id') id: string, @CurrentUser() u: AuthUser) { await this.owned(u, id, 'edit'); return this.svc.sendCode(id); }
+
   @Patch(':id') @Can('inspections', 'edit')
   async reschedule(@Param('id') id: string, @Body() dto: PatchDto, @CurrentUser() u: AuthUser) {
     await this.owned(u, id, 'edit');

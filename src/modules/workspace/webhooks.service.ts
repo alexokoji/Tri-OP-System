@@ -18,6 +18,7 @@ export const WEBHOOK_EVENTS: { type: string; label: string }[] = [
   { type: 'sale.created', label: 'A sale was made' }, { type: 'reservation.created', label: 'A plot was reserved' }, { type: 'reservation.released', label: 'A reservation was released' },
   { type: 'ticket.created', label: 'A ticket was opened' }, { type: 'ticket.status_changed', label: 'A ticket changed status' },
   { type: 'realtor.registered', label: 'A realtor registered' }, { type: 'realtor.stage_changed', label: 'A realtor changed stage or level' },
+  { type: 'inspection.booked', label: 'An inspection was booked (with its inspection code)' }, { type: 'inspection.rescheduled', label: 'An inspection was moved' }, { type: 'inspection.completed', label: 'An inspection was done' }, { type: 'inspection.cancelled', label: 'An inspection was cancelled' },
   { type: 'form.submitted', label: 'A form response arrived' }, { type: 'webhook.test', label: 'A test sent from Tri-OP' },
 ];
 const EVENT_TYPES = new Set(WEBHOOK_EVENTS.map((e) => e.type));
@@ -30,6 +31,7 @@ const FROM_AUDIT: Record<string, { type: string; entity: string }> = {
   'sale.created': { type: 'sale.created', entity: 'sale' }, 'reservation.created': { type: 'reservation.created', entity: 'reservation' }, 'reservation.released': { type: 'reservation.released', entity: 'reservation' },
   'ticket.created': { type: 'ticket.created', entity: 'ticket' }, 'ticket.status_changed': { type: 'ticket.status_changed', entity: 'ticket' },
   'realtor.registered': { type: 'realtor.registered', entity: 'realtor' }, 'realtor.stage_changed': { type: 'realtor.stage_changed', entity: 'realtor' },
+  'inspection.booked': { type: 'inspection.booked', entity: 'inspection' }, 'inspection.rescheduled': { type: 'inspection.rescheduled', entity: 'inspection' }, 'inspection.completed': { type: 'inspection.completed', entity: 'inspection' }, 'inspection.cancelled': { type: 'inspection.cancelled', entity: 'inspection' },
   'form.submitted': { type: 'form.submitted', entity: 'form' },
 };
 const MAX_ATTEMPTS = 8, AUTO_DISABLE_AFTER = 40;
@@ -169,6 +171,7 @@ export class WebhooksService implements OnModuleInit {
       case 'estate': return this.db.one(`SELECT id, code, name, location, status, tripay_estate_ref FROM estates WHERE id = $1`, [id]);
       case 'ticket': return this.db.one(`SELECT id, ticket_no, subject, status, priority, client_id, created_at FROM tickets WHERE id = $1`, [id]);
       case 'realtor': return this.db.one(`SELECT id, name, phone, email, stage, referral_code, tripay_realtor_ref FROM realtors WHERE id = $1`, [id]);
+      case 'inspection': return this.db.one(`SELECT i.id, i.inspection_code, i.status, i.result, i.mode, i.source, i.scheduled_date, i.scheduled_time, i.estate_id, e.name AS estate_name, i.lead_id, i.client_id, i.interest_plot_ids FROM site_inspections i JOIN estates e ON e.id = i.estate_id WHERE i.id = $1`, [id]);
       case 'reservation': return this.db.one(`SELECT id, plot_id, status, expires_at, deposit_confirmed FROM reservations WHERE id = $1`, [id]);
       default: return null;
     }

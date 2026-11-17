@@ -56,7 +56,7 @@ const INSP_RESULT = { interested: 'Interested', undecided: 'Undecided', not_inte
 COLL.inspections = async () => (!perm('inspections', 'view') ? [] : await API.list('/inspections')).map(i => ({
   id: i.id, leadId: i.lead_id || '', clientId: i.client_id || '', clientName: i.who_name || '', phone: i.who_phone || '', estateId: i.estate_id, plotId: i.plot_id || '', plotNumber: i.plot_number || '',
   date: day(i.scheduled_date), time: i.scheduled_time || '', officer: i.officer_id || '', status: INSP_STATUS_IN[i.status] || capWords(i.status), outcome: i.outcome || i.cancel_reason || '',
-  result: INSP_RESULT[i.result] || '', notes: i.notes || '', created: ms(i.created_at),
+  result: INSP_RESULT[i.result] || '', notes: i.notes || '', created: ms(i.created_at), code: i.inspection_code || '', mode: i.mode || 'physical', source: i.source || 'staff', codeSent: ms(i.code_sent_at),
 }));
 
 /* INV-08 title documents: one row per fully paid or documented plot, with its three documents. */

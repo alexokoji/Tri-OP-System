@@ -1,0 +1,198 @@
+import { BadRequestException, Body, ConflictException, Controller, Headers, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Res, UnprocessableEntityException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiTags } from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
+import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
+import { cfg } from '../../config';
+import { normalizePhone, today } from '../../common/util';
+import { DbService } from '../../db/db.service';
+import { AuditService } from '../../platform/audit/audit.service';
+import { NoTx, Public } from '../../platform/auth/decorators';
+import { FilesService } from '../../platform/files/files.service';
+import { CLIENT_COLS, mergeProfile, registrationChecklist, shapeClient } from '../crm/client-profile';
+import { CrmService } from '../crm/crm.service';
+import { InspectionsService } from '../inventory/inspections.service';
+import { RealtorsService } from '../realtors/realtors.service';
+import { ApiKeysService } from './api-keys.service';
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+const short = (n = 120) => z.string().trim().max(n).optional();
+
+class InspectionBookingDto extends createZodDto(z.object({
+  name: z.string().trim().min(2).max(200), phone: z.string().trim().min(5).max(40), email: z.string().email().optional().or(z.literal('')), location: short(200),
+  estate_id: z.string().uuid().optional(), estate_code: short(20), plot_ids: z.array(z.string().uuid()).max(20).optional(),
+  preferred_date: date, preferred_time: z.string().regex(/^[0-2]\d:[0-5]\d$/).optional(), mode: z.enum(['physical', 'virtual']).optional(), notes: short(1000), campaign: short(200),
+}).refine((v) => !!v.estate_id || !!v.estate_code, 'Say which estate: estate_id or estate_code')) {}
+
+const nok = z.object({ name: short(120), relationship: short(60), phone: short(30), email: z.string().email().optional().or(z.literal('')), address: short(300) }).partial();
+class ClientRegistrationDto extends createZodDto(z.object({
+  name: z.string().trim().min(2).max(200), phone: z.string().trim().min(5).max(40), email: z.string().email().optional().or(z.literal('')), address: short(500),
+  title: short(20), gender: z.enum(['male', 'female', 'other']).optional(), date_of_birth: date.optional(), marital_status: short(30), nationality: short(60), state_of_origin: short(60),
+  occupation: short(120), employer: short(160), alternate_phone: short(30), nin: z.string().regex(/^\d{11}$/, 'The NIN is 11 digits').optional(), id_type: short(40), id_number: short(60),
+  next_of_kin: nok.optional(), referral_code: short(40), signature_name: short(200), terms_accepted: z.boolean().optional(), inspection_code: short(20),
+  extra: z.record(z.any()).optional(),
+})) {}
+
+class RealtorApplicationDto extends createZodDto(z.object({
+  name: z.string().trim().min(2).max(200), phone: z.string().trim().min(5).max(40), email: z.string().email(), city_state: z.string().trim().min(2).max(200),
+  sales_experience: short(120), referred_by: short(40), campaign: short(60), terms_accepted: z.literal(true, { errorMap: () => ({ message: 'The terms must be accepted' }) }),
+})) {}
+
+class PurchaseDto extends createZodDto(z.object({
+  inspection_code: z.string().trim().min(8).max(20), plots: z.array(z.object({ plot_id: z.string().uuid(), plan_ref: z.string().max(60).optional() })).min(1).max(20),
+  plan_ref: z.string().max(60).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().max(60).optional(), external_ref: z.string().max(100).optional(),
+})) {}
+
+/**
+ * What the website and Tri-Pay send in: the inspection booking, the client's details and documents, realtor applications, and purchases made
+ * with an inspection code. Every write can carry an Idempotency-Key, and the audit trail names the integration as the actor.
+ */
+@ApiTags('Integration API v1') @Controller('api/v1')
+export class PublicApiWritesController {
+  constructor(private db: DbService, private keys: ApiKeysService, private audit: AuditService, private crm: CrmService, private inspections: InspectionsService, private realtors: RealtorsService, private files: FilesService) {}
+  private idem(h?: string) { return h ? h.slice(0, 120) : undefined; }
+
+  // ── inspections:write ──
+  /** The inspection form: finds or creates the person's lead, books the inspection, makes its code, and sends it by SMS and email. */
+  @Public() @NoTx() @Post('inspections') @HttpCode(201)
+  book(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Headers('idempotency-key') ik: string, @Body() dto: InspectionBookingDto, @Res({ passthrough: true }) res: any) {
+    return this.keys.run(a, k, 'inspections:write', res, async () => {
+      const actor = await this.keys.serviceActor();
+      const estate: any = await this.db.one(`SELECT id, code, name FROM estates WHERE ${dto.estate_id ? 'id = $1' : 'upper(code) = upper($1)'}`, [dto.estate_id ?? dto.estate_code]);
+      if (!estate) throw new NotFoundException('Estate not found');
+      let plotIds: string[] = [];
+      if (dto.plot_ids?.length) {
+        plotIds = (await this.db.rows<{ id: string }>(`SELECT id FROM plots WHERE estate_id = $1 AND id = ANY($2::uuid[])`, [estate.id, dto.plot_ids])).map((p) => p.id);
+        if (plotIds.length !== new Set(dto.plot_ids).size) throw new BadRequestException('One of the plots is not in that estate');
+      }
+      const phone = normalizePhone(dto.phone); if (!phone) throw new BadRequestException('The phone number is not valid');
+      const client: any = await this.db.one(`SELECT id FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [phone]);
+      let lead: any = await this.db.one(`SELECT id FROM leads WHERE phone_norm = $1 AND deleted_at IS NULL AND stage_key NOT IN ('won','lost') ORDER BY created_at DESC LIMIT 1`, [phone]);
+      if (lead) await this.db.query(`UPDATE leads SET email = coalesce(email, $2), location = coalesce($3, location), ready_for_inspection = true, last_activity_at = now() WHERE id = $1`, [lead.id, dto.email || null, dto.location || null]);
+      else if (!client) lead = await this.crm.capture({ name: dto.name, phone: dto.phone, email: dto.email || undefined, source: 'website', campaign: dto.campaign, property_interest: estate.name, location: dto.location, ready_for_inspection: true }, actor.id);
+      if (dto.preferred_date < today()) throw new BadRequestException('Choose a date that has not passed');
+      const ins = await this.inspections.book({ lead_id: lead?.id, client_id: client?.id, estate_id: estate.id, date: dto.preferred_date, time: dto.preferred_time ?? '10:00', notes: dto.notes, mode: dto.mode ?? 'physical', source: 'website', interest_plot_ids: plotIds }, actor);
+      const sent = await this.db.one(`SELECT code_sent_at FROM site_inspections WHERE id = $1`, [ins.id]);
+      return { data: { inspection_id: ins.id, inspection_code: ins.inspection_code, estate: { id: estate.id, code: estate.code, name: estate.name }, scheduled_date: ins.scheduled_date, scheduled_time: ins.scheduled_time, mode: ins.mode, code_sent: !!sent?.code_sent_at } };
+    }, this.idem(ik));
+  }
+
+  // ── clients:write ──
+  /** The client form: creates the client (or updates the one with this phone number) with everything they filled in. Send an inspection_code to tie them to that inspection. */
+  @Public() @NoTx() @Post('clients') @HttpCode(201)
+  registerClient(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Headers('idempotency-key') ik: string, @Body() dto: ClientRegistrationDto, @Res({ passthrough: true }) res: any) {
+    return this.keys.run(a, k, 'clients:write', res, async () => {
+      const actor = await this.keys.serviceActor();
+      const phone = normalizePhone(dto.phone); if (!phone) throw new BadRequestException('The phone number is not valid');
+      const ins: any = dto.inspection_code ? await this.db.one(`SELECT id, lead_id, client_id FROM site_inspections WHERE inspection_code = $1`, [dto.inspection_code.trim().toUpperCase()]) : null;
+      if (dto.inspection_code && !ins) throw new NotFoundException('Unknown inspection code');
+      const referrer: any = dto.referral_code ? await this.db.one(`SELECT id, name FROM realtors WHERE referral_code = $1 AND stage IN ('inducted','maverick')`, [dto.referral_code.trim().toUpperCase()]) : null;
+      const sent: Record<string, any> = { title: dto.title, gender: dto.gender, date_of_birth: dto.date_of_birth, marital_status: dto.marital_status, nationality: dto.nationality, state_of_origin: dto.state_of_origin, occupation: dto.occupation, employer: dto.employer,
+        alternate_phone: dto.alternate_phone, nin: dto.nin, id_type: dto.id_type, id_number: dto.id_number, next_of_kin: dto.next_of_kin };
+      if (referrer) sent.referral = { code: dto.referral_code!.trim().toUpperCase(), realtor_id: referrer.id, name: referrer.name }; else if (dto.referral_code) sent.referral = { code: dto.referral_code.trim().toUpperCase() };
+      if (dto.signature_name || dto.terms_accepted) sent.website_form = { signature_name: dto.signature_name, terms_accepted: !!dto.terms_accepted, signed_on: today(), ...(dto.extra ? { extra: dto.extra } : {}) };
+      const existing: any = await this.db.one(`SELECT id, profile, kyc FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL FOR UPDATE`, [phone]);
+      let id: string; let created = false;
+      if (existing) {
+        id = existing.id;
+        const kyc = { ...(existing.kyc ?? {}), ...(dto.address ? { address: dto.address } : {}) };
+        await this.db.query(`UPDATE clients SET name = $2, email = coalesce($3, email), profile = $4, kyc = $5 WHERE id = $1`, [id, dto.name, dto.email || null, JSON.stringify(mergeProfile(existing.profile ?? {}, sent)), JSON.stringify(kyc)]);
+        await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, meta: { via: 'api', fields: Object.keys(sent).filter((x) => sent[x] !== undefined) } });
+      } else {
+        const lead: any = ins?.lead_id ? await this.db.one(`SELECT assigned_to FROM leads WHERE id = $1`, [ins.lead_id]) : null;
+        const r = await this.db.one(`INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id, kyc, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+          [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, lead?.assigned_to ?? null, JSON.stringify({ address: dto.address ?? null, docs: {} }), JSON.stringify(mergeProfile({}, sent))]);
+        id = r!.id; created = true;
+        await this.audit.record({ action: 'client.created', entity: 'client', entityId: id, after: { name: dto.name, via: 'api' } });
+      }
+      if (ins) {
+        await this.db.query(`UPDATE site_inspections SET client_id = coalesce(client_id, $2) WHERE id = $1`, [ins.id, id]);
+        if (ins.lead_id) await this.db.query(`UPDATE leads SET client_id = coalesce(client_id, $2), last_activity_at = now() WHERE id = $1`, [ins.lead_id, id]);
+      }
+      const c: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+      return { data: { id, created, registration: registrationChecklist(c.profile) } };
+    }, this.idem(ik));
+  }
+
+  /** The passport photograph (a picture) or the ID document (PDF or picture), sent as multipart form data in the field "file". */
+  @Public() @NoTx() @Post('clients/:id/photo') @HttpCode(201)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: cfg.maxUploadBytes, files: 1 } }))
+  photo(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @UploadedFile() file: any, @Res({ passthrough: true }) res: any) {
+    return this.document(id, a, k, file, res, 'photo');
+  }
+  @Public() @NoTx() @Post('clients/:id/identity-document') @HttpCode(201)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: cfg.maxUploadBytes, files: 1 } }))
+  identity(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @UploadedFile() file: any, @Res({ passthrough: true }) res: any) {
+    return this.document(id, a, k, file, res, 'identity');
+  }
+  private document(id: string, a: string, k: string, file: any, res: any, kind: 'photo' | 'identity') {
+    return this.keys.run(a, k, 'clients:write', res, async () => {
+      const actor = await this.keys.serviceActor();
+      const c: any = await this.db.one(`SELECT id, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      if (!c) throw new NotFoundException('Client not found');
+      const up: any = await this.files.upload(actor as any, file);
+      const f = await this.files.assertUsable(up.ref, actor);
+      if (kind === 'photo') {
+        if (!/^image\/(png|jpeg|gif|webp)$/.test(f.content_type)) throw new BadRequestException('The photograph must be a PNG, JPG, GIF or WebP picture');
+        await this.files.attach(up.ref, 'client_photo', id, actor);
+        await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(c.profile ?? {}), photo_file_id: f.id })]);
+        await this.audit.record({ action: 'client.photo_set', entity: 'client', entityId: id, meta: { via: 'api' } });
+      } else {
+        if (!/^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(f.content_type)) throw new BadRequestException('The ID document must be a PDF or a picture (PNG, JPG, GIF or WebP)');
+        await this.files.attach(up.ref, 'client_nin_document', id, actor);
+        await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(c.profile ?? {}), nin_doc: { file_id: f.id, name: f.name, content_type: f.content_type, size_bytes: f.size_bytes, added_at: new Date().toISOString() } })]);
+        await this.audit.record({ action: 'client.nin_document_set', entity: 'client', entityId: id, meta: { name: f.name, via: 'api' } });
+      }
+      const p: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]))!.profile;
+      return { data: { id, registration: registrationChecklist(p) } };
+    });
+  }
+
+  // ── realtors:write ──
+  /** The TARP application form. A phone number that is already registered is thanked and not repeated (nothing is revealed about who is registered). */
+  @Public() @NoTx() @Post('realtors/applications') @HttpCode(201)
+  application(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Headers('idempotency-key') ik: string, @Body() dto: RealtorApplicationDto, @Res({ passthrough: true }) res: any) {
+    return this.keys.run(a, k, 'realtors:write', res, async () => {
+      const actor = await this.keys.serviceActor();
+      const r = await this.db.attempt(() => this.realtors.register({ name: dto.name, phone: dto.phone, email: dto.email, address: dto.city_state, referral_code: dto.referred_by, campaign_slug: dto.campaign,
+        application: { form: 'website', sales_experience: dto.sales_experience ?? null, referred_by_code: dto.referred_by ?? null, city_state: dto.city_state, terms_accepted_at: new Date().toISOString() } }, actor.id));
+      if (!r.ok) { if (r.error?.status === 409) return { data: { received: true, already_registered: true } }; throw r.error; }
+      return { data: { received: true, application_id: r.value.id, reference: r.value.id.slice(0, 8).toUpperCase(), stage: r.value.stage } };
+    }, this.idem(ik));
+  }
+
+  // ── sales:write ──
+  /**
+   * A purchase made on Tri-Pay with an inspection code: one sale for each plot, in the client's name, from the estate they inspected. Nothing is
+   * created unless every plot works. Payments then come back through Tri-Pay's signed payment events, keyed by the sale number.
+   */
+  @Public() @NoTx() @Post('purchases') @HttpCode(201)
+  purchase(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Headers('idempotency-key') ik: string, @Body() dto: PurchaseDto, @Res({ passthrough: true }) res: any) {
+    return this.keys.run(a, k, 'sales:write', res, async () => {
+      const actor = await this.keys.serviceActor();
+      const code = dto.inspection_code.trim().toUpperCase();
+      const i: any = await this.db.one(`SELECT i.*, l.assigned_to AS lead_officer, l.client_id AS lead_client FROM site_inspections i LEFT JOIN leads l ON l.id = i.lead_id WHERE i.inspection_code = $1`, [code]);
+      if (!i) throw new NotFoundException('Unknown inspection code');
+      const co: any = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
+      if (co?.settings?.require_inspection_for_purchase !== false && i.status !== 'completed') throw new UnprocessableEntityException(i.status === 'cancelled' ? 'That inspection was cancelled' : 'The inspection has not been done yet. A purchase can be made after the inspection.');
+      const clientId = i.client_id ?? i.lead_client;
+      if (!clientId) throw new UnprocessableEntityException('The client form has not been completed for this inspection code');
+      const client: any = await this.db.one(`SELECT id, assigned_officer_id FROM clients WHERE id = $1 AND deleted_at IS NULL`, [clientId]);
+      if (!client) throw new NotFoundException('Client not found');
+      const officer = i.officer_id ?? i.lead_officer ?? client.assigned_officer_id ?? actor.id;
+      const out: any[] = [];
+      for (const pl of dto.plots) {
+        const plot: any = await this.db.one(`SELECT id, estate_id FROM plots WHERE id = $1`, [pl.plot_id]);
+        if (!plot) throw new NotFoundException(`Plot ${pl.plot_id} not found`);
+        if (plot.estate_id !== i.estate_id) throw new UnprocessableEntityException('That plot is not in the estate that was inspected');
+        const { sale } = await this.crm.saleForClient(clientId, { plot_id: pl.plot_id, plan_ref: pl.plan_ref ?? dto.plan_ref, deposit_kobo: dto.deposit_kobo, realtor_ref: dto.realtor_ref }, officer);
+        if (dto.external_ref) await this.db.query(`UPDATE sales SET tripay_ref = $2 WHERE id = $1`, [sale.id, dto.external_ref]);
+        await this.audit.record({ action: 'sale.created_via_api', entity: 'sale', entityId: sale.id, meta: { inspection_code: code, external_ref: dto.external_ref ?? null } });
+        const installments = await this.db.rows(`SELECT seq, due_date, amount_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [sale.id]);
+        out.push({ sale_id: sale.id, sale_no: sale.sale_no, plot_id: pl.plot_id, price_kobo: Number(sale.price_kobo), deposit_kobo: Number(sale.deposit_kobo), plan_name: sale.plan_name, installments });
+      }
+      return { data: { client_id: clientId, inspection_code: code, sales: out } };
+    }, this.idem(ik));
+  }
+}
