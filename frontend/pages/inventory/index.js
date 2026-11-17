@@ -13,5 +13,5 @@ PAGES.inventory = (parts, q) => {
   let body = '';
   if (tab === 'estates') body = invEstates(); else if (tab === 'plots') body = invPlots(); else if (tab === 'titles') body = invTitles(); else if (tab === 'inspections') body = invInspections();
   openFromQuery('p', id => openPlot(id));
-  return sgPage('inv pg-sales-inv-' + tab, pageHead({ title: `Property${pi('estate', true)}inventory`, sub: `${total} plots across ${DB.q('estates').length} estates · ${pc.available} available · ${pc.reserved} reserved`, acts }) + tabs('inventory', INV_TABS, tab) + body);
+  return sgPage('inv pg-sales-inv-' + tab, pageHead({ title: `Property${pi('estate', true)}inventory`, sub: `${total} plots across ${DB.q('estates').length} estates · ${pc.available} available · ${pc.reserved} reserved`, acts }) + tabs('inventory', withForms(INV_TABS), tab) + body);
 };

@@ -45,7 +45,7 @@ const rltFormKey = () => DB.get('rltFormKey', 'key')?.key || '';
 NEEDS.realtors = (parts) => {
   const tab = parts[0] || 'pipeline';
   const base = ['realtors', 'campaigns'];
-  return base.concat({ events: ['events'], network: ['sales', 'commissions'], leads: ['leads'], reports: ['events', 'sales', 'commissions'], formA: ['rltFormKey'], sources: ['rltFormKey'] }[tab] || []);
+  return base.concat({ events: ['events'], network: ['sales', 'commissions'], leads: ['leads'], reports: ['events', 'sales', 'commissions'], formA: ['rltFormKey', 'forms'], sources: ['rltFormKey'] }[tab] || []);
 };
 
 /* Leads and sales name their realtor by Tri-OP id or by Tri-Pay reference; this finds either. */

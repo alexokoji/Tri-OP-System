@@ -5,7 +5,8 @@ const hrW = () => can('hr.write') && modAccess('hr') === 'write';
 const hrSens = () => can('hr.sensitive');
 const LEAVE_TYPES = ['Annual', 'Sick', 'Casual', 'Compassionate', 'Maternity or paternity', 'Unpaid'];
 function scopeUserIds() { const u = me(); if (can('hr.write') || can('read.all')) return coUsers().map(x => x.id); if (u.role === 'hod') return coUsers().filter(x => x.dept === u.dept || x.manager === u.id).map(x => x.id).concat([u.id]); return [u.id]; }
-const HR_TABS = () => { const full = modAccess('hr') === 'write' || modAccess('hr') === 'read'; const t = [{ k: 'directory', l: 'Directory' }, { k: 'org', l: 'Org Chart' }, { k: 'leave', l: 'Leave' }, { k: 'attendance', l: 'Attendance' }]; if (full) t.push({ k: 'vault', l: 'Documents' }, { k: 'onboarding', l: 'Onboarding & Exit' }); t.push({ k: 'announcements', l: 'Announcements' }); if (full && (hrSens() || can('audit.view'))) t.push({ k: 'payroll', l: 'Payroll' }); if (perm('exit_access', 'view')) t.push({ k: 'exit', l: 'Exit Access Control' }); return t; };
+const HR_TABS = () => withForms(HR_TABS_BASE());
+const HR_TABS_BASE = () => { const full = modAccess('hr') === 'write' || modAccess('hr') === 'read'; const t = [{ k: 'directory', l: 'Directory' }, { k: 'org', l: 'Org Chart' }, { k: 'leave', l: 'Leave' }, { k: 'attendance', l: 'Attendance' }]; if (full) t.push({ k: 'vault', l: 'Documents' }, { k: 'onboarding', l: 'Onboarding & Exit' }); t.push({ k: 'announcements', l: 'Announcements' }); if (full && (hrSens() || can('audit.view'))) t.push({ k: 'payroll', l: 'Payroll' }); if (perm('exit_access', 'view')) t.push({ k: 'exit', l: 'Exit Access Control' }); return t; };
 
 PAGES.hr = (parts, q) => {
   if (parts[0] === 'employee') return hrEmpPage(parts[1]);

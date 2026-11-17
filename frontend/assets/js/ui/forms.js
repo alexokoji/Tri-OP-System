@@ -11,6 +11,7 @@ function fieldHtml(f, vals, idp) {
     case 'sep': return `<div class="fsep">${esc(f.l)}</div>`;
     case 'html': return `<div>${typeof f.html === 'function' ? f.html(vals) : f.html}</div>`;
     case 'hidden': return `<input type="hidden" name="${f.n}" value="${esc(v)}">`;
+    case 'radio': return `<div class="fld"><label>${esc(f.l)}${req}</label><div class="msel">${(o || []).map(x => { const [ov, ol] = Array.isArray(x) ? x : [x, x]; return `<label><input type="radio" name="${f.n}" value="${esc(ov)}" ${String(v) === String(ov) ? 'checked' : ''}> ${esc(ol)}</label>`; }).join('')}</div>${hint}</div>`;
     case 'check': return `<div class="fld chkr"><input type="checkbox" id="${id}" name="${f.n}" ${v ? 'checked' : ''} ${f.ro ? 'disabled' : ''}><label for="${id}">${esc(f.l)}</label></div>`;
     case 'textarea': return `<div class="fld"><label for="${id}">${esc(f.l)}${req}</label><textarea id="${id}" name="${f.n}" ${ph} ${ro}>${esc(v)}</textarea>${hint}</div>`;
     case 'select': return `<div class="fld"><label for="${id}">${esc(f.l)}${req}</label><select id="${id}" name="${f.n}" ${f.ro ? 'disabled' : ''} ${f.reform ? `data-reform="1"` : ''}>${opts(o || [], v, f.blank === false ? null : (f.blank ?? 'Select…'))}</select>${hint}</div>`;
@@ -35,6 +36,7 @@ function readForm(root, fields, silent) {
     if (['sep', 'html'].includes(f.t)) continue;
     let v;
     if (f.t === 'multi') v = $$(`[data-multi="${f.n}"] input:checked`, root).map(i => i.value);
+    else if (f.t === 'radio') v = (root.querySelector(`[name="${f.n}"]:checked`) || {}).value || '';
     else { const el = root.querySelector(`[name="${f.n}"]`); if (!el) continue; v = f.t === 'check' ? el.checked : f.t === 'file' ? (el.dataset.url || undefined) : el.value; if (f.t === 'file' && el.dataset.fname) vals[f.n + '_name'] = el.dataset.fname; if (f.t === 'number' || f.t === 'money') v = v === '' ? '' : Number(v); }
     vals[f.n] = v;
     if (f.req && !silent && (v === '' || v == null || (Array.isArray(v) && !v.length))) { ok = false; const el = root.querySelector(`[name="${f.n}"],[data-multi="${f.n}"]`); const w = el?.closest('.fld'); if (w) { w.classList.add('bad'); w.insertAdjacentHTML('beforeend', `<div class="err">${esc(f.l)} is required.</div>`); } }

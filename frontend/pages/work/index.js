@@ -7,7 +7,7 @@ const stLabel = s => (TASK_ST.find(x => x[0] === s) || [s, s])[1];
 const WORK_TABS = [{ k: 'tasks', l: 'Tasks' }, { k: 'board', l: 'Board' }, { k: 'calendar', l: 'Calendar' }, { k: 'gantt', l: 'Timeline' }, { k: 'projects', l: 'Projects' }, { k: 'issues', l: 'Issues' }, { k: 'facility', l: 'Facility Requests' }, { k: 'timesheets', l: 'Timesheets' }, { k: 'workload', l: 'Workload' }, { k: 'reports', l: 'Reports' }];
 const WORK_TAB_IC = { tasks: 'check', board: 'kanban', calendar: 'calendar', gantt: 'gantt', projects: 'layers', issues: 'flag', facility: 'building', timesheets: 'clock', workload: 'users', reports: 'trend' };
 /* Section tabs with a small icon (same pills as tabs()) */
-const workTabs = cur => `<nav class="tabs wk-tabs" aria-label="Sections">${WORK_TABS.map(t => `<a href="#/work/${t.k}" class="${t.k === cur ? 'on' : ''}">${icon(WORK_TAB_IC[t.k] || 'grid')}${esc(t.l)}</a>`).join('')}</nav>`;
+const workTabs = cur => `<nav class="tabs wk-tabs" aria-label="Sections">${withForms(WORK_TABS).map(t => `<a href="#/work/${t.k}" class="${t.k === cur ? 'on' : ''}">${icon(WORK_TAB_IC[t.k] || 'grid')}${esc(t.l)}</a>`).join('')}</nav>`;
 /* Little pieces shared by the work pages */
 const wkTone = s => s === 'done' ? 'ok' : s === 'doing' ? 'warn' : s === 'review' ? 'info' : '';
 const wkStIc = { todo: 'list', doing: 'bolt', review: 'eye', done: 'check' };

@@ -15,5 +15,5 @@ PAGES.cx = (parts, q) => {
   let body = ''; if (tab === 'clients') body = cxClients(); else if (tab === 'tickets') body = cxTickets(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
   openFromQuery('t', id => openTicket(id));
   const acts = tab === 'clients' ? (perm('crm', 'create') ? `<button class="btn primary" data-act="cxc.new">${icon('plus', 'sm')} New Client</button>` : '') : (cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '');
-  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: 'Customer Experience', sub: `${DB.q('clients').length} clients · ${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts }) + tabs('cx', CX_TABS, tab) + body);
+  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: 'Customer Experience', sub: `${DB.q('clients').length} clients · ${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts }) + tabs('cx', withForms(CX_TABS), tab) + body);
 };

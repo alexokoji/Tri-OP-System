@@ -48,7 +48,7 @@ function render() {
   if (mod === 'f' || mod === 'verify') {
     const need = routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q);
     if (need.some(c => !DB.has(c))) { const seq = ++renderSeq; DB.ensure(need).then(() => { if (seq === renderSeq) render(); }); if (!app.innerHTML) app.innerHTML = publicShell('<p class="muted">Loading…</p>'); return; }
-    app.innerHTML = mod === 'f' ? (ROUTE.parts[1] === 'lead' ? publicLeadForm() : publicFormA()) : publicVerify(ROUTE.parts[1]); document.title = 'Triconna Real Estate'; return;
+    app.innerHTML = mod === 'f' ? (ROUTE.parts[1] === 'lead' ? publicLeadForm() : ROUTE.parts[1] === 'form' ? publicBuiltForm(ROUTE.parts[2]) : publicFormA()) : publicVerify(ROUTE.parts[1]); document.title = 'Triconna Real Estate'; return;
   }
   if (!SESS.uid || !me()) { if (mod && mod !== 'login') SESS.after = location.hash; app.innerHTML = loginPage(); document.title = 'Sign in · Tri-OP'; if (typeof paintLoginAccounts === 'function') paintLoginAccounts(); return; }
   if (!mod || mod === 'login') { location.hash = '#/home'; return; }
@@ -88,6 +88,7 @@ function render() {
 function placeHeader(mod) {
   const ph = document.querySelector('#main .pagehead'); if (!ph) return;
   let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
+  if (!g && mod === 'forms') g = 'Work';
   if (mod === 'admin' && ROUTE.parts[1]) g = 'Admin Console';
   if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
   const acts = ph.querySelector('.acts'); const tb = ph.nextElementSibling;

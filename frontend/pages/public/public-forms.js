@@ -1,6 +1,6 @@
 'use strict';
 /* ---------- public pages ---------- */
-function publicShell(inner) { return `<div class="publicpage"><div class="row" style="gap:12px;margin-bottom:20px"><span style="width:44px;display:block">${logoSvg('#008C38').replace(/stroke="#001F10"/, 'stroke="#FCFFFC"')}</span><div><b style="font-size:18px">Triconna Real Estate</b><div class="muted small">TARP realtor network</div></div></div>${inner}</div>`; }
+function publicShell(inner, sub = 'TARP realtor network') { return `<div class="publicpage"><div class="row" style="gap:12px;margin-bottom:20px"><span style="width:44px;display:block">${logoSvg('#008C38').replace(/stroke="#001F10"/, 'stroke="#FCFFFC"')}</span><div><b style="font-size:18px">Triconna Real Estate</b><div class="muted small">${esc(sub)}</div></div></div>${inner}</div>`; }
 /* Form A: the link carries the company form key (k) and decides the source (campaign link or referral code); the server records it. */
 const FORMA = { ck: null, info: null };
 function publicFormA() {

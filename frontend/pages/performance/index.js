@@ -1,6 +1,7 @@
 'use strict';
 /* ================= Performance ================= */
-const PRF_TABS = () => { const t = [{ k: 'scorecards', l: 'Scorecards' }]; if (can('perf.manage')) t.push({ k: 'kpis', l: 'KPI Library' }); t.push({ k: 'appraisals', l: 'Appraisals' }); if (can('perf.manage') || can('approve.team')) t.push({ k: 'alerts', l: 'Alerts' }); return t; };
+const PRF_TABS = () => withForms(PRF_TABS_BASE());
+const PRF_TABS_BASE = () => { const t = [{ k: 'scorecards', l: 'Scorecards' }]; if (can('perf.manage')) t.push({ k: 'kpis', l: 'KPI Library' }); t.push({ k: 'appraisals', l: 'Appraisals' }); if (can('perf.manage') || can('approve.team')) t.push({ k: 'alerts', l: 'Alerts' }); return t; };
 const kpisFor = u => { const rs = new Set([...(u.roles || []), '*']); const m = monthKey(today()); return DB.q('kpis').filter(k => k.assignments.some(a => rs.has(a.role))).map(k => { const v = DB.q('kpiVals').find(x => x.kpi === k.id && x.userId === u.id && x.month === m); const as = k.assignments.filter(a => rs.has(a.role)); return { ...k, target: v ? v.target : (as.find(a => a.role !== '*') || as[0]).target }; }); };
 const kpiTarget = (k, m) => (k.targets && k.targets[m] != null) ? k.targets[m] : k.target;
 function kpiEval(k, uid, m) { const row = DB.q('kpiVals').find(x => x.kpi === k.id && x.userId === uid && x.month === m); const a = row ? row.value : null; return { k, a, t: row ? row.target : kpiTarget(k, m), s: row ? kpiStatus(k, a, row) : kpiStatus(k, null) }; }
