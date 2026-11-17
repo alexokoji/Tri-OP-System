@@ -13,6 +13,7 @@ const sourceFields = { referral_code: z.string().max(40).optional(), campaign_sl
 const person = { name: z.string().min(2), phone: z.string().min(7), email: z.string().email().optional(), how_heard: z.string().max(200).optional(), address: z.string().trim().max(300).optional() };
 
 class RegisterDto extends createZodDto(z.object({ ...person, ...sourceFields, walk_in: z.boolean().optional(), received_by: z.string().uuid().optional(), onboarding_batch: z.string().max(40).optional() })) {}
+class ImportDto extends createZodDto(z.object({ csv: z.string().min(10).max(2_000_000) })) {}
 class PublicSignupDto extends createZodDto(z.object({ ...person, ref: z.string().max(40).optional(), c: z.string().max(40).optional() })) {}
 class RealtorPatchDto extends createZodDto(z.object({ name: z.string().min(2), email: z.string().email(), onboarding_batch: z.string().max(40).nullable(), how_heard: z.string().max(200), home_address: z.string().trim().max(300).nullable() }).partial()) {}
 class ItemDto extends createZodDto(z.object({ done: z.boolean().default(true), done_on: date.optional(), note: z.string().max(500).optional() })) {}
@@ -72,6 +73,10 @@ export class RealtorsController {
   // ── Registration and pipeline ──
   @Post('realtors') @Can('realtors', 'create')
   register(@Body() dto: RegisterDto, @CurrentUser() u: AuthUser) { return this.svc.register(dto, u.id); }
+
+  /** Imports realtors that already exist. Only the TARP admin (who can induct) may, because it brings people in at any stage. */
+  @Post('realtors/import') @Can('realtors', 'induct')
+  importExisting(@Body() dto: ImportDto, @CurrentUser() u: AuthUser) { return this.svc.importCsv(dto.csv, u.id); }
 
   @Get('realtors') @Can('realtors', 'view')
   async list(@Query() q: Record<string, string>) {
