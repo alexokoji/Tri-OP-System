@@ -495,3 +495,16 @@ button.lrow{border:0;width:100%;text-align:left;font:inherit;cursor:pointer}
 .lrow.wrapr{flex-wrap:wrap}
 .lrow.wrapr .lm{flex:1 1 200px;min-width:0}
 .lrow.wrapr .rt{flex:0 1 auto}
+/* Tri-Connect people directory */
+.people-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.pcard{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:22px 16px 16px;background:var(--card);border-radius:var(--r,22px);box-shadow:var(--card-shadow);cursor:pointer;transition:transform .2s,box-shadow .2s}
+.pcard:hover{transform:translateY(-3px)}
+.pcard b{font-size:16px;letter-spacing:-.01em;margin-top:6px}
+.pcard .ptitle{font-size:13px;color:var(--muted);min-height:18px}
+.pcard .pq{display:flex;gap:8px;margin-top:8px}
+.pcard .pdot{position:absolute;top:18px;right:18px;width:10px;height:10px;border-radius:50%;background:transparent}
+.pcard .pdot.on{background:#2FB36B;box-shadow:0 0 0 3px rgba(47,179,107,.2)}
+.profpic.sm{width:84px;height:84px;font-size:26px}
+.profpic.lg{width:104px;height:104px;font-size:32px}
+.dir-hero{display:flex;align-items:center;gap:18px}
+.dir-hero .dn{font-size:22px;letter-spacing:-.02em}

@@ -10,6 +10,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'gsearch') { paintSearch(e.target.value); return; }
+  if (e.target.dataset.live && ACT[e.target.dataset.live]) { ACT[e.target.dataset.live](e.target, e); return; }
   if (tableInput(e)) return;
 });
 document.addEventListener('change', e => {

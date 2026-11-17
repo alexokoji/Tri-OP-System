@@ -9,7 +9,7 @@ function mapUser(x, companies) {
   const label = (x.roles || []).map(k => ROLE_NAMES[k] || capWords(k)).join(', ') || 'Staff';
   return {
     id: x.id, name: x.full_name, email: x.email, phone: x.phone || '', role: screenRole(x.roles), roles: x.roles || [], roleLabel: label,
-    dept: x.department || '', deptId: x.department_id, title: x.job_title || label, manager: x.line_manager_id || '', employeeId: x.employee_id || null,
+    dept: x.department || '', deptId: x.department_id, title: x.job_title || label, manager: x.line_manager_id || '', employeeId: x.employee_id || null, photo: x.photo_file_id || '', location: x.work_location || '', joined: day(x.start_date),
     co: companies, off: x.status !== 'active', status: x.status, expires: day(x.expires_at), prefs: {}, flags: [], chatRead: {}, mute: []
   };
 }
