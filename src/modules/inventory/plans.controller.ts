@@ -22,6 +22,7 @@ class SyncDto extends createZodDto(z.object({
   plans: z.array(planShape).min(1).optional(),
 })) {}
 class LayoutDto extends createZodDto(z.object({ file: z.string().min(6) })) {}
+class GalleryDto extends createZodDto(z.object({ file: z.string().min(6), caption: z.string().max(200).optional() })) {}
 class PositionDto extends createZodDto(z.object({ x: z.number().min(0).max(100).nullable(), y: z.number().min(0).max(100).nullable() })) {}
 
 /** INV-05 (plans and prices synced from Tri-Pay) and INV-06 (survey plan layout map). */
@@ -70,6 +71,13 @@ export class InventoryPlansController {
 
   @Delete('estates/:id/layout') @Can('inventory', 'edit')
   clearLayout(@Param('id') id: string) { return this.layout.clear(id); }
+
+  /** Adds a picture to the estate's website gallery: upload it with POST /files, then pass its `file:` reference. */
+  @Put('estates/:id/gallery') @Can('inventory', 'edit')
+  addGallery(@Param('id') id: string, @Body() dto: GalleryDto, @CurrentUser() u: AuthUser) { return this.layout.addGalleryImage(id, dto.file, dto.caption, u); }
+
+  @Delete('estates/:id/gallery/:fileId') @Can('inventory', 'edit')
+  removeGallery(@Param('id') id: string, @Param('fileId') fileId: string) { return this.layout.removeGalleryImage(id, fileId); }
 
   /** Places a plot on the survey plan (x and y are percent of the image), or removes its marker with nulls. */
   @Put('plots/:id/position') @Can('inventory', 'edit')

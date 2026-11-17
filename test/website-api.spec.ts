@@ -122,3 +122,48 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await post(siteKey, '/purchases', body)).status).toBe(403);                                            // the website cannot make purchases
   });
 });
+
+describe('Estate content for the website', () => {
+  let c: Ctx; let key: string; let estate: any;
+  const PNG2 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNkYPhfz0AEYBxVSF+FAP5FDvcfRYWgAAAAAElFTkSuQmCC', 'base64');
+  beforeAll(async () => { c = await boot(); key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Site reader', scopes: ['inventory:read'] })).body.key; estate = (await c.get(PM, '/estates')).body.data[0]; });
+  afterAll(async () => { await c.app.close(); });
+  const api = (path: string) => c.http.get('/api/v1' + path).set('authorization', `Bearer ${key}`);
+
+  it('feeds the description, promo, deposit, inspection days, pictures and plot map from the estate record', async () => {
+    const up = await c.patch(PM, `/estates/${estate.id}`, { description: 'A gated estate near the airport.', promo: 'First 10 plots at a special price', inspection_schedule: 'Saturdays, 10am', title_type: 'C of O', initial_deposit_kobo: 200_000_000, website_visible: true });
+    expect(up.status).toBe(200);
+    const f = (await c.http.post('/files').set('authorization', `Bearer ${await c.as(PM)}`).attach('file', PNG2, 'flyer.png')).body;
+    expect((await c.put(PM, `/estates/${estate.id}/gallery`, { file: f.ref, caption: 'Entrance' })).body.gallery).toHaveLength(1);
+    const e = (await api(`/estates/${estate.id}`)).body.data;
+    expect(e).toMatchObject({ description: 'A gated estate near the airport.', promo: 'First 10 plots at a special price', inspection_schedule: 'Saturdays, 10am', title_type: 'C of O', initial_deposit_kobo: 200_000_000, website_visible: true });
+    expect(e.images).toEqual([{ id: f.id, url: `/api/v1/files/${f.id}`, caption: 'Entrance' }]);
+    expect(e).toHaveProperty('instalments_available'); expect(e).toHaveProperty('price_from_kobo');
+    // the picture itself, with its own type; nothing else can be fetched this way
+    const img = await c.http.get(e.images[0].url).set('authorization', `Bearer ${key}`).buffer(true).parse((res, cb) => { const ch: Buffer[] = []; res.on('data', (d: Buffer) => ch.push(d)); res.on('end', () => cb(null, Buffer.concat(ch))); });
+    expect(img.status).toBe(200); expect(img.headers['content-type']).toBe('image/png'); expect(Buffer.compare(img.body, PNG2)).toBe(0);
+    const doc = (await c.http.post('/files').set('authorization', `Bearer ${await c.as(PM)}`).attach('file', Buffer.from('%PDF-1.4\n%%EOF'), 'secret.pdf')).body;
+    expect((await c.http.get(`/api/v1/files/${doc.id}`).set('authorization', `Bearer ${key}`)).status).toBe(404);
+    expect((await c.http.get(`/api/v1/files/${f.id}`)).status).toBe(401);
+    // hidden estates drop out of the website list
+    await c.patch(PM, `/estates/${estate.id}`, { website_visible: false });
+    expect((await api('/estates?visible=true')).body.data.map((x: any) => x.id)).not.toContain(estate.id);
+    expect((await api('/estates')).body.data.map((x: any) => x.id)).toContain(estate.id);
+    // gallery: remove the picture
+    expect((await c.delete(PM, `/estates/${estate.id}/gallery/${f.id}`)).body.gallery).toEqual([]);
+    expect((await api(`/estates/${estate.id}`)).body.data.images).toEqual([]);
+    expect((await c.delete(PM, `/estates/${estate.id}/gallery/${f.id}`)).status).toBe(404);
+  });
+
+  it('gives the plot map: the survey plan and each plot\'s marker and status', async () => {
+    const plot = (await c.get(PM, `/plots?estate_id=${estate.id}`)).body.data[0];
+    const lay = (await c.http.post('/files').set('authorization', `Bearer ${await c.as(PM)}`).attach('file', PNG2, 'plan.png')).body;
+    expect((await c.put(PM, `/estates/${estate.id}/layout`, { file: lay.ref })).status).toBe(200);
+    expect((await c.put(PM, `/plots/${plot.id}/position`, { x: 25, y: 40 })).status).toBeLessThan(300);
+    const m = (await api(`/estates/${estate.id}/layout`)).body.data;
+    expect(m.image).toMatchObject({ url: `/api/v1/files/${lay.id}` });
+    expect(m.markers[0]).toMatchObject({ plot_id: plot.id, x: 25, y: 40, status: plot.status, size_class: expect.any(String) });
+    expect((await c.http.get(m.image.url).set('authorization', `Bearer ${key}`)).status).toBe(200);
+    expect((await api(`/estates/${estate.id}`)).body.data.plot_map_available).toBe(true);
+  });
+});

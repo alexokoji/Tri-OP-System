@@ -15,11 +15,13 @@ const reloadInv = ['estates', 'plots'];
 /* ---------- estate ---------- */
 ACT['est.edit'] = el => {
   const e = DB.get('estates', el.dataset.id); if (!e) return;
-  openForm({ title: 'Edit estate', vals: { name: e.name, code: e.code, location: e.location, status: e.status === 'Closed' ? 'Closed' : 'Selling', tripay: e.tripayRef || '' }, submit: 'Save changes',
+  openForm({ title: 'Edit estate', wide: true, vals: { name: e.name, code: e.code, location: e.location, status: e.status === 'Closed' ? 'Closed' : 'Selling', tripay: e.tripayRef || '', desc: e.desc, promo: e.promo, insp: e.inspSchedule, titleSet: e.titleSet, deposit: e.deposit, visible: e.visible }, submit: 'Save changes',
     fields: [{ n: 'name', l: 'Estate name', req: true }, { n: 'code', l: 'Estate code', req: true, half: true, hint: 'Capital letters and digits. Used on plot labels and in Tri-Pay.', vf: v => /^[A-Za-z0-9-]{2,20}$/.test(v) ? '' : 'Use 2 to 20 letters, digits or dashes' },
       { n: 'status', l: 'Status', t: 'select', blank: false, o: ['Selling', 'Closed'], half: true }, { n: 'location', l: 'Location', req: true },
-      { n: 'tripay', l: 'Tri-Pay estate reference (optional)', hint: 'The reference Tri-Pay uses for this estate. Leave empty to match on the code.' }],
-    onSubmit: v => { apiAct(() => API.patch('/estates/' + e.id, { name: v.name.trim(), code: v.code.trim(), location: v.location.trim(), status: v.status === 'Closed' ? 'closed' : 'active', tripay_estate_ref: v.tripay.trim() || null }), { reload: reloadInv, ok: 'Estate updated' }); } });
+      { n: 'tripay', l: 'Tri-Pay estate reference (optional)', hint: 'The reference Tri-Pay uses for this estate. Leave empty to match on the code.' },
+      { n: 'sep', t: 'sep', l: 'Shown on the website (Triconna.com)' }, { n: 'desc', l: 'Description', t: 'textarea' }, { n: 'promo', l: 'Promotion', ph: 'e.g. First 10 plots at a special price', half: true }, { n: 'insp', l: 'Inspection days', ph: 'e.g. Saturdays, 10am', half: true },
+      { n: 'titleSet', l: 'Title document', t: 'select', blank: 'Not set', o: ['C of O', "Governor's Consent", 'Deed of Assignment', 'Survey plan only'], half: true }, { n: 'deposit', l: 'Initial deposit (₦)', t: 'money', min: 0, half: true }, { n: 'visible', l: 'Show this estate on the website', t: 'check' }],
+    onSubmit: v => { apiAct(() => API.patch('/estates/' + e.id, { name: v.name.trim(), code: v.code.trim(), location: v.location.trim(), status: v.status === 'Closed' ? 'closed' : 'active', tripay_estate_ref: v.tripay.trim() || null, description: v.desc || null, promo: v.promo || null, inspection_schedule: v.insp || null, title_type: v.titleSet || null, initial_deposit_kobo: v.deposit === '' || v.deposit == null ? null : kobo(v.deposit), website_visible: !!v.visible }), { reload: reloadInv, ok: 'Estate updated' }); } });
 };
 ACT['est.delete'] = el => {
   const e = DB.get('estates', el.dataset.id); if (!e) return;

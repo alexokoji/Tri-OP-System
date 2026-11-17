@@ -15,6 +15,7 @@ export class LayoutService implements OnModuleInit {
 
   onModuleInit() {
     this.files.registerOwner('estate_layout', async (user) => this.policy.can(user, 'inventory', 'view'));
+    this.files.registerOwner('estate_image', async (user) => this.policy.can(user, 'inventory', 'view'));
   }
 
   async get(estateId: string) {
@@ -52,6 +53,30 @@ export class LayoutService implements OnModuleInit {
     await this.release(e.layout_file_id);
     await this.audit.record({ action: 'estate.layout_removed', entity: 'estate', entityId: estateId });
     return this.get(estateId);
+  }
+
+  /** A photograph or flyer for the website gallery. Up to 12 per estate. */
+  async addGalleryImage(estateId: string, ref: string, caption: string | undefined, user: AuthUser) {
+    const e: any = await this.db.one(`SELECT id, gallery FROM estates WHERE id = $1 FOR UPDATE`, [estateId]);
+    if (!e) throw new NotFoundException('Estate not found');
+    if ((e.gallery ?? []).length >= 12) throw new BadRequestException('A gallery holds up to 12 pictures');
+    const f = await this.files.attach(ref, 'estate_image', estateId, user);
+    if (!/^image\/(png|jpe?g|gif|webp)$/i.test(f.content_type)) throw new UnsupportedMediaTypeException('Gallery pictures must be PNG, JPG, GIF or WebP');
+    const gallery = [...(e.gallery ?? []), { file_id: f.id, name: f.name, caption: caption?.trim() || null }];
+    await this.db.query(`UPDATE estates SET gallery = $2::jsonb WHERE id = $1`, [estateId, JSON.stringify(gallery)]);
+    await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: estateId, meta: { gallery_added: f.name } });
+    return { gallery };
+  }
+
+  async removeGalleryImage(estateId: string, fileId: string) {
+    const e: any = await this.db.one(`SELECT id, gallery FROM estates WHERE id = $1 FOR UPDATE`, [estateId]);
+    if (!e) throw new NotFoundException('Estate not found');
+    const gallery = (e.gallery ?? []).filter((g: any) => g.file_id !== fileId);
+    if (gallery.length === (e.gallery ?? []).length) throw new NotFoundException('That picture is not in the gallery');
+    await this.db.query(`UPDATE estates SET gallery = $2::jsonb WHERE id = $1`, [estateId, JSON.stringify(gallery)]);
+    await this.db.query(`UPDATE files SET owner_type = NULL, owner_id = NULL, attached_at = NULL WHERE id = $1 AND owner_type = 'estate_image'`, [fileId]);
+    await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: estateId, meta: { gallery_removed: fileId } });
+    return { gallery };
   }
 
   /** A replaced image is let go, and the files job removes it a day later. */

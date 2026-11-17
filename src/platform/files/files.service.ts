@@ -68,6 +68,15 @@ export class FilesService {
     return { ...this.describe(r), uploaded_by: r.uploaded_by, owner_type: r.owner_type };
   }
 
+  /** For the integration API: the bytes of a file attached to one of the named kinds of record (the website may load estate pictures; nothing else). */
+  async downloadOfKinds(id: string, kinds: string[]) {
+    const r = await this.row(id);
+    if (!r.owner_type || !kinds.includes(r.owner_type)) throw new NotFoundException('File not found');
+    let data: Buffer;
+    try { data = await this.storage.provider.get(r.storage_key); } catch (e) { if (e instanceof StorageNotFound) throw new NotFoundException('The stored file is missing'); throw e; }
+    return { data, name: r.name as string, contentType: r.content_type as string };
+  }
+
   async download(user: AuthUser, id: string) {
     const r = await this.row(id);
     if (!(await this.canOpen(user, r))) throw new NotFoundException('File not found');

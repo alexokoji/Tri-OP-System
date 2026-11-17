@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpException, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpException, NotFoundException, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { CrmService } from '../crm/crm.service';
 import { CxService } from '../cx/cx.service';
 import { sizeClass, standardBand } from '../inventory/plot-size';
 import { ApiContext, ApiKeysService } from './api-keys.service';
+import { FilesService } from '../../platform/files/files.service';
 import { CatalogService } from './catalog.service';
 import { InspectionCodesService } from './inspection-codes.service';
 
@@ -29,7 +30,7 @@ const misses = new Map<string, number[]>();
  */
 @ApiTags('Integration API v1') @Controller('api/v1')
 export class PublicApiController {
-  constructor(private db: DbService, private keys: ApiKeysService, private crm: CrmService, private cx: CxService, private catalog: CatalogService, private codes: InspectionCodesService) {}
+  constructor(private db: DbService, private keys: ApiKeysService, private crm: CrmService, private cx: CxService, private catalog: CatalogService, private codes: InspectionCodesService, private files: FilesService) {}
 
   private run<T>(auth: string | undefined, apiKey: string | undefined, scope: string, res: any, fn: (ctx: ApiContext) => Promise<T>, idem?: string): Promise<T> { return this.keys.run(auth, apiKey, scope, res, fn, idem); }
   private idem(h?: string) { return h ? h.slice(0, 120) : undefined; }
@@ -55,6 +56,20 @@ export class PublicApiController {
   @Public() @NoTx() @Get('estates/:id')
   estate(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
     return this.run(a, k, 'inventory:read', res, async () => ({ data: await this.catalog.estate(id) }));
+  }
+
+  /** The plot map: the survey plan picture and where each plot sits, with its status. */
+  @Public() @NoTx() @Get('estates/:id/layout')
+  layout(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
+    return this.run(a, k, 'inventory:read', res, async () => ({ data: await this.catalog.layout(id) }));
+  }
+
+  /** An estate picture or survey plan (the file's own type is sent). Only these kinds of file can be fetched. */
+  @Public() @NoTx() @Get('files/:id')
+  async file(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
+    const f = await this.run(a, k, 'inventory:read', res, async () => this.files.downloadOfKinds(id, ['estate_image', 'estate_layout']));
+    res.setHeader('content-type', f.contentType); res.setHeader('cache-control', 'public, max-age=3600');
+    return new StreamableFile(f.data);
   }
 
   @Public() @NoTx() @Get('plots')

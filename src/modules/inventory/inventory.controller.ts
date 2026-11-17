@@ -12,12 +12,13 @@ import { InventoryBackground } from './inventory-demo.service';
 import { InventoryService, PLOT_TRANSITIONS } from './inventory.service';
 
 const PLOT_STATUS = z.enum(['available', 'reserved', 'allocated', 'fully_paid', 'documented', 'withheld', 'revoked']);
+const siteFields = { description: z.string().max(4000).nullable(), promo: z.string().max(300).nullable(), inspection_schedule: z.string().max(200).nullable(), title_type: z.string().max(100).nullable(), initial_deposit_kobo: z.number().int().min(0).nullable(), website_visible: z.boolean() };
 class EstateDto extends createZodDto(z.object({
-  code: z.string().min(2).max(20), name: z.string().min(2), location: z.string().optional(), tripay_estate_ref: z.string().optional(),
-})) {}
+  code: z.string().min(2).max(20), name: z.string().min(2), location: z.string().optional(), tripay_estate_ref: z.string().optional(), ...siteFields,
+}).partial({ description: true, promo: true, inspection_schedule: true, title_type: true, initial_deposit_kobo: true, website_visible: true })) {}
 class EstatePatchDto extends createZodDto(z.object({
   name: z.string().min(2), location: z.string(), status: z.enum(['active', 'closed']),
-  code: z.string().min(2).max(20), tripay_estate_ref: z.string().max(100).nullable(),
+  code: z.string().min(2).max(20), tripay_estate_ref: z.string().max(100).nullable(), ...siteFields,
 }).partial()) {}
 class BlockDto extends createZodDto(z.object({ name: z.string().min(1).max(60) })) {}
 const plotShape = z.object({
@@ -43,8 +44,8 @@ export class InventoryController {
   @Post('estates') @Can('inventory', 'create')
   async createEstate(@Body() dto: EstateDto) {
     const row = await this.db.one(
-      `INSERT INTO estates (company_id, code, name, location, tripay_estate_ref) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [this.db.companyId, dto.code.toUpperCase(), dto.name, dto.location ?? null, dto.tripay_estate_ref ?? null]);
+      `INSERT INTO estates (company_id, code, name, location, tripay_estate_ref, description, promo, inspection_schedule, title_type, initial_deposit_kobo, website_visible) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [this.db.companyId, dto.code.toUpperCase(), dto.name, dto.location ?? null, dto.tripay_estate_ref ?? null, dto.description ?? null, dto.promo ?? null, dto.inspection_schedule ?? null, dto.title_type ?? null, dto.initial_deposit_kobo ?? null, dto.website_visible ?? true]);
     await this.audit.record({ action: 'estate.created', entity: 'estate', entityId: row.id, after: row });
     return row;
   }
@@ -63,8 +64,13 @@ export class InventoryController {
     if (!before) throw new NotFoundException('Estate not found');
     const r = await this.db.attempt(() => this.db.one(
       `UPDATE estates SET name = coalesce($2, name), location = coalesce($3, location), status = coalesce($4, status), code = coalesce($5, code),
-              tripay_estate_ref = CASE WHEN $6::boolean THEN $7 ELSE tripay_estate_ref END WHERE id = $1 RETURNING *`,
-      [id, dto.name ?? null, dto.location ?? null, dto.status ?? null, dto.code ? dto.code.toUpperCase() : null, dto.tripay_estate_ref !== undefined, dto.tripay_estate_ref ?? null]));
+              tripay_estate_ref = CASE WHEN $6::boolean THEN $7 ELSE tripay_estate_ref END,
+              description = CASE WHEN $8::boolean THEN $9 ELSE description END, promo = CASE WHEN $10::boolean THEN $11 ELSE promo END,
+              inspection_schedule = CASE WHEN $12::boolean THEN $13 ELSE inspection_schedule END, title_type = CASE WHEN $14::boolean THEN $15 ELSE title_type END,
+              initial_deposit_kobo = CASE WHEN $16::boolean THEN $17 ELSE initial_deposit_kobo END, website_visible = coalesce($18, website_visible) WHERE id = $1 RETURNING *`,
+      [id, dto.name ?? null, dto.location ?? null, dto.status ?? null, dto.code ? dto.code.toUpperCase() : null, dto.tripay_estate_ref !== undefined, dto.tripay_estate_ref ?? null,
+        dto.description !== undefined, dto.description ?? null, dto.promo !== undefined, dto.promo ?? null, dto.inspection_schedule !== undefined, dto.inspection_schedule ?? null,
+        dto.title_type !== undefined, dto.title_type ?? null, dto.initial_deposit_kobo !== undefined, dto.initial_deposit_kobo ?? null, dto.website_visible ?? null]));
     if (!r.ok) throw new ConflictException('Another estate already uses that code');
     await this.audit.record({ action: 'estate.updated', entity: 'estate', entityId: id, before, after: r.value });
     return r.value;
