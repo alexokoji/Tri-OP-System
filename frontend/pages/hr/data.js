@@ -158,7 +158,7 @@ COLL.bioimports = async () => !perm('hr', 'edit') ? [] : (await API.list('/hr/at
 const PAYIN = {};
 function loadPayroll(month, force) {
   if (PAYIN[month] && !force) return PAYIN[month].p;
-  const p = API.get('/hr/payroll/inputs', { month }).then(r => { PAYIN[month].rows = r.rows; }).catch(e => { PAYIN[month].rows = []; PAYIN[month].err = e.message; });
+  const p = API.get('/hr/payroll/inputs', { month }).then(r => { PAYIN[month].rows = r.rows; PAYIN[month].d = r; }).catch(e => { PAYIN[month].rows = []; PAYIN[month].err = e.message; });
   PAYIN[month] = { p, rows: null }; return p;
 }
 /* Downloads a file the API serves to signed-in people. */

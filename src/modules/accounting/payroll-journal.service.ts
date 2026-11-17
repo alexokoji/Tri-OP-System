@@ -30,7 +30,7 @@ export class PayrollJournalService implements OnModuleInit {
 
   /** Totals from HR's payroll export for a month: no individual pay is returned. The gross is base pay for days worked plus allowances. */
   async exportSummary(month: string, user: Pick<AuthUser, 'email'>) {
-    const exp = await this.payroll.inputs(month, user.email);
+    const exp = await this.payroll.inputs(month);
     let base = 0, prorated = 0, allowances = 0, deductions = 0, withSalary = 0;
     for (const r of exp.rows as any[]) {
       allowances += r.allowances_kobo ?? 0; deductions += r.deductions_kobo ?? 0;

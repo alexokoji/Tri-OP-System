@@ -382,25 +382,72 @@ describe('HR and administration', () => {
   });
 
   describe('Payroll inputs (HR-07)', () => {
-    it('exports attendance, unpaid leave, allowances and deductions, for HR only', async () => {
-      const month = iso(new Date()).slice(0, 7);
+    const month = iso(new Date()).slice(0, 7);
+    const FIN = 'finance1@triconna.demo', OPS = 'opsdirector@triconna.demo';
+    it('is edited as a draft, sent for approval, and exported only once approved', async () => {
       expect((await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'allowance', label: 'Transport', amount_kobo: 25_000_00 })).status).toBe(201);
-      await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'deduction', label: 'Salary advance', amount_kobo: 10_000_00 });
+      const ded = (await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'deduction', label: 'Salary advance', amount_kobo: 10_000_00 })).body;
       const unpaidStart = nth(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1);
       await c.db.system(`INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, status)
         SELECT $1, $2, id, $3, $3, 1, 'approved' FROM leave_types WHERE key = 'unpaid' AND company_id = $1`, [await c.companyId(), emp['sales1@triconna.demo'], iso(unpaidStart)]);
+      // live figures while it is a draft
       const out = (await c.get(HR, `/hr/payroll/inputs?month=${month}`)).body;
+      expect(out).toMatchObject({ status: 'draft', source: 'live' });
       const row = out.rows.find((r: any) => r.name === 'Sade Sales Executive');
       expect(row).toMatchObject({ base_salary_kobo: 987_654_321, allowances_kobo: 25_000_00, deductions_kobo: 10_000_00, bank_name: 'Demo Bank' });
       expect(row.days_present).toBeGreaterThan(0);
       expect(row.working_days).toBeGreaterThan(5);
+      for (const who of [COO, ADMIN, MGR]) expect((await c.get(who, `/hr/payroll/inputs?month=${month}`)).status).toBe(403);
+      expect((await c.get(HR, '/hr/payroll/inputs?month=oct')).status).toBe(400);
+      // not exportable while a draft
+      expect((await c.get(HR, `/hr/payroll/inputs.csv?month=${month}`)).status).toBe(409);
+      // a line can be edited and removed while a draft
+      expect((await c.patch(HR, `/hr/payroll/adjustments/${ded.id}`, { amount_kobo: 12_000_00 })).body.amount_kobo).toBe(12_000_00);
+      expect((await c.get(HR, `/hr/payroll/adjustments?month=${month}`)).body.data.map((a: any) => a.label)).toEqual(expect.arrayContaining(['Transport', 'Salary advance']));
+      const tmp = (await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'deduction', label: 'Entered by mistake', amount_kobo: 100 })).body;
+      expect((await c.delete(HR, `/hr/payroll/adjustments/${tmp.id}`)).status).toBe(200);
+      // send for approval: figures freeze, editing stops
+      const sub = await c.post(HR, `/hr/payroll/${month}/submit`);
+      expect(sub.status).toBe(201);
+      expect(sub.body).toMatchObject({ status: 'pending_approval', source: 'approved-snapshot' });
+      expect((await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'allowance', label: 'Late add', amount_kobo: 5_000_00 })).status).toBe(409);
+      expect((await c.patch(HR, `/hr/payroll/adjustments/${ded.id}`, { amount_kobo: 1 })).status).toBe(409);
+      expect((await c.post(HR, `/hr/payroll/${month}/submit`)).status).toBe(409);
+      expect((await c.get(HR, `/hr/payroll/inputs.csv?month=${month}`)).status).toBe(409);
+      // approval: Finance review, then Executive; the requester cannot approve
+      const req = (await c.get(FIN, '/approvals/inbox')).body.data.find((r: any) => r.doc_type === 'payroll_run');
+      expect(req).toBeTruthy();
+      expect((await c.post(HR, `/approvals/${req.id}/approve`, {})).status).toBe(403);
+      expect((await c.post(FIN, `/approvals/${req.id}/approve`, {})).status).toBe(201);
+      expect((await c.get(HR, `/hr/payroll/inputs.csv?month=${month}`)).status).toBe(409);               // one step still to go
+      expect((await c.post(COO, `/approvals/${req.id}/approve`, {})).status).toBe(201);
+      expect((await c.get(HR, `/hr/payroll/inputs?month=${month}`)).body.status).toBe('approved');
+      // now it exports, and the file is the approved figures
       const csv = await c.get(HR, `/hr/payroll/inputs.csv?month=${month}`);
+      expect(csv.status).toBe(200);
       expect(csv.headers['content-type']).toMatch(/text\/csv/);
       expect(csv.text.split('\n')[0]).toContain('employee_no,name,department');
       expect(csv.text).toContain('Transport');
-      for (const who of [COO, ADMIN, MGR]) expect((await c.get(who, `/hr/payroll/inputs?month=${month}`)).status).toBe(403);
-      expect((await c.get(HR, '/hr/payroll/inputs?month=oct')).status).toBe(400);
-      expect((await c.get(COO, '/audit?action=payroll.inputs_exported')).body.data.length).toBeGreaterThanOrEqual(2);
+      expect((await c.get(COO, '/audit?action=payroll.inputs_exported')).body.data.length).toBeGreaterThanOrEqual(1);
+      expect((await c.get(COO, '/audit?action=payroll.approved')).body.data.length).toBe(1);
+      // changing an approved payroll means reopening it, and it must be approved again before it can be exported
+      expect((await c.post(HR, `/hr/payroll/${month}/reopen`, { reason: 'x' })).status).toBe(400);
+      expect((await c.post(HR, `/hr/payroll/${month}/reopen`, { reason: 'A deduction was missed' })).status).toBe(201);
+      expect((await c.get(HR, `/hr/payroll/inputs.csv?month=${month}`)).status).toBe(409);
+      expect((await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month, kind: 'allowance', label: 'Bonus', amount_kobo: 5_000_00 })).status).toBe(201);
+    });
+
+    it('goes back to draft when the approvers reject it, and can be withdrawn', async () => {
+      const m2 = '2025-01';
+      await c.post(HR, '/hr/payroll/adjustments', { employee_id: emp['sales1@triconna.demo'], month: m2, kind: 'allowance', label: 'January allowance', amount_kobo: 1_000_00 });
+      expect((await c.post(HR, `/hr/payroll/${m2}/submit`)).status).toBe(201);
+      const req = (await c.get(FIN, '/approvals/inbox')).body.data.find((r: any) => r.doc_type === 'payroll_run' && r.title.includes(m2));
+      expect((await c.post(FIN, `/approvals/${req.id}/reject`, { comment: 'Check the allowances' })).status).toBe(201);
+      const back = (await c.get(HR, `/hr/payroll/inputs?month=${m2}`)).body;
+      expect(back.status).toBe('draft'); expect(back.run.note).toContain('Check the allowances');
+      expect((await c.post(HR, `/hr/payroll/${m2}/submit`)).status).toBe(201);
+      expect((await c.post(HR, `/hr/payroll/${m2}/withdraw`)).body.status).toBe('draft');
+      expect((await c.post(HR, `/hr/payroll/${m2}/withdraw`)).status).toBe(409);
     });
   });
 

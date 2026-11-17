@@ -64,6 +64,8 @@ class ClockOutDto extends createZodDto(z.object({ note: z.string().max(300).opti
 class CorrectionDto extends createZodDto(z.object({ clock_in: z.string().datetime().optional(), clock_out: z.string().datetime().optional(), reason: z.string().min(5) })) {}
 class AnnouncementDto extends createZodDto(z.object({ title: z.string().min(3), body: z.string().min(3), department_id: z.string().uuid().optional(), recipient_ids: z.array(z.string().uuid()).min(1).max(200).optional(), requires_ack: z.boolean().optional(), expires_at: z.string().datetime().optional() })) {}
 class TemplateDto extends createZodDto(z.object({ items: z.array(z.object({ title: z.string().min(3), owner: z.enum(['hr', 'it', 'finance', 'line_manager']), due_days: z.number().int().min(0).max(90) })).min(1) })) {}
+class ReasonDto extends createZodDto(z.object({ reason: z.string().trim().min(5).max(500) })) {}
+class PayrollAdjPatchDto extends createZodDto(z.object({ kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() }).partial()) {}
 class PayrollAdjDto extends createZodDto(z.object({ employee_id: z.string().uuid(), month, kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() })) {}
 
 /** This year's annual leave per employee (entitlement with adjustments, and days approved), shown in the directory and leave balances. */
@@ -348,13 +350,33 @@ export class HrController {
     };
   }
 
-  // ── Payroll inputs (HR-07) ──
+  // ── Payroll (HR-07): edit while a draft, send for approval, export only when approved ──
   @Post('payroll/adjustments') @Can('hr', 'payroll')
-  addAdjustment(@Body() dto: PayrollAdjDto, @CurrentUser() u: AuthUser) { return this.hr.addAdjustment(dto, u.id); }
+  addAdjustment(@Body() dto: PayrollAdjDto, @CurrentUser() u: AuthUser) { return this.payroll.addAdjustment(dto, u.id); }
 
+  @Get('payroll/adjustments') @Can('hr', 'payroll')
+  async adjustments(@Query('month') m = today().slice(0, 7)) { return { data: await this.payroll.adjustments(m) }; }
+
+  @Patch('payroll/adjustments/:id') @Can('hr', 'payroll')
+  updateAdjustment(@Param('id') id: string, @Body() dto: PayrollAdjPatchDto, @CurrentUser() u: AuthUser) { return this.payroll.updateAdjustment(id, dto, u.id); }
+
+  @Delete('payroll/adjustments/:id') @Can('hr', 'payroll')
+  removeAdjustment(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.payroll.removeAdjustment(id, u.id); }
+
+  /** The month's payroll: live figures while a draft, the frozen figures once sent for approval, with its status. */
   @Get('payroll/inputs') @Can('hr', 'payroll')
-  async payrollInputs(@Query('month') m = today().slice(0, 7), @CurrentUser() u: AuthUser) { return this.payroll.inputs(m, u.email); }
+  async payrollInputs(@Query('month') m = today().slice(0, 7)) { return this.payroll.inputs(m); }
 
+  @Post('payroll/:month/submit') @Can('hr', 'payroll')
+  submitPayroll(@Param('month') m: string, @CurrentUser() u: AuthUser) { return this.payroll.submit(m, u); }
+
+  @Post('payroll/:month/withdraw') @Can('hr', 'payroll')
+  withdrawPayroll(@Param('month') m: string, @CurrentUser() u: AuthUser) { return this.payroll.withdraw(m, u); }
+
+  @Post('payroll/:month/reopen') @Can('hr', 'payroll')
+  reopenPayroll(@Param('month') m: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser) { return this.payroll.reopen(m, dto.reason, u); }
+
+  /** Only an approved payroll can be exported (409 otherwise). */
   @Get('payroll/inputs.csv') @Can('hr', 'payroll') @Header('content-type', 'text/csv; charset=utf-8')
-  async payrollCsv(@Query('month') m = today().slice(0, 7), @CurrentUser() u: AuthUser) { return this.payroll.toCsv((await this.payroll.inputs(m, u.email)).rows as any); }
+  async payrollCsv(@Query('month') m = today().slice(0, 7), @CurrentUser() u: AuthUser) { return this.payroll.exportApproved(m, u); }
 }
