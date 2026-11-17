@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -116,7 +116,7 @@ export class HrController {
   async me(@CurrentUser() u: AuthUser) {
     const e = await this.hr.requireEmployee(u.id);
     const year = new Date().getUTCFullYear();
-    return { ...e, leave_balance: await this.leave.balance(e.id, year), documents: (await this.db.rows(`SELECT id, doc_type, title, expires_on FROM employee_documents WHERE employee_id = $1`, [e.id])) };
+    return { ...e, leave_balance: await this.leave.balance(e.id, year), documents: (await this.db.rows(`SELECT id, doc_type, title, expires_on FROM employee_documents WHERE deleted_at IS NULL AND employee_id = $1`, [e.id])) };
   }
 
   @Get('org-chart')
@@ -179,6 +179,9 @@ export class HrController {
   /** The whole vault (HR only). Reads are audited. */
   @Get('documents') @Can('hr', 'documents')
   async allDocuments(@CurrentUser() u: AuthUser) { return { data: await this.hr.allDocuments(u) }; }
+
+  @Delete('documents/:id') @Can('hr', 'documents')
+  removeDocument(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.hr.removeDocument(id, u); }
 
   @Get('documents/expiring') @Can('hr', 'documents')
   async expiring(@Query('days') days = '60') { return { data: await this.hr.expiringDocuments(Math.min(Math.max(Number(days) || 60, 1), 365)) }; }
@@ -306,7 +309,25 @@ export class HrController {
               CASE WHEN a.recipient_ids IS NOT NULL THEN (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND x.id = ANY(a.recipient_ids))
                    ELSE (SELECT count(*)::int FROM users x WHERE x.status = 'active' AND (a.department_id IS NULL OR x.department_id = a.department_id)) END AS audience
          FROM announcements a LEFT JOIN users p ON p.id = a.published_by LEFT JOIN announcement_reads r ON r.announcement_id = a.id AND r.user_id = $1
-        WHERE (CASE WHEN a.recipient_ids IS NOT NULL THEN ($1 = ANY(a.recipient_ids) OR a.published_by = $1) ELSE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) END) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
+        WHERE a.deleted_at IS NULL AND (CASE WHEN a.recipient_ids IS NOT NULL THEN ($1 = ANY(a.recipient_ids) OR a.published_by = $1) ELSE (a.department_id IS NULL OR a.department_id IS NOT DISTINCT FROM $2::uuid) END) AND (a.expires_at IS NULL OR a.expires_at > now()) ORDER BY a.published_at DESC LIMIT 100`, [u.id, u.departmentId]) };
+  }
+
+  /** Removes an announcement or private message for everyone. The record is kept; only its publisher or someone who may announce can do it. */
+  @Delete('announcements/:id') @Can('hr', 'announce')
+  async removeAnnouncement(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
+    const a: any = await this.db.one(`SELECT id, title, published_by, recipient_ids FROM announcements WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [id]);
+    if (!a || (a.recipient_ids && a.published_by !== u.id)) throw new NotFoundException('Announcement not found');
+    await this.db.query(`UPDATE announcements SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, u.id]);
+    await this.audit.record({ action: 'announcement.deleted', entity: 'announcement', entityId: id, meta: { title: a.title, private: !!a.recipient_ids, by: u.email } });
+    return { id, deleted: true };
+  }
+
+  @Delete('holidays/:id') @Can('hr', 'manage_leave')
+  async removeHoliday(@Param('id', ParseUUIDPipe) id: string) {
+    const h = await this.db.one(`DELETE FROM holidays WHERE id = $1 RETURNING holiday_date, name`, [id]);
+    if (!h) throw new NotFoundException('Holiday not found');
+    await this.audit.record({ action: 'holiday.deleted', entity: 'holiday', entityId: id, meta: h });
+    return { id, deleted: true };
   }
 
   @Post('announcements/:id/read')
@@ -318,7 +339,7 @@ export class HrController {
 
   @Post('announcements/:id/acknowledge')
   async acknowledge(@Param('id') id: string, @CurrentUser() u: AuthUser) {
-    const a = await this.db.one(`SELECT requires_ack FROM announcements WHERE id = $1`, [id]);
+    const a = await this.db.one(`SELECT requires_ack FROM announcements WHERE id = $1 AND deleted_at IS NULL`, [id]);
     if (!a) throw new NotFoundException('Announcement not found');
     await this.assertAddressedTo(id, u);
     await this.db.query(
@@ -330,14 +351,15 @@ export class HrController {
 
   /** A private announcement can only be read or acknowledged by the people it was sent to. */
   private async assertAddressedTo(id: string, u: AuthUser) {
-    const a = await this.db.one(`SELECT recipient_ids FROM announcements WHERE id = $1`, [id]);
-    if (a?.recipient_ids && !a.recipient_ids.includes(u.id)) throw new NotFoundException('Announcement not found');
+    const a = await this.db.one(`SELECT recipient_ids FROM announcements WHERE id = $1 AND deleted_at IS NULL`, [id]);
+    if (!a) throw new NotFoundException('Announcement not found');
+    if (a.recipient_ids && !a.recipient_ids.includes(u.id)) throw new NotFoundException('Announcement not found');
   }
 
   /** Read receipts: who has read and acknowledged, and who is still outstanding. */
   @Get('announcements/:id/receipts') @Can('hr', 'announce')
   async receipts(@Param('id') id: string, @CurrentUser() u: AuthUser) {
-    const a = await this.db.one(`SELECT * FROM announcements WHERE id = $1`, [id]);
+    const a = await this.db.one(`SELECT * FROM announcements WHERE id = $1 AND deleted_at IS NULL`, [id]);
     if (!a || (a.recipient_ids && a.published_by !== u.id)) throw new NotFoundException('Announcement not found');
     const rows = await this.db.rows(
       `SELECT u.id, u.full_name, r.read_at, r.acknowledged_at FROM users u LEFT JOIN announcement_reads r ON r.announcement_id = $1 AND r.user_id = u.id

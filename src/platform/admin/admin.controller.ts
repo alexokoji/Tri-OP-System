@@ -171,6 +171,19 @@ export class AdminController {
     return d;
   }
 
+  /** Removes a department that nothing depends on: no people, no sub-departments, no staff records. */
+  @Delete('departments/:id') @Can('admin', 'manage_users')
+  async removeDepartment(@Param('id') id: string) {
+    const d: any = await this.db.one(`SELECT id, name FROM departments WHERE id = $1 FOR UPDATE`, [id]);
+    if (!d) throw new NotFoundException('Department not found');
+    const used = await this.db.one(`SELECT (SELECT count(*)::int FROM users WHERE department_id = $1) AS users, (SELECT count(*)::int FROM employees WHERE department_id = $1) AS employees, (SELECT count(*)::int FROM departments WHERE parent_id = $1) AS children`, [id]);
+    if (used!.users || used!.employees || used!.children) throw new ConflictException(`"${d.name}" still has ${used!.users} login(s), ${used!.employees} staff record(s) and ${used!.children} sub-department(s). Move them first.`);
+    const r = await this.db.attempt(async () => this.db.query(`DELETE FROM departments WHERE id = $1`, [id]));
+    if (!r.ok) throw new ConflictException(`"${d.name}" is used by other records (targets, tickets, forms ...) and cannot be deleted.`);
+    await this.audit.record({ action: 'department.deleted', entity: 'department', entityId: id, meta: { name: d.name } });
+    return { id, deleted: true };
+  }
+
   @Patch('departments/:id') @Can('admin', 'manage_users')
   async patchDepartment(@Param('id') id: string, @Body() dto: DeptPatchDto) {
     const before = await this.db.one(`SELECT * FROM departments WHERE id = $1`, [id]);

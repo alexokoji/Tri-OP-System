@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { DbService } from '../../db/db.service';
+import { AuditService } from '../../platform/audit/audit.service';
 import { pageOf, today } from '../../common/util';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
@@ -40,7 +41,7 @@ class MessageDto extends createZodDto(z.object({
 
 @ApiTags('Realtors (TARP)') @ApiBearerAuth() @Controller()
 export class RealtorsController {
-  constructor(private db: DbService, private svc: RealtorsService) {}
+  constructor(private db: DbService, private svc: RealtorsService, private audit: AuditService) {}
 
   // ── Public Form A (replaces the Google Form). Authenticated by the company form key; the link or code decides the source. ──
   @Public() @NoTx() @Post('public/realtor-signup') @HttpCode(201)
@@ -133,6 +134,19 @@ export class RealtorsController {
 
   @Post('realtors/campaigns') @Can('realtors', 'campaigns')
   createCampaign(@Body() dto: CampaignDto, @CurrentUser() u: AuthUser) { return this.svc.createCampaign(dto, u.id); }
+
+  /** Removes a campaign that no realtor or link depends on. */
+  @Delete('realtors/campaigns/:id') @Can('realtors', 'campaigns')
+  async removeCampaign(@Param('id') id: string) {
+    const c: any = await this.db.one(`SELECT id, name FROM consultant_campaigns WHERE id = $1 FOR UPDATE`, [id]);
+    if (!c) throw new NotFoundException('Campaign not found');
+    const used = await this.db.one(`SELECT count(*)::int AS n FROM realtors WHERE source_campaign_id = $1 OR referral_earner_campaign_id = $1`, [id]);
+    if (used!.n) throw new ConflictException(`${used!.n} realtor(s) came through "${c.name}", so it is kept. Switch it off instead.`);
+    const r = await this.db.attempt(async () => this.db.query(`DELETE FROM consultant_campaigns WHERE id = $1`, [id]));
+    if (!r.ok) throw new ConflictException(`"${c.name}" is used by other records and cannot be deleted. Switch it off instead.`);
+    await this.audit.record({ action: 'campaign.deleted', entity: 'campaign', entityId: id, meta: { name: c.name } });
+    return { id, deleted: true };
+  }
 
   @Patch('realtors/campaigns/:id') @Can('realtors', 'campaigns')
   updateCampaign(@Param('id') id: string, @Body() dto: CampaignPatchDto) { return this.svc.updateCampaign(id, { ...dto }); }

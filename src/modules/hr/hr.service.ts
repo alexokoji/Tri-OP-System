@@ -272,7 +272,7 @@ export class HrService implements OnModuleInit {
     const e = await this.db.one(`SELECT id, user_id FROM employees WHERE id = $1`, [employeeId]);
     if (!e) throw new NotFoundException('Employee not found');
     if (e.user_id !== user.id && !this.policy.can(user, 'hr', 'documents')) throw new ForbiddenException('Restricted to the employee and HR');
-    const rows = await this.db.rows(`SELECT id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, created_at FROM employee_documents WHERE employee_id = $1 ORDER BY created_at DESC`, [employeeId]).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
+    const rows = await this.db.rows(`SELECT id, doc_type, title, file_ref, file_name, mime_type, issued_on, expires_on, created_at FROM employee_documents WHERE employee_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC`, [employeeId]).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
     await this.audit.record({ action: 'employee_document.accessed', entity: 'employee', entityId: employeeId, meta: { count: rows.length, by: user.email } });
     return rows;
   }
@@ -280,16 +280,25 @@ export class HrService implements OnModuleInit {
   async allDocuments(user: AuthUser) {
     const rows = await this.db.rows(
       `SELECT d.id, d.employee_id, e.full_name, d.doc_type, d.title, d.file_ref, d.file_name, d.mime_type, d.issued_on, d.expires_on, d.created_at
-         FROM employee_documents d JOIN employees e ON e.id = d.employee_id ORDER BY d.created_at DESC`).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
+         FROM employee_documents d JOIN employees e ON e.id = d.employee_id WHERE d.deleted_at IS NULL ORDER BY d.created_at DESC`).then((r) => r.map((d: any) => ({ ...d, download_url: this.files.link(d.file_ref) })));
     await this.audit.record({ action: 'employee_document.accessed', entity: 'employee_document', entityId: 'all', meta: { count: rows.length, by: user.email } });
     return rows;
+  }
+
+  /** Takes a document out of the vault. It is hidden, not erased: the record and its file stay for the audit trail. */
+  async removeDocument(id: string, user: AuthUser) {
+    const d: any = await this.db.one(`SELECT d.id, d.title, d.employee_id FROM employee_documents d WHERE d.id = $1 AND d.deleted_at IS NULL FOR UPDATE`, [id]);
+    if (!d) throw new NotFoundException('Document not found');
+    await this.db.query(`UPDATE employee_documents SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, user.id]);
+    await this.audit.record({ action: 'employee_document.deleted', entity: 'employee', entityId: d.employee_id, meta: { document: d.title, by: user.email } });
+    return { id, deleted: true };
   }
 
   async expiringDocuments(days: number) {
     return this.db.rows(
       `SELECT d.id, d.doc_type, d.title, d.expires_on, (d.expires_on - current_date) AS days_left, e.id AS employee_id, e.full_name
          FROM employee_documents d JOIN employees e ON e.id = d.employee_id
-        WHERE d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND e.status <> 'exited' ORDER BY d.expires_on`, [days]);
+        WHERE d.deleted_at IS NULL AND d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND e.status <> 'exited' ORDER BY d.expires_on`, [days]);
   }
 
   // ───────── Org chart (HR-04) ─────────
@@ -398,7 +407,7 @@ export class HrService implements OnModuleInit {
     const days = Number(co?.settings?.doc_expiry_alert_days ?? 30);
     const due = await this.db.rows(
       `SELECT d.id, d.title, d.expires_on, e.full_name, e.user_id FROM employee_documents d JOIN employees e ON e.id = d.employee_id
-        WHERE d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND d.expiry_alerted_at IS NULL AND e.status <> 'exited' FOR UPDATE OF d`, [days]);
+        WHERE d.deleted_at IS NULL AND d.expires_on IS NOT NULL AND d.expires_on <= current_date + $1::int AND d.expiry_alerted_at IS NULL AND e.status <> 'exited' FOR UPDATE OF d`, [days]);
     for (const d of due) {
       const n = { type: 'hr.document_expiring', title: `Document expiring: ${d.title} (${d.full_name})`, body: `Expires ${d.expires_on}`, critical: true };
       await this.notifications.notifyRole('hr_officer', n);
