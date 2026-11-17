@@ -10,7 +10,11 @@ export interface AuditEntry {
 /** Append-only, hash-chained audit log (per company). Written in the same transaction as the change it records. */
 @Injectable()
 export class AuditService {
+  private listeners: ((e: AuditEntry) => Promise<void>)[] = [];
   constructor(private db: DbService) {}
+
+  /** Other services follow what is recorded (outgoing webhooks do). A listener runs in the same transaction; its own failure never stops the change. */
+  onRecord(fn: (e: AuditEntry) => Promise<void>) { this.listeners.push(fn); }
 
   /** Key-sorted JSON so the digest survives jsonb's key reordering. */
   private stable(v: any): any {
@@ -37,6 +41,7 @@ export class AuditService {
       [companyId, actor, e.action, e.entity, e.entityId ?? null,
         e.before === undefined ? null : JSON.stringify(e.before), e.after === undefined ? null : JSON.stringify(e.after),
         e.meta ? JSON.stringify(e.meta) : null, at, prev, hash]);
+    for (const l of this.listeners) await l(e);
   }
 
   /** Re-computes the chain; returns the first broken entry id, or null when intact. */

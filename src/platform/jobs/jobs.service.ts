@@ -1,3 +1,4 @@
+import { WebhooksService } from '../../modules/workspace/webhooks.service';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { CrmService } from '../../modules/crm/crm.service';
@@ -26,7 +27,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService, private whatsapp: WhatsappService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService, private whatsapp: WhatsappService, private webhooks: WebhooksService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -66,6 +67,7 @@ export class JobsService implements OnModuleDestroy {
         }));
       }
       result.outbox = await this.outbox.relayOnce();
+      result.webhooks = await this.webhooks.relayOnce();
       result.messaging = await this.messaging.dispatchAll();
       result.whatsapp = await this.whatsapp.dispatchAll();
       return result;

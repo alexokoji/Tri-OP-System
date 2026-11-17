@@ -1,5 +1,7 @@
 // Runtime configuration, read lazily so tests can override env vars.
 export const cfg = {
+  /** Lets webhooks call http:// and private addresses (development and tests only). */
+  get webhooksAllowPrivate() { return process.env.WEBHOOKS_ALLOW_PRIVATE === 'true'; },
   get demoMode() { return process.env.DEMO_MODE === 'true'; },
   /** Keeps the demo data but stops the sign-in screen from listing the demo accounts (for a client preview). */
   get hideDemoAccounts() { return process.env.HIDE_DEMO_ACCOUNTS === 'true'; },
