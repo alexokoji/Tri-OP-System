@@ -25,8 +25,13 @@ Authorization: Bearer triop_live_xxxxxxxxxxxxxxxxxxxxxxxx
 | `sales:read` | read sales, instalments, payments |
 | `clients:read` | read clients |
 | `realtors:read` | read realtors and their levels |
+| `inspections:read` | look up an inspection code; read inspections |
+| `inspections:write` | book inspections (the website's inspection form) |
+| `clients:write` | register clients and upload their photo and ID (the website's client form) |
+| `realtors:write` | send realtor applications (the TARP form) |
+| `sales:write` | create purchases from an inspection code (Tri-Pay) |
 | `leads:write` | send leads |
-| `tickets:write` | open support tickets |
+| `tickets:write` | open support tickets (the enquiry form) |
 
 Give each system its own key with the fewest scopes it needs (for example the website: `inventory:read`, `leads:write`; Tri-Pay: `inventory:read`, `sales:read`, `clients:read`, `realtors:read`).
 
@@ -46,6 +51,10 @@ GET /api/v1/estates/{id}                     with prices and payment plans
 GET /api/v1/plots                            ?estate_id= &status=available &size_class=mini|standard|premium
                                              &min_price_kobo= &max_price_kobo= &page= &page_size=
 GET /api/v1/plots/{id}
+GET /api/v1/estates/{id}/layout              the survey-plan picture and each plot's marker (x, y percent) and status
+GET /api/v1/files/{id}                       an estate picture or survey plan (only those kinds of file)
+GET /api/v1/inspection-codes/{code}          the person, what they inspected and chose, history, and whether they may pay
+GET /api/v1/inspections                      ?status= &estate_id= &client_id= &created_since=
 GET /api/v1/sales                            ?status= &client_id= &created_since=
 GET /api/v1/sales/{id}                       with instalments and payments
 GET /api/v1/clients                          ?phone= &q=
@@ -72,13 +81,27 @@ POST /api/v1/leads      { "name", "phone", "email", "location", "ready_for_inspe
 POST /api/v1/tickets    { "subject", "description", "requester_name", "requester_phone", "requester_email", "category" } → 201
 ```
 
+```
+POST /api/v1/inspections            { "name", "phone", "email", "location", "estate_id" | "estate_code", "plot_ids": [], "preferred_date", "preferred_time", "mode": "physical|virtual", "notes" }
+                                    → 201 { "data": { "inspection_id", "inspection_code", "estate", "scheduled_date", "scheduled_time", "mode", "code_sent" } }
+POST /api/v1/clients                { "name", "phone", "email", "address", "gender", "date_of_birth", "marital_status", "nationality", "state_of_origin", "occupation", "employer",
+                                      "nin", "id_type", "id_number", "next_of_kin": {…}, "referral_code", "signature_name", "terms_accepted", "inspection_code", "extra": {…} }
+POST /api/v1/clients/{id}/photo               multipart, field "file" (a picture)
+POST /api/v1/clients/{id}/identity-document   multipart, field "file" (PDF or picture)
+POST /api/v1/realtors/applications  { "name", "phone", "email", "city_state", "sales_experience", "referred_by", "campaign", "terms_accepted": true }
+POST /api/v1/purchases              { "inspection_code", "plots": [ { "plot_id", "plan_ref" } ], "plan_ref", "deposit_kobo", "realtor_ref", "external_ref" }
+                                    → 201 { "data": { "client_id", "inspection_code", "sales": [ { "sale_id", "sale_no", "plot_id", "price_kobo", "deposit_kobo", "installments" } ] } }
+```
+
+Booking an inspection makes its **inspection code** and sends it to the person by SMS and email. A purchase needs a **completed** inspection and a client record, takes only available plots from the inspected estate, and is all or nothing. The full flow, with every field mapped to where it lands in Tri-OP, is in **integration-guide.md**.
+
 A lead needs a name and a phone number or an email. A person already in the system is flagged `is_duplicate`; protected leads from realtors are respected.
 
 ## 5. Webhooks
 
 Add a webhook in **Admin > Integrations > Webhooks**: a name, an `https://` address, and the events it wants (individual events, a group such as `plot.*`, or everything). Tri-OP shows the **signing secret once**. **Send Test** sends a test event straight away and shows what your server answered.
 
-Events: `estate.created|updated|deleted|prices_synced`, `plot.created|updated|status_changed|deleted`, `lead.created|updated|stage_changed`, `client.created|updated`, `sale.created`, `reservation.created|released`, `ticket.created|status_changed`, `realtor.registered|stage_changed`, `form.submitted`, `webhook.test`.
+Events: `estate.created|updated|deleted|prices_synced`, `plot.created|updated|status_changed|deleted`, `lead.created|updated|stage_changed`, `client.created|updated`, `sale.created`, `reservation.created|released`, `inspection.booked|rescheduled|completed|cancelled`, `ticket.created|status_changed`, `realtor.registered|stage_changed`, `form.submitted`, `webhook.test`.
 
 Every call is `POST` with a JSON body:
 

@@ -19,6 +19,7 @@ COLL.company = async () => {
   if (!perm('admin', 'manage_settings')) return null;
   const c = await API.get('/admin/company'); const s = c.settings || {};
   Object.entries(SETTING_MAP).forEach(([k, a]) => { if (s[a] != null) DB.setSetting(k, s[a]); });
+  DB.setSetting('reqInspect', s.require_inspection_for_purchase !== false);
   DB.setSetting('assignRule', s.assignment_mode === 'manual' ? 'manual' : 'round-robin');
   if (s.office_networks) DB.setSetting('officeIp', s.office_networks.join(', '));
   await loadSharedSettings();

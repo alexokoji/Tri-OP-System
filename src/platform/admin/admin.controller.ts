@@ -48,6 +48,8 @@ class SettingsDto extends createZodDto(z.object({
   verify_base_url: z.string().url().or(z.literal('')),
   // Plots between these sizes (inclusive, sqm) are standard; smaller are mini, larger are premium.
   standard_plot_min_sqm: z.number().positive().max(1e6), standard_plot_max_sqm: z.number().positive().max(1e6),
+  // Tri-Pay purchases made with an inspection code need a completed inspection unless this is switched off.
+  require_inspection_for_purchase: z.boolean(),
 }).partial()) {}
 class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
 

@@ -87,6 +87,16 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await post(readKey, '/realtors/applications', app)).status).toBe(403);
   });
 
+  it('lets the company relax the inspection rule', async () => {
+    const ins = (await post(siteKey, '/inspections', { name: 'Relaxed Buyer', phone: '08040007777', estate_code: estate.code, preferred_date: future(3) })).body.data.inspection_code;
+    await post(siteKey, '/clients', { name: 'Relaxed Buyer', phone: '08040007777', inspection_code: ins });
+    const buy = () => post(payKey, '/purchases', { inspection_code: ins, plots: [{ plot_id: plots[5].id }] });
+    expect((await buy()).status).toBe(422);
+    expect((await c.patch(ADMIN, '/admin/company/settings', { require_inspection_for_purchase: false })).status).toBe(200);
+    expect((await buy()).status).toBe(201);
+    await c.patch(ADMIN, '/admin/company/settings', { require_inspection_for_purchase: true });
+  });
+
   it('turns an inspection code into purchases on Tri-Pay, only after the inspection', async () => {
     const buy = (body: any, idem?: string) => post(payKey, '/purchases', body, idem);
     expect((await buy({ inspection_code: 'INS-NOPE-NOPE', plots: [{ plot_id: plots[0].id }] })).status).toBe(404);
