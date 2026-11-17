@@ -55,7 +55,7 @@ const canAny = (...p) => p.some(can);
 /* module access: returns 'write' | 'read' | 'self' | false */
 const MOD_PERMS = {
   dashboard: ['dashboards'], mywork: ['tasks'], inventory: ['inventory'], crm: ['crm'], realtors: ['realtors'], cx: ['cx'], finance: ['finance', 'requisitions'], accounting: ['accounting'],
-  hr: ['hr', 'leave', 'attendance'], performance: ['performance'], learning: ['learning'], work: ['tasks', 'projects', 'time'], reports: ['reports'], chat: ['chat'], admin: ['admin', 'audit', 'integrations']
+  hr: ['hr', 'leave', 'attendance'], performance: ['performance'], learning: ['learning'], work: ['tasks', 'projects', 'time'], reports: ['reports'], chat: ['chat'], library: ['library'], forms: ['forms'], admin: ['admin', 'audit', 'integrations']
 };
 function modAccess(m) {
   const u = me(); if (!u) return false;

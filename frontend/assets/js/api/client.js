@@ -61,7 +61,7 @@ const API = {
 };
 
 /* Lists the signed-in role may not read are skipped instead of being requested and refused. Mirrors the server's @Can checks. */
-const READ_GATE = [['/realtors', 'realtors', 'view'], ['/estates', 'inventory', 'view'], ['/plots', 'inventory', 'view'], ['/reservations', 'inventory', 'view'], ['/sales', 'crm', 'view'], ['/clients', 'crm', 'view'], ['/leads', 'crm', 'view'], ['/hr/employees', 'hr', 'view'], ['/hr/attendance', 'attendance', 'view'], ['/performance', 'performance', 'view'], ['/cx', 'cx', 'view']];
+const READ_GATE = [['/library', 'library', 'view'], ['/forms', 'forms', 'view'], ['/realtors', 'realtors', 'view'], ['/estates', 'inventory', 'view'], ['/plots', 'inventory', 'view'], ['/reservations', 'inventory', 'view'], ['/sales', 'crm', 'view'], ['/clients', 'crm', 'view'], ['/leads', 'crm', 'view'], ['/hr/employees', 'hr', 'view'], ['/hr/attendance', 'attendance', 'view'], ['/performance', 'performance', 'view'], ['/cx', 'cx', 'view']];
 function readAllowed(path) { if (!SESS || !SESS.uid) return true; const base = path.split('?')[0]; const g = READ_GATE.find(([pre]) => base === pre || base.startsWith(pre + '/')); return !g || perm(g[1], g[2]); }
 
 /* conversions between the API and the screens */

@@ -6,7 +6,7 @@ const HOME_INFO = {
   inventory: 'Estates, plots, titles and inspections', crm: 'Leads, clients, sales and targets', realtors: 'Realtor network, events and Form A', cx: 'Clients, tickets, SLA and surveys',
   finance: 'Payments, collections, invoices and expenses', accounting: 'Books, journals, bank and period close',
   hr: 'Staff, leave, attendance and documents', performance: 'Scorecards, KPIs and appraisals', learning: 'Programmes, tests and certificates',
-  work: 'Tasks, projects, timesheets and issues', reports: 'Weekly reports and the executive digest', chat: 'Channels, direct messages and calls',
+  work: 'Tasks, projects, timesheets and issues', reports: 'Weekly reports and the executive digest', chat: 'Channels, direct messages and calls', library: 'Upload and share files with departments',
   approvals: 'Everything waiting for your decision', admin: 'Users, roles, settings and audit log'
 };
 const HOME_ARROW = '<svg class="harr" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
