@@ -48,6 +48,7 @@ class SensitiveDto extends createZodDto(z.object({
   salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
   account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(), medical: medicalShape.optional(),
 }).refine((o) => Object.keys(o).length > 0, 'Nothing to update')) {}
+class RemovalDto extends createZodDto(z.object({ reason: z.string().trim().min(5).max(500) })) {}
 class DisciplinaryDto extends createZodDto(z.object({ kind: z.enum(['query', 'warning', 'final_warning', 'suspension', 'other']), occurred_on: date, summary: z.string().min(5) })) {}
 class DocumentDto extends createZodDto(z.object({
   doc_type: z.enum(['contract', 'id', 'certificate', 'guarantor_form', 'offer_letter', 'other']), title: z.string().min(2), file_ref: z.string().min(3),
@@ -89,14 +90,25 @@ export class HrController {
     const p = [...sc.params]; const w = [sc.sql];
     if (q.department_id) { p.push(q.department_id); w.push(`e.department_id = $${p.length}`); }
     if (q.status) { p.push(q.status); w.push(`e.status = $${p.length}`); }
+    // Removed staff are archived, not deleted: hidden unless asked for (removed=include or removed=only)
+    if (q.removed === 'only') w.push('e.removed_at IS NOT NULL'); else if (q.removed !== 'include') w.push('e.removed_at IS NULL');
     if (q.q) { p.push(`%${q.q}%`); w.push(`(e.full_name ILIKE $${p.length} OR e.employee_no ILIKE $${p.length} OR e.job_title ILIKE $${p.length})`); }
     const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
     return { data: await this.db.rows(
       `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id,
-              e.phone, e.personal_email, e.profile->>'photo_file_id' AS photo_file_id, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
+              e.phone, e.personal_email, e.profile->>'photo_file_id' AS photo_file_id, e.removed_at, e.removal_reason,
+              (SELECT r.id FROM approval_requests r WHERE r.doc_type = 'employee_removal' AND r.doc_id = e.id::text AND r.status = 'pending' LIMIT 1) AS removal_request_id, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
          FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
         WHERE ${w.join(' AND ')} ORDER BY e.full_name LIMIT ${limit} OFFSET ${offset}`, p) };
   }
+
+  /** Logins that exist but have no employee record yet (added by an administrator or any other route). */
+  @Get('unlinked-users') @Can('hr', 'create')
+  async unlinked() { return { data: await this.hr.unlinkedUsers() }; }
+
+  /** Ask for a staff member to be removed. It goes through approval; their record is kept. */
+  @Post('employees/:id/removal') @Can('hr', 'edit')
+  requestRemoval(@Param('id') id: string, @Body() dto: RemovalDto, @CurrentUser() u: AuthUser) { return this.hr.requestRemoval(id, dto.reason, u); }
 
   @Get('me')
   async me(@CurrentUser() u: AuthUser) {

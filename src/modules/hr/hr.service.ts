@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { decryptJson, encryptJson } from '../../common/crypto';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
+import { ApprovalRequest, ApprovalsService } from '../../platform/approvals/approvals.service';
 import { AuditService } from '../../platform/audit/audit.service';
+import { ensureChain } from '../finance/finance.support';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { FilesService } from '../../platform/files/files.service';
 import { fileIdOf } from '../../platform/files/sniff';
@@ -22,9 +24,10 @@ export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?:
 
 @Injectable()
 export class HrService implements OnModuleInit {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService) {}
 
   onModuleInit() {
+    this.approvals.register('employee_removal', { onApproved: (req) => this.applyRemoval(req), onRejected: (req, c) => this.removalDeclined(req, c), onReturned: (req, c) => this.removalDeclined(req, c) });
     // Employees open their own documents; HR opens everyone's
     // Everybody in the company sees colleagues' photos (the directory and the org chart show them)
     this.files.registerOwner('employee_photo', async () => true);
@@ -42,6 +45,44 @@ export class HrService implements OnModuleInit {
     const e = await this.employeeOfUser(userId);
     if (!e) throw new NotFoundException('There is no employee record linked to your login. Ask HR to link it.');
     return e;
+  }
+
+  // ───────── Staff added by other routes; removal by approval ─────────
+
+  /** Active logins with no employee record: people added by an administrator or any other route. HR attaches a record to each. */
+  async unlinkedUsers() {
+    return this.db.rows(
+      `SELECT u.id, u.full_name, u.email, u.phone, u.department_id, d.name AS department, u.created_at,
+              coalesce((SELECT json_agg(r.name ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), '[]'::json) AS roles
+         FROM users u LEFT JOIN departments d ON d.id = u.department_id
+        WHERE u.status = 'active' AND NOT EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.id) ORDER BY u.created_at DESC`);
+  }
+
+  /** Asks for a staff member to be removed. Nothing changes until the approval chain approves; then the record is archived (kept) and the login switched off. */
+  async requestRemoval(employeeId: string, reason: string, user: AuthUser) {
+    const e: any = await this.db.one(`SELECT id, full_name, user_id, removed_at FROM employees WHERE id = $1 FOR UPDATE`, [employeeId]);
+    if (!e) throw new NotFoundException('Employee not found');
+    if (e.removed_at) throw new ConflictException('This person has already been removed');
+    if (e.user_id && e.user_id === user.id) throw new ForbiddenException('You cannot request your own removal');
+    const open = await this.db.one(`SELECT id FROM approval_requests WHERE doc_type = 'employee_removal' AND doc_id = $1 AND status = 'pending'`, [employeeId]);
+    if (open) throw new ConflictException('A removal request for this person is already waiting for approval');
+    await ensureChain(this.db, 'employee_removal', [{ name: 'Operations Director approval', role: 'operations_director' }, { name: 'Executive approval', role: 'company_executive' }]);
+    const req = await this.approvals.submit({ docType: 'employee_removal', docId: employeeId, title: `Remove staff member: ${e.full_name}`, amountKobo: 0, payload: { employee_id: employeeId, reason } }, user);
+    await this.audit.record({ action: 'employee.removal_requested', entity: 'employee', entityId: employeeId, meta: { reason, request_id: req.id } });
+    return { employee_id: employeeId, approval_request_id: req.id, status: 'pending' };
+  }
+
+  private async applyRemoval(req: ApprovalRequest) {
+    const id = req.doc_id; const reason = req.payload?.reason ?? null;
+    const e: any = await this.db.one(`SELECT id, full_name, user_id, removed_at FROM employees WHERE id = $1 FOR UPDATE`, [id]);
+    if (!e || e.removed_at) return;
+    await this.db.query(`UPDATE employees SET status = 'exited', end_date = coalesce(end_date, current_date), removed_at = now(), removed_by = $2, removal_reason = $3 WHERE id = $1`, [id, req.requested_by, reason]);
+    if (e.user_id) await this.db.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [e.user_id]);
+    await this.audit.record({ action: 'employee.removed', entity: 'employee', entityId: id, meta: { reason, request_id: req.id, login_disabled: !!e.user_id } });
+  }
+
+  private async removalDeclined(req: ApprovalRequest, comment?: string) {
+    await this.audit.record({ action: 'employee.removal_declined', entity: 'employee', entityId: req.doc_id, meta: { request_id: req.id, comment } });
   }
 
   // ───────── Employee records (HR-01) ─────────

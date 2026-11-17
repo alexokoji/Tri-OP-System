@@ -8,7 +8,8 @@ const LEAVE_KEY = {};          // screen leave type ('Annual') -> API key ('annu
 const EMP_PROF_KEYS = ['title', 'marital_status', 'nationality', 'state_of_origin', 'lga', 'home_town', 'religion', 'alternate_phone', 'about'];
 const EMP_KIN_KEYS = ['name', 'relationship', 'phone', 'email', 'address'];
 const EMP_MED_KEYS = ['blood_group', 'genotype', 'allergies', 'conditions', 'medications', 'disability', 'hmo_provider', 'hmo_number', 'doctor_name', 'doctor_phone', 'last_checkup', 'notes'];
-const EMPX = {};               // employee id -> detail fields loaded when the record is opened (contact, emergency, salary, ID, disciplinary)
+const EMPX = {};
+const empRec = id => DB.get('employees', id) || DB.get('empRemoved', id);   // removed staff are kept in their own list but open like anyone else               // employee id -> detail fields loaded when the record is opened (contact, emergency, salary, ID, disciplinary)
 
 /* Employees: the records the person may see, plus everyone else from the org chart (name, role, department, reporting line), as the prototype's directory showed. */
 COLL.employees = async () => {
@@ -19,13 +20,22 @@ COLL.employees = async () => {
     id: e.id, no: e.employee_no, userId: e.user_id || '', name: e.full_name, title: e.job_title || '', dept: e.department || '', deptId: e.department_id || '',
     manager: (e.line_manager_id && uidOf[e.line_manager_id]) || '', managerEmp: e.line_manager_id || '', grade: e.grade || '', start: day(e.start_date), end: day(e.end_date),
     status: HR_STATUS[e.status] || capWords(e.status), phone: e.phone || '', email: e.personal_email || userById(e.user_id)?.email || '',
-    leaveAllow: Number(e.annual_entitlement ?? 0), leaveTaken: Number(e.annual_used || 0), checklist: e.checklist || null, emergency: null, disciplinary: null, photo: e.photo_file_id || '',
+    leaveAllow: Number(e.annual_entitlement ?? 0), leaveTaken: Number(e.annual_used || 0), checklist: e.checklist || null, emergency: null, disciplinary: null, photo: e.photo_file_id || '', removalRequest: e.removal_request_id || '',
   }));
   const seen = new Set(out.map(e => e.id));
   nodes.filter(n => !seen.has(n.id)).forEach(n => out.push({ id: n.id, userId: n.user_id || '', name: n.name, title: n.title || '', dept: n.department || '', manager: n.parent ? n.parent.user_id || '' : '', managerEmp: n.parent ? n.parent.id : '', grade: '', start: '', status: 'Active', phone: '', email: userById(n.user_id)?.email || '', leaveAllow: 0, leaveTaken: 0, limited: true }));
   out.forEach(e => Object.assign(e, EMPX[e.id] || {}));
   return out;
 };
+/* Staff removed through approval: archived, never deleted. HR can still open every record. */
+COLL.empRemoved = async () => {
+  if (!hrW()) return [];
+  const rows = await API.all('/hr/employees', { removed: 'only' });
+  return rows.map(e => ({ id: e.id, no: e.employee_no, userId: e.user_id || '', name: e.full_name, title: e.job_title || '', dept: e.department || '', deptId: e.department_id || '', manager: '', grade: e.grade || '', start: day(e.start_date), end: day(e.end_date),
+    status: 'Removed', phone: e.phone || '', email: e.personal_email || '', leaveAllow: 0, leaveTaken: 0, checklist: null, photo: e.photo_file_id || '', removed: true, removedAt: ms(e.removed_at), removalReason: e.removal_reason || '', ...(EMPX[e.id] || {}) }));
+};
+/* Logins with no employee record yet (added by an administrator or any other route): HR attaches a record to each. */
+COLL.hrUnlinked = async () => hrW() ? (await API.list('/hr/unlinked-users')).map(u => ({ id: u.id, name: u.full_name, email: u.email, phone: u.phone || '', deptId: u.department_id || '', dept: u.department || '', roles: u.roles || [], created: ms(u.created_at) })) : [];
 /* Detail for the employee drawer; sensitive fields only for HR and executives (each view is audited by the server). */
 async function loadEmployeeDetail(id) {
   const x = {}; const d = await API.maybe('/hr/employees/' + id);
@@ -41,7 +51,7 @@ async function loadEmployeeDetail(id) {
     if (s) { Object.assign(x, { salary: naira(s.salary_kobo), nin: s.id_number || '', bank: s.bank_name || '', account: s.account_number || '', medical: s.medical || {}, sensLoaded: true }); EMP_MED_KEYS.forEach(k => { x['m_' + k] = (s.medical || {})[k] || ''; }); }
     x.disciplinary = disc.map(r => ({ date: day(r.occurred_on), note: r.summary, by: r.issued_by, kind: r.kind }));
   }
-  const uid = (DB.get('employees', id) || {}).userId;
+  const uid = (empRec(id) || {}).userId;
   if (uid && perm('learning', 'view')) {                                  // HR-09: training history, assessment scores and certificates from Learning and Development
     const [prof, att] = await Promise.all([API.maybe('/learning/people/' + uid), perm('learning', 'results') ? API.list('/learning/attempts', { user_id: uid }) : []]);
     if (prof) x.training = {
@@ -51,7 +61,7 @@ async function loadEmployeeDetail(id) {
       sessions: (prof.sessions_attended || []).map(s => ({ title: s.title, ts: ms(s.starts_at), attendance: s.attendance })),
     };
   }
-  EMPX[id] = x; const e = DB.get('employees', id); if (e) Object.assign(e, x); return e;
+  EMPX[id] = x; const e = empRec(id); if (e) Object.assign(e, x); return e;
 }
 /* Edits in the employee drawer save to the API: record fields by PATCH, salary and ID to the protected store, annual allowance as a leave adjustment. */
 AUTOPRE.employees = (id, patch, rec) => {
@@ -159,11 +169,11 @@ async function hrDownload(path, name, query) {
 
 /* One employee's full profile page: loaded as its own collection, reloaded when another person is opened or after a change. */
 let EMPD_ID = '';
-COLL.empdetail = async () => { const id = (ROUTE.parts[2] || EMPD_ID); EMPD_ID = id; if (id) { await DB.ensure(['employees']); const rec = DB.get('employees', id); if (rec && !rec.limited) await loadEmployeeDetail(id); } return []; };
+COLL.empdetail = async () => { const id = (ROUTE.parts[2] || EMPD_ID); EMPD_ID = id; if (id) { await DB.ensure(['employees', 'empRemoved']); const rec = empRec(id); if (rec && !rec.limited) await loadEmployeeDetail(id); } return []; };
 NEEDS.hr = (parts) => {
   const tab = parts[0] || 'directory'; const base = ['employees', 'leaves'];
-  if (tab === 'employee') { if (EMPD_ID !== parts[1]) DB.invalidate('empdetail'); return base.concat(['empdetail', 'vault', 'appraisals']); }
-  const more = { directory: ['vault', 'appraisals'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
+  if (tab === 'employee') { if (EMPD_ID !== parts[1]) DB.invalidate('empdetail'); return base.concat(['empRemoved', 'empdetail', 'vault', 'appraisals']); }
+  const more = { directory: ['vault', 'appraisals', 'empRemoved', 'hrUnlinked'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
     announcements: ['announcements', 'acks'], exit: ['exitslips', 'exitexceptions'] }[tab] || [];
   return base.concat(more);
 };
