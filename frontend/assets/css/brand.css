@@ -1,0 +1,97 @@
+/* ==========================================================================
+   Triconna rebrand (Brand Guidelines v1.0, "TR Web app dark and light mode design system").
+   PREVIEW ONLY: every rule is scoped to <html data-brand="a|b">, so nothing changes until a brand is switched on.
+     a = the guide followed closely: Helvetica Neue, flat, 10px controls and 12px cards, sentence case.
+     b = the guide's colours with the app's current friendly shapes and Manrope type.
+   Palette: Ever Green #001F10, Deep Forest #003D20, Forest Green #008C38, Tea Green #CBFFB5, Honeydew #EDFFEA,
+            Porcelain #FCFFFC, Carbon Black #1A1E16, Lawn Green #8FEB0F, Harvest Orange #F27718.
+   ========================================================================== */
+
+/* ---------- colours, both variants, light ---------- */
+html[data-brand]{
+  --ever:#001F10; --forest:#003D20; --deep:#003D20; --tea:#CBFFB5; --honey:#EDFFEA; --porcelain:#FCFFFC;
+  --ink:#1A1E16; --muted:#3F4A3B; --line:#BFD8BC; --line-strong:#8FB08B; --line-soft:#D9E8D6;
+  --card:#EDFFEA; --white:#FCFFFC; --frame:#FCFFFC;
+  --surface:#FCFFFC; --surface-2:#F5FFF3; --fill:#DDE9DB; --fill-2:#CFE0CC;
+  --link:#003D20; --link-hover:#001F10; --hover-bg:#E1F7DD; --err:#B4540A;
+  --strong:#003D20; --bar:#008C38; --on-bar:#FCFFFC; --panel-dark:#003D20;
+  --warn-bg:#FDE7D3; --warn-ink:#1A1E16; --bad-bg:#FDE7D3; --bad-ink:#1A1E16; --bad-line:#F27718;
+  --page-a:#FCFFFC; --page-b:#FCFFFC; --icon-bg:#CBFFB5; --icon-fg:#001F10;
+  --shadow-ink:0,31,16;
+  --brand-accent:#008C38; --brand-focus:#003D20;
+}
+/* ---------- colours, both variants, dark ---------- */
+html[data-brand][data-theme="dark"]{
+  --frame:#001F10; --porcelain:#001F10; --card:#003D20; --honey:#003D20;
+  --white:#003D20; --surface:#003D20; --surface-2:#0B3320; --fill:#0B3320; --fill-2:#1F5A38;
+  --ink:#FCFFFC; --muted:#B7D3BC; --line:#1F5A38; --line-strong:#2F7A4E; --line-soft:#0F4128;
+  --link:#CBFFB5; --link-hover:#8FEB0F; --hover-bg:#0B3320; --err:#F27718;
+  --forest:#003D20; --lawn:#003D20; --tea:#CBFFB5; --strong:#CBFFB5; --bar:#8FEB0F; --on-bar:#001F10; --panel-dark:#003D20;
+  --warn-bg:#3A2410; --warn-ink:#FFC48A; --bad-bg:#3A2410; --bad-ink:#FFC48A; --bad-line:#F27718;
+  --page-a:#001F10; --page-b:#001F10; --icon-bg:#0B3320; --icon-fg:#CBFFB5;
+  --shadow-ink:0,0,0;
+  --brand-accent:#8FEB0F; --brand-focus:#8FEB0F;
+}
+html[data-brand]{ background:var(--frame); }
+html[data-brand] body{ color:var(--ink); }
+html[data-brand] .pagehead h1,html[data-brand] .hhero h1{ color:#001F10; font-weight:500; }
+html[data-brand][data-theme="dark"] .pagehead h1,html[data-brand][data-theme="dark"] .hhero h1{ color:#CBFFB5; }
+html[data-brand] a{ text-underline-offset:3px; }
+
+/* focus ring: 3px, 2px offset, always visible */
+html[data-brand] :focus-visible{ outline:3px solid var(--brand-focus); outline-offset:2px; }
+
+/* primary button: Deep Forest with Porcelain label (light); Tea Green with Ever Green label (dark) */
+html[data-brand] .btn.primary,html[data-brand] .btn.dark,html[data-brand] .homebtn,html[data-brand] .tabs a.on,html[data-brand] .qc{ background:#003D20; color:#FCFFFC; border-color:#003D20; }
+html[data-brand] .btn.primary:hover,html[data-brand] .btn.dark:hover,html[data-brand] .qc:hover{ background:#001F10; border-color:#001F10; }
+html[data-brand][data-theme="dark"] .btn.primary,html[data-brand][data-theme="dark"] .btn.dark,html[data-brand][data-theme="dark"] .homebtn,html[data-brand][data-theme="dark"] .tabs a.on,html[data-brand][data-theme="dark"] .qc{ background:#CBFFB5; color:#001F10; border-color:#CBFFB5; box-shadow:none; }
+html[data-brand][data-theme="dark"] .btn.primary:hover,html[data-brand][data-theme="dark"] .btn.dark:hover,html[data-brand][data-theme="dark"] .qc:hover{ background:#8FEB0F; border-color:#8FEB0F; color:#001F10; }
+html[data-brand][data-theme="dark"] .btn.primary svg,html[data-brand][data-theme="dark"] .btn.dark svg,html[data-brand][data-theme="dark"] .qc svg{ stroke:#001F10; }
+html[data-brand] .btn:not(.primary):not(.dark){ background:transparent; color:var(--link); border-color:#003D20; }
+html[data-brand][data-theme="dark"] .btn:not(.primary):not(.dark){ border-color:#CBFFB5; }
+html[data-brand] .btn:not(.primary):not(.dark):hover{ background:var(--hover-bg); }
+
+/* warnings and errors: Harvest Orange, always with a word or icon */
+html[data-brand] .spill.warn,html[data-brand] .pill.warn{ background:#F27718; color:#1A1E16; }
+html[data-brand] .spill.ok,html[data-brand] .pill.ok{ background:#CBFFB5; color:#001F10; }
+html[data-brand][data-theme="dark"] .spill.ok,html[data-brand][data-theme="dark"] .pill.ok{ background:#8FEB0F; color:#001F10; }
+
+/* ---------- A: the guide followed closely ---------- */
+html[data-brand="a"]{
+  --font:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --r:10px; --r-card:12px; --r-field:10px; --r-pill:999px;
+  --card-shadow:none; --card-shadow-hover:none; --shadow-1:none; --shadow-2:0 8px 24px rgba(0,31,16,.18);
+}
+html[data-brand="a"] body{ letter-spacing:-.01em; line-height:1.3; }
+html[data-brand="a"] h1,html[data-brand="a"] .pagehead h1{ letter-spacing:-.03em; line-height:.95; }
+html[data-brand="a"] .btn,html[data-brand="a"] .homebtn,html[data-brand="a"] .qc{ border-radius:10px; box-shadow:none; font-weight:500; border-width:2px; }
+html[data-brand="a"] .btn.primary,html[data-brand="a"] .btn.dark,html[data-brand="a"] .btn.primary:hover{ box-shadow:none; transform:none; }
+html[data-brand="a"] .fld input:not([type=checkbox]):not([type=radio]),html[data-brand="a"] .fld select,html[data-brand="a"] .fld textarea{ border-radius:10px; border:2px solid var(--line); background:var(--white); }
+html[data-brand="a"] .topbar .search,html[data-brand="a"] .topbar .sbox{ border:2px solid var(--line); border-radius:10px; background:var(--white); }
+html[data-brand="a"] .card,html[data-brand="a"] .tile,html[data-brand="a"] .panel,html[data-brand="a"] .sg-card,html[data-brand="a"] .banner,html[data-brand="a"] .sgbanner{ border-radius:12px; box-shadow:none; border:1px solid var(--line); }
+html[data-brand="a"] .tile.dark{ border-color:#003D20; }
+html[data-brand="a"] .tabs a{ border-radius:10px; font-weight:500; box-shadow:none; border:2px solid var(--line); background:var(--white); }
+html[data-brand="a"] .tabs a.on{ border-color:#003D20; }
+html[data-brand="a"][data-theme="dark"] .tabs a.on{ border-color:#CBFFB5; }
+html[data-brand="a"] .rail,html[data-brand="a"] .topbar .pill,html[data-brand="a"] .topbar .btn,html[data-brand="a"] .topbar .search{ box-shadow:none; }
+html[data-brand="a"] .rail{ border-radius:14px; }
+html[data-brand="a"] table th{ font-weight:500; color:var(--ink); }
+
+/* ---------- B: the guide's colours, the app's shapes and type ---------- */
+html[data-brand="b"] .btn.primary{ box-shadow:0 8px 18px rgba(0,61,32,.22); }
+html[data-brand="b"][data-theme="dark"] .btn.primary{ box-shadow:none; }
+html[data-brand="b"] .tile,html[data-brand="b"] .card{ box-shadow:0 1px 2px rgba(0,31,16,.05),0 10px 28px rgba(0,31,16,.06); }
+html[data-brand="b"][data-theme="dark"] .tile,html[data-brand="b"][data-theme="dark"] .card{ box-shadow:none; border:1px solid #1F5A38; }
+
+/* active segment and chip: label colour follows the fill (Porcelain on Deep Forest, Ever Green on Tea Green) */
+html[data-brand] .seg .on,html[data-brand] .seg button.on{ background:#003D20; color:#FCFFFC; box-shadow:none; }
+html[data-brand][data-theme="dark"] .seg .on,html[data-brand][data-theme="dark"] .seg button.on{ background:#CBFFB5; color:#001F10; }
+html[data-brand][data-theme="dark"] .seg .on .n,html[data-brand][data-theme="dark"] .tabs a.on .n{ background:#001F10; color:#CBFFB5; border-color:#001F10; }
+html[data-brand][data-theme="dark"] .pb .bar .in,html[data-brand][data-theme="dark"] .pb .bar .d1{ background:#8FEB0F; }
+html[data-brand][data-theme="dark"] .pb .bar .d2{ background:#CBFFB5; }
+html[data-brand="a"] .seg{ border-radius:12px; box-shadow:none; border:1px solid var(--line); }
+html[data-brand="a"] .seg button,html[data-brand="a"] .seg a{ border-radius:8px; font-weight:500; }
+html[data-brand] .pp-chips button.on{ background:#003D20; color:#FCFFFC; border-color:#003D20; }
+html[data-brand][data-theme="dark"] .pp-chips button.on{ background:#CBFFB5; color:#001F10; border-color:#CBFFB5; }
+html[data-brand] .pp-chips button.on b{ background:#8FEB0F; color:#001F10; }
+html[data-brand][data-theme="dark"] .pp-chips button.on b{ background:#001F10; color:#CBFFB5; }
