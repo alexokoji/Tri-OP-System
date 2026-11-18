@@ -95,3 +95,38 @@ html[data-brand] .pp-chips button.on{ background:#003D20; color:#FCFFFC; border-
 html[data-brand][data-theme="dark"] .pp-chips button.on{ background:#CBFFB5; color:#001F10; border-color:#CBFFB5; }
 html[data-brand] .pp-chips button.on b{ background:#8FEB0F; color:#001F10; }
 html[data-brand][data-theme="dark"] .pp-chips button.on b{ background:#001F10; color:#CBFFB5; }
+
+/* ---------- use the whole palette in the guide's proportions: Forest Green and Tea Green carry fills and icon chips ---------- */
+html[data-brand]{ --icon-bg:#008C38; --icon-fg:#FCFFFC; }
+html[data-brand][data-theme="dark"]{ --icon-bg:#8FEB0F; --icon-fg:#001F10; }
+html[data-brand] .card .ch .ci,html[data-brand] .card h3 .ci,html[data-brand] .tile .th .ci,html[data-brand] .ql .ci,html[data-brand] .tile.dark .th .ci,html[data-brand] .tile.lime .th .ci,html[data-brand] .tile.tea .th .ci{ background:#008C38; color:#FCFFFC; }
+html[data-brand][data-theme="dark"] .card .ch .ci,html[data-brand][data-theme="dark"] .card h3 .ci,html[data-brand][data-theme="dark"] .tile .th .ci,html[data-brand][data-theme="dark"] .ql .ci,html[data-brand][data-theme="dark"] .tile.dark .th .ci,html[data-brand][data-theme="dark"] .tile.lime .th .ci{ background:#8FEB0F; color:#001F10; }
+html[data-brand] .card:hover .ch .ci,html[data-brand] .tile.dark:hover .th .ci{ background:#CBFFB5; color:#001F10; }
+html[data-brand] .tile.lime,html[data-brand] .tile.tea{ background:#CBFFB5; color:#001F10; }
+html[data-brand] .tile.lime *,html[data-brand] .tile.tea *{ color:inherit; }
+html[data-brand] .tile.lime .th .ci,html[data-brand] .tile.tea .th .ci{ background:#003D20; color:#CBFFB5; }
+html[data-brand][data-theme="dark"] .tile.lime,html[data-brand][data-theme="dark"] .tile.tea{ background:#CBFFB5; color:#001F10; }
+html[data-brand][data-theme="dark"] .tile.lime .th .ci,html[data-brand][data-theme="dark"] .tile.tea .th .ci{ background:#003D20; color:#CBFFB5; }
+html[data-brand] .hcard .hic{ background:#008C38; color:#FCFFFC; }
+html[data-brand][data-theme="dark"] .hcard .hic{ background:#8FEB0F; color:#001F10; }
+/* the greeting and big figures pick up Forest Green for emphasis */
+html[data-brand] .hhero h1 span{ color:#008C38; }
+html[data-brand][data-theme="dark"] .hhero h1 span{ color:#8FEB0F; }
+
+/* page header band: Forest Green in light, Deep Forest in dark, large Porcelain or Tea Green type */
+html[data-brand] .pagehead{ background:#008C38; border-radius:12px; padding:28px 32px; margin-bottom:20px; }
+html[data-brand="b"] .pagehead{ border-radius:28px; }
+html[data-brand] .pagehead h1,html[data-brand] .pagehead .sub{ color:#FCFFFC; }
+html[data-brand] .pagehead h1{ font-size:clamp(32px,4vw,48px); }
+html[data-brand] .pagehead .sub{ font-size:18px; font-weight:500; opacity:1; }
+html[data-brand] .pagehead .acts .btn.primary{ background:#001F10; border-color:#001F10; color:#FCFFFC; }
+html[data-brand] .pagehead .acts .btn:not(.primary):not(.dark){ background:#FCFFFC; border-color:#FCFFFC; color:#003D20; }
+html[data-brand][data-theme="dark"] .pagehead{ background:#003D20; border:1px solid #1F5A38; }
+html[data-brand][data-theme="dark"] .pagehead h1{ color:#CBFFB5; }
+html[data-brand][data-theme="dark"] .pagehead .sub{ color:#FCFFFC; }
+html[data-brand][data-theme="dark"] .pagehead .acts .btn.primary{ background:#CBFFB5; border-color:#CBFFB5; color:#001F10; }
+html[data-brand][data-theme="dark"] .pagehead .acts .btn:not(.primary):not(.dark){ background:transparent; border-color:#CBFFB5; color:#CBFFB5; }
+html[data-brand] .pagehead{ color:#FCFFFC; }
+html[data-brand] .pagehead > *:not(.acts){ color:#FCFFFC; }
+html[data-brand][data-theme="dark"] .pagehead > *:not(.acts):not(h1){ color:#FCFFFC; }
+html[data-brand][data-theme="dark"] .pagehead h1{ color:#CBFFB5; }
