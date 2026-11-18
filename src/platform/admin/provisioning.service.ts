@@ -13,6 +13,34 @@ import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_CHECKLISTS, DEFAULT_LEAVE_TYP
 export class ProvisioningService {
   constructor(private db: DbService) {}
 
+  /**
+   * Gives roles the grants of modules that were added after the company was set up (for example Documents and Forms), so an existing
+   * database shows them without a manual step. Only modules that have no grants at all in this company are filled in, so permissions an
+   * administrator has since changed are never put back.
+   */
+  async grantNewModules() {
+    const cid = this.db.companyId;
+    const granted = new Set((await this.db.rows<{ module: string }>(`SELECT DISTINCT module FROM role_permissions`)).map((r) => r.module));
+    const added: string[] = [];
+    for (const module of Object.keys(MODULES)) {
+      if (granted.has(module)) continue;
+      let any = false;
+      for (const r of DEFAULT_ROLES) {
+        const actions = r.grants[module];
+        if (!actions) continue;
+        const role = await this.db.one<{ id: string }>(`SELECT id FROM roles WHERE key = $1`, [r.key]);
+        if (!role) continue;
+        for (const action of actions === '*' ? MODULES[module] : actions) {
+          await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+            [role.id, cid, module, action, r.scopeOverrides?.[module] ?? r.scope]);
+          any = true;
+        }
+      }
+      if (any) added.push(module);
+    }
+    return added;
+  }
+
   async provisionCurrentCompany() {
     const cid = this.db.companyId;
     for (const r of DEFAULT_ROLES) {

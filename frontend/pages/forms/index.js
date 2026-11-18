@@ -2,7 +2,7 @@
 /* Form builder: build a form for any module, publish it on a public link, read the responses.
    Public page: #/f/form/<slug>.  Builder: #/forms/<id>.  Responses: #/forms/<id>/responses.  Each module has a Forms tab. */
 
-const FORM_MODULES = { general: 'General', crm: 'Sales & CRM', cx: 'Customer Experience', hr: 'HR', realtors: 'TARP Network', inventory: 'Property Inventory', work: 'Tasks & Projects', learning: 'Learning', finance: 'Tri-Pay', performance: 'Performance' };
+const FORM_MODULES = { general: 'General', crm: 'Sales & CRM', cx: 'Customer Experience', hr: 'HR', realtors: 'TARP Network', inventory: 'Property Inventory', work: 'Tasks & Projects', learning: 'Learning', finance: 'Tri-Pay', performance: 'Performance', accounting: 'Accounting', reports: 'Department Reports', library: 'Documents', chat: 'Tri-Connect', admin: 'Admin' };
 const FIELD_KINDS = [['text', 'Short Text', 'edit'], ['textarea', 'Long Text', 'file'], ['email', 'Email', 'mail'], ['phone', 'Phone', 'phone'], ['number', 'Number', 'calc'], ['date', 'Date', 'calendar'], ['select', 'Dropdown', 'filter'], ['radio', 'Choose One', 'target'], ['checkboxes', 'Choose Several', 'check'], ['checkbox', 'Tick Box', 'check'], ['heading', 'Heading', 'tag'], ['paragraph', 'Note', 'file']];
 const FIELD_LABEL = Object.fromEntries(FIELD_KINDS.map(k => [k[0], k[1]]));
 const LEAD_LINKS = [['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['budget', 'Budget (₦)'], ['property_interest', 'Estate of interest'], ['location', 'Location'], ['ready', 'Ready for inspection now?']];
@@ -55,7 +55,20 @@ ACT['frm.new'] = el => {
 };
 
 /* ---------- builder page ---------- */
-PAGES.forms = parts => parts[1] === 'responses' ? frmResponses(parts[0]) : frmBuilder(parts[0]);
+PAGES.forms = parts => parts[0] ? (parts[1] === 'responses' ? frmResponses(parts[0]) : frmBuilder(parts[0])) : frmAll();
+
+/* ---------- every form, from every area, on one page (the Forms entry in the menu) ---------- */
+function frmAll() {
+  const list = DB.q('forms').sort(by(f => f.updated, -1));
+  const tiles = sgTiles([{ ic: 'file', title: 'Forms', value: list.length, sub: 'Across all areas' }, { cls: 'lime', ic: 'check', title: 'Published', value: list.filter(f => f.status === 'published').length, sub: 'Open on a public link' }, { ic: 'inbox', title: 'Responses', value: list.reduce((n, f) => n + f.count, 0), sub: 'Received so far' }]);
+  return sgPage('forms pg-forms', pageHead({ title: 'Forms', sub: 'Build a form for any area, publish it on a link, read the responses', acts: frmW() ? `<button class="btn primary" data-act="frm.new" data-mod="general">${icon('plus', 'sm')} New Form</button>` : '' }) + tiles
+    + table({ id: 'forms-all', title: 'All Forms', rows: () => list, ph: 'Search forms', sort: { k: 'updated', dir: -1 }, onRow: f => go('forms/' + f.id), empty: 'No forms yet. Press New Form to build one.',
+      cols: [{ k: 'title', l: 'Form', r: f => `<div class="cellmain"><b>${esc(f.title)}</b><span>${f.fields.filter(x => !['heading', 'paragraph'].includes(x.type)).length} questions</span></div>`, x: f => f.title },
+        { k: 'module', l: 'Area', r: f => esc(FORM_MODULES[f.module] || f.module), x: f => FORM_MODULES[f.module] || f.module },
+        { k: 'status', l: 'Status', r: f => spill(FRM_STATUS[f.status][0], FRM_STATUS[f.status][1]), x: f => FRM_STATUS[f.status][0] }, { k: 'count', l: 'Responses', num: true },
+        { k: 'updated', l: 'Changed', sv: f => f.updated, r: f => ago(f.updated), x: f => fmtDate(isoDate(f.updated)) },
+        { k: 'a', l: '', r: f => `<button class="btn sm ghost" data-act="frm.copylink" data-slug="${f.slug}" ${f.status === 'published' ? '' : 'disabled title="Publish the form to get a link"'}>${icon('share', 'sm')} Copy Link</button>` }] }));
+}
 const frmOf = id => DB.get('forms', id);
 const frmNotFound = () => pageHead({ title: 'Form Not Found' }) + card('', '<p>This form does not exist or was deleted.</p><p style="margin-top:12px"><a class="btn" href="#/home">Back</a></p>');
 const frmTabs = (f, cur) => `<nav class="tabs" aria-label="Form sections"><a href="#/forms/${f.id}" class="${cur === 'build' ? 'on' : ''}">Build</a><a href="#/forms/${f.id}/responses" class="${cur === 'responses' ? 'on' : ''}">Responses<span class="n">${f.count}</span></a></nav>`;
@@ -175,6 +188,7 @@ const FORM_AREAS = {
   crm: ['Sales & CRM', () => tabs('crm', withForms(CRM_TABS), 'forms')], inventory: ['Property Inventory', () => tabs('inventory', withForms(INV_TABS), 'forms')], cx: ['Customer Experience', () => tabs('cx', withForms(CX_TABS), 'forms')],
   work: ['Tasks & Projects', () => workTabs('forms')], hr: ['HR', () => seg(HR_TABS(), 'forms', { base: 'hr' })], learning: ['Learning', () => seg(LND_TABS(), 'forms', { base: 'learning' })],
   finance: ['Tri-Pay', () => seg(FIN_TABS(), 'forms', { base: 'finance' })], performance: ['Performance', () => seg(PRF_TABS(), 'forms', { base: 'performance' })],
+  accounting: ['Accounting', () => tabs('accounting', accTabs(), 'forms')], reports: ['Department Reports', () => tabs('reports', RPT_TABS(), 'forms')], library: ['Documents', () => tabs('library', withForms(LIB_TABS), 'forms')],
 };
 Object.entries(FORM_AREAS).forEach(([mod, [title, bar]]) => {
   const page = PAGES[mod]; PAGES[mod] = (parts, q) => parts[0] === 'forms' && perm('forms', 'view') ? formsModulePage({ mod, title, bar }) : page(parts, q);

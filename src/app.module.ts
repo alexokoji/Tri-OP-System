@@ -89,9 +89,12 @@ import * as extWorkspace from './ext/workspace';
   ],
 })
 export class AppModule implements OnModuleInit {
-  constructor(private db: DbService) {}
+  constructor(private db: DbService, private prov: ProvisioningService) {}
   async onModuleInit() {
     await this.db.init();
     await migrate(this.db);
+    // Existing companies pick up the default grants of modules added since they were set up
+    const companies = (await this.db.system<{ id: string }>(`SELECT id FROM companies`)).rows;
+    for (const c of companies) await this.db.runInTenant(c.id, undefined, () => this.prov.grantNewModules());
   }
 }
