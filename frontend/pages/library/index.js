@@ -24,7 +24,7 @@ PAGES.library = (parts, q) => {
   ]);
   const rows = () => (tab === 'mine' ? mine : all).map(d => ({ ...d, sharedWith: libShared(d) }));
   const cats = uniq(all.map(d => d.category).filter(Boolean)).sort();
-  return sgPage('lib pg-lib-' + tab, pageHead({ title: 'Documents', sub: `${all.length} ${all.length === 1 ? "document" : "documents"} you can open`, acts: libW() ? `<button class="btn primary" data-act="lib.new">${icon('upload', 'sm')} Upload Document</button>` : '' }) + tabs('library', withForms(LIB_TABS), tab) + tiles
+  return sgPage('lib pg-lib-' + tab, pageHead({ title: 'Documents', sub: `${all.length} ${all.length === 1 ? "document" : "documents"} you can open`, acts: libW() ? `<button class="btn primary" data-act="lib.new">${icon('upload', 'sm')} Upload Document</button>` : '' }) + tabs('library', LIB_TABS, tab) + tiles
     + table({ id: 'library-' + tab, title: tab === 'mine' ? 'My Uploads' : 'Documents', rows, ph: 'Search documents', sort: { k: 'created', dir: -1 }, onRow: d => libOpen(d.id), empty: tab === 'mine' ? 'You have not uploaded anything yet.' : 'No documents have been shared with you yet.',
       filters: [{ k: 'category', l: 'Category', o: cats, get: d => d.category }, { k: 'owner', l: 'Owner', o: uniq(all.map(d => d.ownerName)).sort(), get: d => d.ownerName }],
       cols: [{ k: 'title', l: 'Document', r: d => `<div class="cellmain"><b>${esc(d.title)}</b><span>${esc(d.fileName)} · ${libSize(d.size)}</span></div>`, x: d => d.title },

@@ -2,7 +2,7 @@
 /* Form builder: build a form for any module, publish it on a public link, read the responses.
    Public page: #/f/form/<slug>.  Builder: #/forms/<id>.  Responses: #/forms/<id>/responses.  Each module has a Forms tab. */
 
-const FORM_MODULES = { general: 'General', crm: 'Sales & CRM', cx: 'Customer Experience', hr: 'HR', realtors: 'TARP Network', inventory: 'Property Inventory', work: 'Tasks & Projects', learning: 'Learning', finance: 'Tri-Pay', performance: 'Performance', accounting: 'Accounting', reports: 'Department Reports', library: 'Documents', chat: 'Tri-Connect', admin: 'Admin' };
+const FORM_MODULES = { general: 'General', crm: 'Sales & CRM', cx: 'Customer Experience', hr: 'HR', realtors: 'TARP Network', inventory: 'Property Inventory', work: 'Tasks & Projects', learning: 'Learning', finance: 'Tri-Pay', performance: 'Performance', accounting: 'Accounting', reports: 'Department Reports', chat: 'Tri-Connect', admin: 'Admin' };
 const FIELD_KINDS = [['text', 'Short Text', 'edit'], ['textarea', 'Long Text', 'file'], ['email', 'Email', 'mail'], ['phone', 'Phone', 'phone'], ['number', 'Number', 'calc'], ['date', 'Date', 'calendar'], ['select', 'Dropdown', 'filter'], ['radio', 'Choose One', 'target'], ['checkboxes', 'Choose Several', 'check'], ['checkbox', 'Tick Box', 'check'], ['heading', 'Heading', 'tag'], ['paragraph', 'Note', 'file']];
 const FIELD_LABEL = Object.fromEntries(FIELD_KINDS.map(k => [k[0], k[1]]));
 const LEAD_LINKS = [['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['budget', 'Budget (₦)'], ['property_interest', 'Estate of interest'], ['location', 'Location'], ['ready', 'Ready for inspection now?']];
@@ -188,7 +188,7 @@ const FORM_AREAS = {
   crm: ['Sales & CRM', () => tabs('crm', withForms(CRM_TABS), 'forms')], inventory: ['Property Inventory', () => tabs('inventory', withForms(INV_TABS), 'forms')], cx: ['Customer Experience', () => tabs('cx', withForms(CX_TABS), 'forms')],
   work: ['Tasks & Projects', () => workTabs('forms')], hr: ['HR', () => seg(HR_TABS(), 'forms', { base: 'hr' })], learning: ['Learning', () => seg(LND_TABS(), 'forms', { base: 'learning' })],
   finance: ['Tri-Pay', () => seg(FIN_TABS(), 'forms', { base: 'finance' })], performance: ['Performance', () => seg(PRF_TABS(), 'forms', { base: 'performance' })],
-  accounting: ['Accounting', () => tabs('accounting', accTabs(), 'forms')], reports: ['Department Reports', () => tabs('reports', RPT_TABS(), 'forms')], library: ['Documents', () => tabs('library', withForms(LIB_TABS), 'forms')],
+  accounting: ['Accounting', () => tabs('accounting', accTabs(), 'forms')], reports: ['Department Reports', () => tabs('reports', RPT_TABS(), 'forms')]
 };
 Object.entries(FORM_AREAS).forEach(([mod, [title, bar]]) => {
   const page = PAGES[mod]; PAGES[mod] = (parts, q) => parts[0] === 'forms' && perm('forms', 'view') ? formsModulePage({ mod, title, bar }) : page(parts, q);
