@@ -13,9 +13,7 @@
        current dark mode stay as they are; only the colours that carry the brand change.
      - Forest Green only carries fills, icons and large type (4.3:1 on Porcelain); small text and buttons use the darker greens.
      - Warnings and errors are Harvest Orange with a Carbon Black label, always with a word or icon, never colour alone.
-     - Helvetica Neue Regular and Medium only. Sentence case, left aligned, tight tracking. No gradients, no shadows on buttons, no rotation.
-     - Buttons: 10px radius, 36 / 48 / 56 high, Medium label. Cards 12px. Icon chips 12px. 8px spacing grid.
-   a = the guide followed to the letter.   b = the guide's colours, with the app's current shapes and type.
+   Colours only: no sizes, spacing, shapes, fonts, positions or wording are changed here.
    ========================================================================== */
 
 /* ---------- light, both variants ---------- */
@@ -35,8 +33,7 @@ html[data-brand]{ background:var(--frame); }
 html[data-brand] body{ color:var(--ink); }
 html[data-brand]{ --brand-accent:#008C38; --brand-focus:#003D20; --brand-head:#001F10; }
 html[data-brand] .pagehead h1,html[data-brand] .hhero h1{ color:var(--brand-head); font-weight:500; }
-html[data-brand] :focus-visible{ outline:3px solid var(--brand-focus); outline-offset:2px; }
-html[data-brand] :where(p,td,dd,li,.muted,.sub,.kv) a:not(.btn):not(.full){ color:var(--link); text-decoration:underline; text-underline-offset:3px; }
+html[data-brand] :focus-visible{ outline-color:var(--brand-focus); }
 
 /* ---------- dark, both variants: the current dark surfaces, the brand's colours ---------- */
 html[data-brand][data-theme="dark"]{
@@ -66,9 +63,9 @@ html[data-brand][data-theme="dark"] .seg .on .n,html[data-brand][data-theme="dar
 html[data-brand] .rail .nl.on{ background:#CBFFB5; color:#001F10; }
 
 /* ---------- icon chips: Forest Green with a Porcelain icon (light), Lawn Green with an Ever Green icon (dark). No rotation. ---------- */
-html[data-brand] .card .ch .ci,html[data-brand] .card h3 .ci,html[data-brand] .tile .th .ci,html[data-brand] .ql .ci,html[data-brand] .tile.dark .th .ci,html[data-brand] .tile.lime .th .ci,html[data-brand] .tile.tea .th .ci,html[data-brand] .hcard .hic{ background:#008C38; color:#FCFFFC; transform:none !important; }
+html[data-brand] .card .ch .ci,html[data-brand] .card h3 .ci,html[data-brand] .tile .th .ci,html[data-brand] .ql .ci,html[data-brand] .tile.dark .th .ci,html[data-brand] .tile.lime .th .ci,html[data-brand] .tile.tea .th .ci,html[data-brand] .hcard .hic{ background:#008C38; color:#FCFFFC; }
 html[data-brand][data-theme="dark"] .card .ch .ci,html[data-brand][data-theme="dark"] .card h3 .ci,html[data-brand][data-theme="dark"] .tile .th .ci,html[data-brand][data-theme="dark"] .ql .ci,html[data-brand][data-theme="dark"] .tile.dark .th .ci,html[data-brand][data-theme="dark"] .tile.lime .th .ci,html[data-brand][data-theme="dark"] .tile.tea .th .ci,html[data-brand][data-theme="dark"] .hcard .hic{ background:#8FEB0F; color:#001F10; }
-html[data-brand] .card:hover .ch .ci,html[data-brand] .tile:hover .th .ci,html[data-brand] .ql:hover .ci,html[data-brand] .tile.dark:hover .th .ci{ background:#CBFFB5; color:#001F10; transform:none !important; }
+html[data-brand] .card:hover .ch .ci,html[data-brand] .tile:hover .th .ci,html[data-brand] .ql:hover .ci,html[data-brand] .tile.dark:hover .th .ci{ background:#CBFFB5; color:#001F10; }
 
 /* ---------- tiles ---------- */
 html[data-brand] .tile.lime,html[data-brand] .tile.tea{ background:#CBFFB5; color:#001F10; }
@@ -83,54 +80,8 @@ html[data-brand] .spill.warn,html[data-brand] .pill.warn,html[data-brand] .spill
 html[data-brand] .spill.ok,html[data-brand] .pill.ok{ background:#CBFFB5; color:#001F10; border-color:#CBFFB5; }
 html[data-brand][data-theme="dark"] .spill.ok,html[data-brand][data-theme="dark"] .pill.ok{ background:#8FEB0F; color:#001F10; border-color:#8FEB0F; }
 
-/* ---------- the greeting and the page header ---------- */
+/* ---------- the greeting and the page title (colour only; nothing moves) ---------- */
 html[data-brand] .hhero h1 span{ color:#008C38; }
 html[data-brand][data-theme="dark"] .hhero h1 span{ color:#8FEB0F; }
-/* light: a Forest Green band with large Porcelain type (Forest Green only carries large type) */
-html[data-brand] .pagehead{ background:#008C38; border-radius:12px; padding:24px 32px; margin-bottom:24px; color:#FCFFFC; }
-html[data-brand] .pagehead > *:not(.acts){ color:#FCFFFC; }
-html[data-brand] .pagehead h1{ color:#FCFFFC; font-size:clamp(32px,4vw,48px); }
-html[data-brand] .pagehead .sub{ font-size:24px; font-weight:400; line-height:1.1; letter-spacing:-.02em; }
-html[data-brand] .pagehead .acts .btn.primary{ background:#001F10; border-color:#001F10; color:#FCFFFC; }
-html[data-brand] .pagehead .acts .btn:not(.primary):not(.dark){ background:#FCFFFC; border-color:#FCFFFC; color:#003D20; }
-/* dark: no band, the title is Tea Green on the current dark page */
-html[data-brand][data-theme="dark"] .pagehead{ background:transparent; padding:0; border:0; }
-html[data-brand][data-theme="dark"] .pagehead > *:not(.acts):not(h1){ color:var(--muted); }
+html[data-brand] .pagehead h1{ color:#001F10; }
 html[data-brand][data-theme="dark"] .pagehead h1{ color:#CBFFB5; }
-html[data-brand][data-theme="dark"] .pagehead .sub{ font-size:16px; }
-html[data-brand][data-theme="dark"] .pagehead .acts .btn.primary{ background:#CBFFB5; border-color:#CBFFB5; color:#001F10; }
-html[data-brand][data-theme="dark"] .pagehead .acts .btn:not(.primary):not(.dark){ background:transparent; border-color:#CBFFB5; color:#CBFFB5; }
-
-/* ---------- A: the guide to the letter ---------- */
-html[data-brand="a"]{
-  --font:"Helvetica Neue",Helvetica,Arial,sans-serif;
-  --r:10px; --r-card:12px; --r-field:10px; --r-pill:999px;
-  --card-shadow:none; --card-shadow-hover:none; --shadow-1:none;
-}
-html[data-brand="a"] body{ letter-spacing:-.01em; line-height:1.3; font-weight:400; }
-html[data-brand="a"] :where(b,strong,th,h1,h2,h3,h4,h5,label,.btn,.tile .big,.tile .th,.cellmain b,.tabs a,.seg button){ font-weight:500; }
-html[data-brand="a"] h1,html[data-brand="a"] .pagehead h1{ letter-spacing:-.03em; line-height:.95; }
-/* left aligned, title and supporting line on the left, actions on the right */
-html[data-brand="a"] .pagehead{ display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px; align-items:end; text-align:left; }
-html[data-brand="a"] .pagehead > *:not(.acts){ grid-column:1; min-width:0; }
-html[data-brand="a"] .pagehead .acts{ grid-column:2; grid-row:1 / span 4; margin:0; justify-content:flex-end; }
-html[data-brand="a"] .pagehead h1{ flex:none; min-width:0; }
-html[data-brand="a"] .btn,html[data-brand="a"] .homebtn,html[data-brand="a"] .qc{ border-radius:10px; box-shadow:none !important; font-weight:500; border-width:2px; transform:none !important; }
-html[data-brand="a"] .btn{ height:48px; padding:0 24px; }
-html[data-brand="a"] .fld input:not([type=checkbox]):not([type=radio]),html[data-brand="a"] .fld select,html[data-brand="a"] .fld textarea{ border-radius:10px; border:2px solid var(--line); background:var(--white); }
-html[data-brand="a"] .topbar .search,html[data-brand="a"] .topbar .sbox{ border:2px solid var(--line); border-radius:10px; background:var(--white); }
-html[data-brand="a"] .topbar input,html[data-brand="a"] .search input{ border:0; background:transparent; border-radius:0; }
-html[data-brand="a"] .card,html[data-brand="a"] .tile,html[data-brand="a"] .panel,html[data-brand="a"] .sg-card,html[data-brand="a"] .banner,html[data-brand="a"] .sgbanner{ border-radius:12px; box-shadow:none; border:1px solid var(--line); }
-html[data-brand="a"] .tile.dark,html[data-brand="a"] .tile.lime{ border-color:transparent; }
-html[data-brand="a"] .tabs a{ border-radius:10px; box-shadow:none; border:2px solid var(--line); background:var(--white); transform:none; }
-html[data-brand="a"] .tabs a.on{ border-color:#003D20; }
-html[data-brand="a"][data-theme="dark"] .tabs a.on{ border-color:#CBFFB5; }
-html[data-brand="a"] .seg{ border-radius:12px; box-shadow:none; }
-html[data-brand="a"] .seg button,html[data-brand="a"] .seg a{ border-radius:8px; }
-html[data-brand="a"] .rail,html[data-brand="a"] .topbar .pill,html[data-brand="a"] .topbar .btn{ box-shadow:none; }
-html[data-brand="a"] .card .ch .ci,html[data-brand="a"] .tile .th .ci,html[data-brand="a"] .ql .ci,html[data-brand="a"] .hcard .hic{ border-radius:12px; }
-
-/* ---------- B: the guide's colours, today's shapes and type ---------- */
-html[data-brand="b"] .btn.primary{ box-shadow:0 8px 18px rgba(0,61,32,.22); }
-html[data-brand="b"][data-theme="dark"] .btn.primary{ box-shadow:none; }
-html[data-brand="a"] .tabs{ justify-content:flex-start; }
