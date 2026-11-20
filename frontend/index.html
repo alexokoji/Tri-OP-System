@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tri-OP">
-<script>try{var q=(location.search.match(/[?&]brand=(a|b|off)/)||[])[1];if(q){q==='off'?localStorage.removeItem('triop.brand'):localStorage.setItem('triop.brand',q)}var bd=localStorage.getItem('triop.brand');if(bd)document.documentElement.setAttribute('data-brand',bd)}catch(e){}</script>
+<script>try{var m=location.search.match(/[?&]brand=(L[123]|off)/),q=m&&m[1],n=location.search.match(/[?&]brandd=(D[12])/),qd=n&&n[1];if(q){q==='off'?(localStorage.removeItem('triop.brand'),localStorage.removeItem('triop.brandd')):localStorage.setItem('triop.brand',q)}if(qd)localStorage.setItem('triop.brandd',qd);var bd=localStorage.getItem('triop.brand'),bdd=localStorage.getItem('triop.brandd');if(bd)document.documentElement.setAttribute('data-brand',bd);if(bdd)document.documentElement.setAttribute('data-brand-d',bdd)}catch(e){}</script>
 <script>try{var t=localStorage.getItem('triop.theme');document.documentElement.setAttribute('data-theme',t==='dark'?'dark':'light')}catch(e){document.documentElement.setAttribute('data-theme','light')}</script>
 <link rel="stylesheet" href="assets/css/app.css">
 <link rel="stylesheet" href="assets/css/figma.css">
