@@ -1,7 +1,8 @@
 'use strict';
 /* ----- calendar, gantt ----- */
 function workCalendar() {
-  const ts = visibleTasks().filter(t => t.due); const ev = ts.map(t => ({ d: t.due, t: t.title, act: 'task.open', id: t.id, cls: t.status === 'done' ? '' : t.due < today() ? 'w' : 'i' }));
+  const ts = visibleTasks().filter(t => t.due); const meetings = DB.q('appointments').filter(a => apptLive(a) && (a.host === SESS.uid || a.attendees.includes(SESS.uid))).map(a => ({ d: a.date, t: a.time + ' Meeting: ' + a.who, act: 'appt.open', id: a.id, cls: '' }));   // meetings I am seeing people for, listed first so a busy day still shows them
+  const ev = meetings.concat(ts.map(t => ({ d: t.due, t: t.title, act: 'task.open', id: t.id, cls: t.status === 'done' ? '' : t.due < today() ? 'w' : 'i' })));
   const open = ts.filter(t => t.status !== 'done'); const late = open.filter(t => t.due < today()).sort(by(t => t.due)); const next = open.filter(t => t.due >= today()).sort(by(t => t.due)).slice(0, 6);
   const row = t => lrow({ act: 'task.open', data: `data-id="${t.id}"`, ic: t.due < today() ? 'warn' : 'clipboard', tone: t.due < today() ? 'dark' : '', title: esc(t.title), sub: esc(userName(t.assignee)) + ' · ' + esc(DB.get('projects', t.project)?.name || 'No project'), time: fmtDate(t.due).slice(0, 6), right: spill(t.priority) });
   const side = `<div class="stack">${late.length ? card('Overdue', late.slice(0, 5).map(row).join(''), { ic: 'warn' }) : ''}${card('Coming up', next.length ? next.map(row).join('') : wkEmpty('calendar', 'Nothing coming up', 'Tasks with a due date will show here.'), { ic: 'clock' })}</div>`;

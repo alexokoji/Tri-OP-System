@@ -2,7 +2,8 @@
 /* Customer experience (M-CX), performance management (M-PRF) and departmental reporting (M-RPT) */
 
 /* ================= Customer experience ================= */
-const CX_TABS = [{ k: 'clients', l: 'Clients' }, { k: 'tickets', l: 'Tickets' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys & Notices' }];
+const CX_TABS_ALL = [{ k: 'clients', l: 'Clients' }, { k: 'tickets', l: 'Tickets' }, { k: 'appointments', l: 'Appointments' }, { k: 'sla', l: 'SLA' }, { k: 'surveys', l: 'Surveys & Notices' }];
+const cxTabs = () => perm('appointments', 'view') ? CX_TABS_ALL : CX_TABS_ALL.filter(t => t.k !== 'appointments');
 const TK_STATUS = ['Open', 'In progress', 'Waiting on client', 'Resolved', 'Closed'];
 const TK_CATS = ['Documentation', 'Payment', 'Allocation', 'Site visit', 'Complaint', 'General enquiry'];
 const cxW = () => can('cx.write') && modAccess('cx') === 'write';
@@ -11,9 +12,9 @@ const slaText = t => { if (['Resolved', 'Closed'].includes(t.status)) return t.r
 
 PAGES.cx = (parts, q) => {
   if (parts[0] === 'client') return cxClientPage(parts[1]);
-  const tab = parts[0] && CX_TABS.some(t => t.k === parts[0]) ? parts[0] : 'clients'; const open = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
-  let body = ''; if (tab === 'clients') body = cxClients(); else if (tab === 'tickets') body = cxTickets(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
+  const tab = parts[0] && cxTabs().some(t => t.k === parts[0]) ? parts[0] : 'clients'; const open = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
+  let body = ''; if (tab === 'clients') body = cxClients(); else if (tab === 'tickets') body = cxTickets(); else if (tab === 'appointments') body = cxAppointments(); else if (tab === 'sla') body = cxSla(); else if (tab === 'surveys') body = cxSurveys();
   openFromQuery('t', id => openTicket(id));
-  const acts = tab === 'clients' ? (perm('crm', 'create') ? `<button class="btn primary" data-act="cxc.new">${icon('plus', 'sm')} New Client</button>` : '') : (cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '');
-  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: 'Customer Experience', sub: `${DB.q('clients').length} clients · ${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts }) + tabs('cx', withForms(CX_TABS), tab) + body);
+  const acts = tab === 'appointments' ? (apptW() ? `<button class="btn primary" data-act="appt.new">${icon('plus', 'sm')} Book Appointment</button>` : '') + `<button class="btn" data-act="appt.sub">${icon('calendar', 'sm')} My Calendar</button>` : tab === 'clients' ? (perm('crm', 'create') ? `<button class="btn primary" data-act="cxc.new">${icon('plus', 'sm')} New Client</button>` : '') : (cxW() ? `<button class="btn primary" data-act="tk.new">${icon('plus', 'sm')} Log ticket</button>` : '');
+  return sgPage('cx pg-sales-cx-' + tab, pageHead({ title: 'Customer Experience', sub: `${DB.q('clients').length} clients · ${open.length} open tickets · ${open.filter(t => t.breached).length} breached SLA`, acts }) + tabs('cx', withForms(cxTabs()), tab) + body);
 };

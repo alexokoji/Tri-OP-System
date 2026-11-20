@@ -1,3 +1,5 @@
+import { AppointmentsController } from './appointments.controller';
+import { AppointmentsBackground, AppointmentsService } from './appointments.service';
 import { DocumentsController } from './documents.controller';
 import { DocumentsService } from './documents.service';
 import { ApiKeysService } from './api-keys.service';
@@ -11,5 +13,5 @@ import { WebhooksService } from './webhooks.service';
 import { FormsService } from './forms.service';
 
 /** What the workspace area adds to the application (registered through src/ext/workspace.ts). */
-export const controllers: any[] = [DocumentsController, FormsController, IntegrationsAdminController, PublicApiController, PublicApiWritesController];
-export const providers: any[] = [DocumentsService, FormsService, ApiKeysService, WebhooksService, CatalogService, InspectionCodesService];
+export const controllers: any[] = [AppointmentsController, DocumentsController, FormsController, IntegrationsAdminController, PublicApiController, PublicApiWritesController];
+export const providers: any[] = [AppointmentsService, AppointmentsBackground, DocumentsService, FormsService, ApiKeysService, WebhooksService, CatalogService, InspectionCodesService];

@@ -185,7 +185,7 @@ ACT['pubform.submit'] = el => {
 
 /* ---------- the Forms tab in each module ---------- */
 const FORM_AREAS = {
-  crm: ['Sales & CRM', () => tabs('crm', withForms(CRM_TABS), 'forms')], inventory: ['Property Inventory', () => tabs('inventory', withForms(INV_TABS), 'forms')], cx: ['Customer Experience', () => tabs('cx', withForms(CX_TABS), 'forms')],
+  crm: ['Sales & CRM', () => tabs('crm', withForms(CRM_TABS), 'forms')], inventory: ['Property Inventory', () => tabs('inventory', withForms(INV_TABS), 'forms')], cx: ['Customer Experience', () => tabs('cx', withForms(cxTabs()), 'forms')],
   work: ['Tasks & Projects', () => workTabs('forms')], hr: ['HR', () => seg(HR_TABS(), 'forms', { base: 'hr' })], learning: ['Learning', () => seg(LND_TABS(), 'forms', { base: 'learning' })],
   finance: ['Tri-Pay', () => seg(FIN_TABS(), 'forms', { base: 'finance' })], performance: ['Performance', () => seg(PRF_TABS(), 'forms', { base: 'performance' })],
   accounting: ['Accounting', () => tabs('accounting', accTabs(), 'forms')], reports: ['Department Reports', () => tabs('reports', RPT_TABS(), 'forms')]

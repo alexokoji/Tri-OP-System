@@ -100,6 +100,7 @@ NEEDS.work = (parts) => {
   if (tab === 'facility') return [...base, 'facilityreqs', ...(perm('crm', 'view') ? ['clients'] : [])];
   if (tab === 'timesheets') return [...base, 'timelogs', 'timesheets'];
   if (tab === 'workload') return [...base, 'workload'];
+  if (tab === 'calendar') return [...base, ...(perm('appointments', 'view') ? ['appointments'] : [])];
   if (tab === 'reports') return [...base, 'timelogs'];
   return base;
 };

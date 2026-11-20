@@ -11,9 +11,9 @@ const LINKS = {
   employee_id: id => '#/hr/directory?e=' + id, leave_request_id: () => '#/hr/leave', attendance_id: () => '#/hr/attendance', requisition_id: id => '#/finance/expenses?x=' + id,
   payment_id: () => '#/finance/confirm', channel_id: id => '#/chat/' + id, submission_id: () => '#/reports/submissions', template_id: () => '#/reports/submissions',
   programme_id: () => '#/learning/programmes', session_id: () => '#/learning/calendar', assignment_id: () => '#/learning/assignments', attempt_id: () => '#/learning/assessments',
-  alert_id: () => '#/performance/alerts', approval_id: () => '#/approvals',
+  alert_id: () => '#/performance/alerts', approval_id: () => '#/approvals', appointment_id: id => '#/cx/appointments?a=' + id,
 };
-const LINK_ORDER = ['issue_id', 'task_id', 'message_id', 'channel_id', 'payment_id', 'sale_id', 'lead_id', 'plot_id', 'ticket_id', 'realtor_id', 'employee_id', 'leave_request_id', 'attendance_id', 'requisition_id', 'submission_id', 'template_id', 'attempt_id', 'assignment_id', 'session_id', 'programme_id', 'alert_id', 'project_id', 'approval_id'];
+const LINK_ORDER = ['appointment_id', 'issue_id', 'task_id', 'message_id', 'channel_id', 'payment_id', 'sale_id', 'lead_id', 'plot_id', 'ticket_id', 'realtor_id', 'employee_id', 'leave_request_id', 'attendance_id', 'requisition_id', 'submission_id', 'template_id', 'attempt_id', 'assignment_id', 'session_id', 'programme_id', 'alert_id', 'project_id', 'approval_id'];
 function linkFor(l) {
   if (!l) return ''; if (typeof l === 'string') return l.startsWith('#') ? l : '#/' + l.replace(/^\//, '');
   if (l.entity_type && l.entity_id && LINKS[l.entity_type + '_id']) return LINKS[l.entity_type + '_id'](l.entity_id);
