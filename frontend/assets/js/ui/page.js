@@ -3,7 +3,11 @@
 /* Centred title with a summary line. The action buttons (acts) are moved next to the tabs by placeHeader() in the router when the page has tabs. */
 const amp = t => String(t).replace(/\u0001and\s+/g, ' & ').replace(/\u0001/g, ' ').replace(/ and /g, ' & ');
 /* Title Case for page titles and menu labels: every word starts with a capital letter (words already in capitals, such as CRM or HR, are left as they are). Tags are not touched. */
-const tc = t => String(t).split(/(<[^>]*>)/).map(x => x[0] === '<' ? x : x.replace(/(^|[\s(/])([a-z])/g, (m, a, b) => a + b.toUpperCase())).join('');
+const tcTitle = t => String(t).split(/(<[^>]*>)/).map(x => x[0] === '<' ? x : x.replace(/(^|[\s(/])([a-z])/g, (m, a, b) => a + b.toUpperCase())).join('');
+/* The brand guide asks for sentence case: only the first word and proper names keep a capital (HR, SLA and other all-capitals are left alone). */
+const TC_KEEP = new Set(['Tri-Pay', 'Tri-OP', 'Tri-Connect', 'Triconna', 'TARP', 'Naira', 'Nigeria', 'Lagos', 'Google', 'Outlook', 'Apple', 'Zoho', 'WhatsApp', 'Maverick', 'Associate']);
+const tcSentence = t => { let first = true; return String(t).split(/(<[^>]*>)/).map(x => { if (x[0] === '<') return x; return x.replace(/(^|[\s(/])([A-Za-z][A-Za-z'-]*)/g, (m, a, w) => { const lead = first; first = false; if (lead && !a.trim()) return a + w[0].toUpperCase() + w.slice(1); if (/^[A-Z][a-z'-]+$/.test(w) && !TC_KEEP.has(w)) return a + w.toLowerCase(); return a + w; }); }).join(''); };
+const tc = t => document.documentElement.getAttribute('data-brand') ? tcSentence(t) : tcTitle(t);
 function pageHead({ title, sub, acts = '' }) { return `<div class="pagehead"><h1>${tc(amp(title))}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}<div class="acts">${acts}</div></div>`; }
 function tabs(base, items, cur) { return `<nav class="tabs" aria-label="Sections">${items.map(t => `<a href="#/${base}/${t.k}" class="${t.k === cur ? 'on' : ''}">${esc(tc(amp(t.l)))}${t.n ? `<span class="n">${t.n}</span>` : ''}</a>`).join('')}</nav>`; }
 /* Picks a header icon from the card's title when the page did not choose one. */
