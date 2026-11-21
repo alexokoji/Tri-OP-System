@@ -18,24 +18,26 @@ const cxcComplete = c => { const p = cxcP(c), k = cxcKin(c); const need = [c.nam
 function cxcRow(c) {
   const p = cxcP(c), k = cxcKin(c); const tks = DB.q('tickets').filter(t => t.clientId === c.id);
   const ss = DB.q('sales').filter(s => s.clientId === c.id && !['revoked', 'expired'].includes(s.status));
-  return { ...c, nin: p.has_nin ? p.nin_masked : '', kinName: k.name || '', kinPhone: k.phone || '', occupation: p.occupation || '', nSales: ss.length, openTk: tks.filter(t => !['Resolved', 'Closed'].includes(t.status)).length, complete: cxcComplete(c), officerName: userName(c.officer) };
+  return { ...c, nin: p.has_nin ? p.nin_masked : '', kinName: k.name || '', kinPhone: k.phone || '', occupation: p.occupation || '', nSales: ss.length, openTk: tks.filter(t => !['Resolved', 'Closed'].includes(t.status)).length, complete: cxcComplete(c), officerName: userName(c.officer), quiet: cxQuiet(c), lastContactAt: c.lastContact || 0 };
 }
 
 function cxClients() {
   const rows = () => DB.q('clients').map(cxcRow);
   const all = rows(); const noKin = all.filter(c => !c.kinName).length, noNin = all.filter(c => !c.nin).length;
+  const by_ = k => all.filter(c => c.payStatus === k).length; const quiet = all.filter(c => c.quiet).length;
   const tiles = sgTiles([
     { cls: 'lime', ic: 'users', title: 'Clients', value: all.length, sub: all.filter(c => c.nSales).length + ' with a purchase' },
-    { ic: 'shield', title: 'NIN on record', value: all.length - noNin, unit: '/ ' + all.length, sub: noNin ? noNin + ' still without a NIN' : 'Everyone has a NIN' },
-    { ic: 'user', title: 'Next of kin on record', value: all.length - noKin, unit: '/ ' + all.length, sub: noKin ? noKin + ' still without one' : 'Everyone has one' },
+    { ic: 'coins', title: 'Active installment', value: by_('active_installment'), sub: by_('completed') + ' completed · ' + by_('defaulting') + ' defaulting' },
+    { ic: 'phone', title: 'Due a check-in', value: quiet, sub: 'Not spoken to for ' + cxs().checkin_months + ' months (' + cxs().checkin_months_hni + ' for HNI)' },
     { cls: 'dark', ic: 'headset', title: 'Open tickets', value: sum(all, c => c.openTk), sub: all.filter(c => c.openTk).length + ' clients waiting for us' }
   ]);
-  const seg = sgFilter('cxclients', 'gap', [['nin', 'No NIN', noNin], ['kin', 'No next of kin', noKin], ['tk', 'Open ticket', all.filter(c => c.openTk).length]], 'All clients');
+  const seg = sgFilter('cxclients', 'pay', Object.entries(CX_PAY).map(([k, v]) => [k, v[0], by_(k)]), 'All clients');
   return tiles + sgBar(seg) + table({ id: 'cxclients', title: 'Clients', rows, ph: 'Search by name, phone, email or NIN', sort: { k: 'name', dir: 1 }, onRow: c => go('cx/client/' + c.id),
-    filters: [{ k: 'gap', l: 'Record', o: [['nin', 'No NIN'], ['kin', 'No next of kin'], ['tk', 'Open ticket']], get: c => (!c.nin ? 'nin ' : '') + (!c.kinName ? 'kin ' : '') + (c.openTk ? 'tk' : ''), match: (v, g) => g.includes(v) }],
+    filters: [{ k: 'pay', l: 'Payment status', o: Object.entries(CX_PAY).map(([k, v]) => [k, v[0]]), get: c => c.payStatus }, { k: 'hni', l: 'HNI', o: [['yes', 'HNI'], ['no', 'Not HNI']], get: c => c.hni ? 'yes' : 'no' }, { k: 'res', l: 'Diaspora or local', o: [['diaspora', 'Diaspora'], ['local', 'Local']], get: c => c.residency }, { k: 'quiet', l: 'Contact', o: [['yes', 'Due a check-in']], get: c => c.quiet ? 'yes' : '' }, { k: 'gap', l: 'Record', o: [['nin', 'No NIN'], ['kin', 'No next of kin'], ['tk', 'Open ticket']], get: c => (!c.nin ? 'nin ' : '') + (!c.kinName ? 'kin ' : '') + (c.openTk ? 'tk' : ''), match: (v, g) => g.includes(v) }],
     cols: [
       { k: 'name', l: 'Client', r: c => `<div class="row">${photoAvatar(c.name, cxcP(c).photo_file_id)}<div class="cellmain"><b>${esc(c.name)}</b><span>${esc(c.phone)}${c.email ? ' · ' + esc(c.email) : ''}</span></div></div>`, x: c => c.name },
-      { k: 'occupation', l: 'Occupation', r: c => c.occupation ? esc(c.occupation) : '<span class="muted">—</span>', x: c => c.occupation },
+      { k: 'payStatus', l: 'Payment', r: c => payPill(c.payStatus) + (c.hni ? ' ' + spill('HNI', 'dark') : '') + (c.residency ? ' ' + spill(c.residency === 'diaspora' ? 'Diaspora' : 'Local', 'info') : ''), x: c => (CX_PAY[c.payStatus] || [''])[0] },
+      { k: 'lastContactAt', l: 'Last contact', sv: c => c.lastContactAt, r: c => c.lastContact ? (c.quiet ? spill(ago(c.lastContact), 'warn') : ago(c.lastContact)) : '<span class="pill mute nodot">Never logged</span>', x: c => c.lastContact ? fmtDate(isoDate(c.lastContact)) : '' },
       { k: 'nin', l: 'NIN', r: c => c.nin ? `<code>${esc(c.nin)}</code>` : '<span class="pill mute">Not on record</span>', x: c => c.nin },
       { k: 'kinName', l: 'Next of kin', r: c => c.kinName ? `<div class="cellmain"><b>${esc(c.kinName)}</b><span>${esc(c.kinPhone || '')}</span></div>` : '<span class="pill mute">Not on record</span>', x: c => c.kinName },
       { k: 'nSales', l: 'Purchases', num: true, r: c => c.nSales, x: c => c.nSales },
@@ -114,7 +116,7 @@ ACT['cxc.nin'] = async el => {
 function cxClientPage(id) {
   const c = DB.get('clients', id);
   if (!c) return pageHead({ title: 'Client not found' }) + card('', `<p>This client does not exist or was deleted.</p><p style="margin-top:12px"><a class="btn" href="#/cx/clients">Back to clients</a></p>`);
-  const p = cxcP(c), k = cxcKin(c); const w = cxcCanEdit();
+  const p = cxcP(c), k = cxcKin(c); const w = cxcCanEdit(); const rp = cxProfile(id); const idOk = rp ? rp.can_see_identity : cxcCanEdit();
   const ss = DB.q('sales').filter(s => s.clientId === id); const live = ss.filter(s => !['revoked', 'expired'].includes(s.status));
   const tks = DB.q('tickets').filter(t => t.clientId === id).sort(by(t => t.created || 0, -1));
   const dash = '<span class="muted">—</span>'; const v = x => x ? esc(x) : dash;
@@ -125,7 +127,7 @@ function cxClientPage(id) {
     { ic: 'headset', title: 'Tickets', value: tks.length, sub: tks.filter(t => !['Resolved', 'Closed'].includes(t.status)).length + ' open' },
     { cls: 'dark', ic: 'shield', title: 'Record complete', value: cxcComplete(c) + '%', sub: 'Details, NIN and next of kin' }
   ]);
-  const acts = (apptW() ? `<button class="btn" data-act="appt.new" data-client="${id}">${icon('calendar', 'sm')} Book Appointment</button>` : '') + (w ? `<button class="btn primary" data-act="cxc.edit" data-id="${id}">${icon('edit', 'sm')} Edit Client</button>` : '') + (perm('crm', 'delete') ? `<button class="btn" data-act="cxc.delete" data-id="${id}">${icon('trash', 'sm')} Delete Client</button>` : '') + (cxW() ? `<button class="btn" data-act="tk.new" data-client="${id}">${icon('headset', 'sm')} Log Ticket</button>` : '') + `<a class="btn" href="#/crm/client/${id}">${icon('users', 'sm')} Sales View</a>`;
+  const acts = (cxMayLog() ? `<button class="btn" data-act="cxi.new" data-id="${id}">${icon('chat', 'sm')} Log Conversation</button>` : '') + (apptW() ? `<button class="btn" data-act="appt.new" data-client="${id}">${icon('calendar', 'sm')} Book Appointment</button>` : '') + (w ? `<button class="btn primary" data-act="cxc.edit" data-id="${id}">${icon('edit', 'sm')} Edit Client</button>` : '') + (perm('crm', 'delete') ? `<button class="btn" data-act="cxc.delete" data-id="${id}">${icon('trash', 'sm')} Delete Client</button>` : '') + (cxW() ? `<button class="btn" data-act="tk.new" data-client="${id}">${icon('headset', 'sm')} Log Ticket</button>` : '') + `<a class="btn" href="#/crm/client/${id}">${icon('users', 'sm')} Sales View</a>`;
   const cards = [
     card('Basic information', kv([['Title', v(p.title)], ['Full name', v(c.name)], ['Gender', p.gender ? esc(capWords(p.gender)) : dash], ['Date of birth', p.date_of_birth ? esc(fmtDate(p.date_of_birth)) + (age !== '' ? ` <span class="muted">(${age} years)</span>` : '') : dash], ['Marital status', v(p.marital_status)], ['Nationality', v(p.nationality)], ['State of origin', v(p.state_of_origin)], ['Occupation', v(p.occupation)], ['Employer or business', v(p.employer)]]), { ic: 'user' }),
     card('Contact', kv([['Phone', v(c.phone)], ['Alternative phone', v(p.alternate_phone)], ['Email', v(c.email)], ['Residential address', v(c.address)], ['Assigned officer', v(userName(c.officer))]]), { ic: 'phone' }),
@@ -135,8 +137,11 @@ function cxClientPage(id) {
     card('Purchases', ss.length ? ss.map(s => lrow({ ic: 'receipt', title: esc(s.no) + ' · ' + esc((s.plotIds || []).map(i => plotLabel(DB.get('plots', i))).join('; ')), sub: fmtDate(s.date) + ' · ' + money(s.paid) + ' of ' + money(s.total), right: spill(s.status), href: '#/crm/sales' })).join('') : emptyState('No purchases yet.', 'estate'), { ic: 'estate' }),
     card('Tickets', tks.length ? tks.slice(0, 10).map(t => lrow({ ic: 'headset', title: esc(t.subject), sub: esc(t.no) + ' · ' + esc(t.category || ''), right: spill(t.status), href: `#/cx/tickets?t=${t.id}` })).join('') : emptyState('No tickets for this client.', 'headset'), { ic: 'headset' })
   ];
+  if (!idOk) cards[2] = card('Identification', '<p class="muted">NIN and ID details are visible only to the roles that need them.</p>', { ic: 'shield' });
+  const R = rp ? cxRelCards(c, rp, w) : null;
+  const relGrid = R ? `<div class="grid g2" style="align-items:start"><div class="stack">${R.convo}${R.tk}${R.scores}${R.rv}</div><div class="stack">${R.plan}${R.docCard}${R.chg}${R.tags}</div></div><h3 style="margin:28px 0 12px">Client record</h3>` : '<p class="muted" style="margin:12px 0">Loading the relationship details…</p>';
   const hero = `<div class="prof-hero">${profilePic(c.name, p.photo_file_id)}<div class="who"><h2>${esc(c.name)}</h2><div class="small muted">${p.occupation ? esc(p.occupation) + (p.employer ? ' · ' + esc(p.employer) : '') : 'Client'}</div><div class="pacts">${w ? `<button class="btn sm" data-act="cxc.photo" data-id="${id}">${icon('upload', 'sm')} ${p.photo_file_id ? 'Change Photo' : 'Upload Photo'}</button>` : ''}${w && p.photo_file_id ? `<button class="btn sm" data-act="cxc.photo.rm" data-id="${id}">${icon('trash', 'sm')} Remove Photo</button>` : ''}</div></div></div>`;
-  return sgPage('cx pg-sales-cx-client', pageHead({ title: esc(c.name), sub: esc(c.phone) + (c.email ? ' · ' + esc(c.email) : ''), acts }) + hero + tiles + `<div class="grid g2" style="align-items:start"><div class="stack">${cards[0]}${cards[2]}${cards[4]}</div><div class="stack">${cards[1]}${cards[3]}${cards[5]}${cards[6]}</div></div>`);
+  return sgPage('cx pg-sales-cx-client', pageHead({ title: esc(c.name), sub: esc(c.phone) + (c.email ? ' · ' + esc(c.email) : ''), acts }) + hero + (rp ? cxRelTiles(c, rp) : tiles) + relGrid + `<div class="grid g2" style="align-items:start"><div class="stack">${cards[0]}${cards[2]}${cards[4]}</div><div class="stack">${cards[1]}${cards[3]}${cards[5]}${cards[6]}</div></div>`);
 }
 
 /* The client's photograph (the passport picture they sent) and the copy of their NIN slip: uploaded from the client's page, viewed in the document viewer. */

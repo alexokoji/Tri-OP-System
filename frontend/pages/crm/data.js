@@ -33,7 +33,7 @@ COLL.leads = async () => {
 COLL.clients = async () => (await API.list('/clients')).map(c => ({
   id: c.id, name: c.name, phone: c.phone || '', email: c.email || '', address: c.address || '', officer: c.assigned_officer_id || '',
   kyc: KYC_DOCS.map(n => ({ name: n, ok: !!(c.kyc || {})[n] })), source: '', created: ms(c.created_at), purchases: c.purchases || 0,
-  profile: c.profile || {},
+  profile: c.profile || {}, payStatus: c.payment_status || '', hni: !!c.hni, residency: c.residency || '', lastContact: ms(c.last_contact_at), interest: c.product_interest || [],
 }));
 /* Interactions are fetched with a lead's or client's detail (there is no list of all of them) and kept here. */
 COLL.interactions = async () => DB.d.interactions || [];

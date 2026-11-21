@@ -540,7 +540,8 @@ export class CxRelationshipService {
     return {
       id: c.id, name: c.name, phone: c.phone, email: c.email, payment_status: c.payment_status, hni: c.hni, residency: c.residency, last_contact_at: c.last_contact_at, birthday: p.date_of_birth ?? null,
       product_interest: c.product_interest ?? [], can_see_identity: canSeeIdentity, has_nin: !!p.nin_enc, has_passport_photo: !!p.photo_file_id, has_id_document: !!p.nin_doc,
-      balance_kobo: sales.filter((s) => s.status === 'active').reduce((n, s) => n + (Number(s.price_kobo) - Number(s.paid_kobo)), 0), sales,
+      balance_kobo: sales.some((s) => s.status === 'active') ? sales.filter((s) => s.status === 'active').reduce((n, s) => n + (Number(s.price_kobo) - Number(s.paid_kobo)), 0) : Number(c.import_balance_kobo ?? 0),
+      list_plan: c.import_plan || c.import_next_due || c.import_balance_kobo != null ? { plan: c.import_plan, next_due: c.import_next_due ? String(c.import_next_due).slice(0, 10) : null, balance_kobo: c.import_balance_kobo != null ? Number(c.import_balance_kobo) : null, from_tripay: sales.some((s) => s.status === 'active') } : null, sales,
       interactions, open_follow_ups: interactions.filter((x: any) => x.follow_up_status === 'notified').length, changes, documentation: cases, tickets, feedback, reviews, wellness,
     };
   }
