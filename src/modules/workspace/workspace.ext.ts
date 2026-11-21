@@ -9,9 +9,10 @@ import { InspectionCodesService } from './inspection-codes.service';
 import { IntegrationsAdminController } from './integrations-admin.controller';
 import { PublicApiController } from './public-api.controller';
 import { PublicApiWritesController } from './public-api-writes.controller';
+import { ReferralService } from './referral.service';
 import { WebhooksService } from './webhooks.service';
 import { FormsService } from './forms.service';
 
 /** What the workspace area adds to the application (registered through src/ext/workspace.ts). */
 export const controllers: any[] = [AppointmentsController, DocumentsController, FormsController, IntegrationsAdminController, PublicApiController, PublicApiWritesController];
-export const providers: any[] = [AppointmentsService, AppointmentsBackground, DocumentsService, FormsService, ApiKeysService, WebhooksService, CatalogService, InspectionCodesService];
+export const providers: any[] = [ReferralService, AppointmentsService, AppointmentsBackground, DocumentsService, FormsService, ApiKeysService, WebhooksService, CatalogService, InspectionCodesService];

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { cfg } from '../../config';
 import { DbService } from '../../db/db.service';
 import { CLIENT_COLS, registrationChecklist, shapeClient } from '../crm/client-profile';
 import { CatalogService } from './catalog.service';
@@ -12,6 +13,19 @@ export class InspectionCodesService {
   constructor(private db: DbService, private catalog: CatalogService) {}
 
   private static CODE = /^INS-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+  /** The link Tri-Pay's checkout opens for this form: its unique id is the inspection's id. Empty until TRIPAY_CHECKOUT_URL is set. */
+  static checkoutUrl(id: string): string | null { return cfg.tripayCheckoutUrl ? `${cfg.tripayCheckoutUrl.replace(/[?&]$/, '')}${cfg.tripayCheckoutUrl.includes('?') ? '&' : '?'}id=${id}` : null; }
+
+  /**
+   * The submitted subscription form, by its unique id (the id Tri-Pay receives on the checkout link). Everything the customer gave, what they chose,
+   * their referral code, and whether they may pay. The same answer as the inspection code lookup, with the form's own id and checkout link added.
+   */
+  async bySubscriptionId(id: string) {
+    const row: any = await this.db.one(`SELECT inspection_code FROM site_inspections WHERE id = $1`, [id]);
+    if (!row) throw new NotFoundException('Unknown subscription');
+    return this.lookup(row.inspection_code);
+  }
 
   async lookup(raw: string) {
     const code = String(raw || '').trim().toUpperCase();
@@ -40,12 +54,15 @@ export class InspectionCodesService {
     const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
     const inspected = i.status === 'completed';
     return { data: {
+      subscription_id: i.id, checkout_url: InspectionCodesService.checkoutUrl(i.id), submitted_at: i.created_at,
       code, inspected, can_proceed_to_payment: inspected,
       inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
       person: client
         ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email, address: client.address,
             profile: { title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null } }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
+      referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, realtor_name: p.referral.name ?? null } : null,
+      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: p.website_form.extra ?? null } : null,
       registration: checklist,
       estate,
       chosen_plots: plots,

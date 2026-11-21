@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Headers, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Res, UnprocessableEntityException, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Headers, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Res, UnprocessableEntityException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -12,6 +12,8 @@ import { NoTx, Public } from '../../platform/auth/decorators';
 import { FilesService } from '../../platform/files/files.service';
 import { CLIENT_COLS, mergeProfile, registrationChecklist, shapeClient } from '../crm/client-profile';
 import { CrmService } from '../crm/crm.service';
+import { ReferralService } from './referral.service';
+import { InspectionCodesService } from './inspection-codes.service';
 import { InspectionsService } from '../inventory/inspections.service';
 import { RealtorsService } from '../realtors/realtors.service';
 import { ApiKeysService } from './api-keys.service';
@@ -50,7 +52,7 @@ class PurchaseDto extends createZodDto(z.object({
  */
 @ApiTags('Integration API v1') @Controller('api/v1')
 export class PublicApiWritesController {
-  constructor(private db: DbService, private keys: ApiKeysService, private audit: AuditService, private crm: CrmService, private inspections: InspectionsService, private realtors: RealtorsService, private files: FilesService) {}
+  constructor(private db: DbService, private keys: ApiKeysService, private audit: AuditService, private crm: CrmService, private inspections: InspectionsService, private realtors: RealtorsService, private files: FilesService, private referrals: ReferralService) {}
   private idem(h?: string) { return h ? h.slice(0, 120) : undefined; }
 
   // ── inspections:write ──
@@ -74,11 +76,17 @@ export class PublicApiWritesController {
       if (dto.preferred_date < today()) throw new BadRequestException('Choose a date that has not passed');
       const ins = await this.inspections.book({ lead_id: lead?.id, client_id: client?.id, estate_id: estate.id, date: dto.preferred_date, time: dto.preferred_time ?? '10:00', notes: dto.notes, mode: dto.mode ?? 'physical', source: 'website', interest_plot_ids: plotIds }, actor);
       const sent = await this.db.one(`SELECT code_sent_at FROM site_inspections WHERE id = $1`, [ins.id]);
-      return { data: { inspection_id: ins.id, inspection_code: ins.inspection_code, estate: { id: estate.id, code: estate.code, name: estate.name }, scheduled_date: ins.scheduled_date, scheduled_time: ins.scheduled_time, mode: ins.mode, code_sent: !!sent?.code_sent_at } };
+      return { data: { inspection_id: ins.id, subscription_id: ins.id, checkout_url: InspectionCodesService.checkoutUrl(ins.id), inspection_code: ins.inspection_code, estate: { id: estate.id, code: estate.code, name: estate.name }, scheduled_date: ins.scheduled_date, scheduled_time: ins.scheduled_time, mode: ins.mode, code_sent: !!sent?.code_sent_at } };
     }, this.idem(ik));
   }
 
   // ── clients:write ──
+  /** Is this realtor referral code valid? The website calls it as the customer types, so a wrong code is caught before the form is sent. Tri-Pay answers when it is connected. */
+  @Public() @NoTx() @Get('referral-codes/:code')
+  referralCode(@Param('code') code: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
+    return this.keys.run(a, k, 'clients:write', res, async () => { const r = await this.referrals.check(code); return { 'is-valid': r.valid, data: { code: r.code, valid: r.valid } }; });
+  }
+
   /** The client form: creates the client (or updates the one with this phone number) with everything they filled in. Send an inspection_code to tie them to that inspection. */
   @Public() @NoTx() @Post('clients') @HttpCode(201)
   registerClient(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Headers('idempotency-key') ik: string, @Body() dto: ClientRegistrationDto, @Res({ passthrough: true }) res: any) {
@@ -87,6 +95,11 @@ export class PublicApiWritesController {
       const phone = normalizePhone(dto.phone); if (!phone) throw new BadRequestException('The phone number is not valid');
       const ins: any = dto.inspection_code ? await this.db.one(`SELECT id, lead_id, client_id FROM site_inspections WHERE inspection_code = $1`, [dto.inspection_code.trim().toUpperCase()]) : null;
       if (dto.inspection_code && !ins) throw new NotFoundException('Unknown inspection code');
+      // A referral code that is not valid stops the form from being saved, so the referral details Tri-Pay receives are always real
+      if (dto.referral_code?.trim()) {
+        const chk = await this.referrals.check(dto.referral_code);
+        if (!chk.valid) throw new BadRequestException({ message: 'The referral code is not valid. Check it with your realtor, or leave it blank.', field: 'referral_code', 'is-valid': false });
+      }
       const referrer: any = dto.referral_code ? await this.db.one(`SELECT id, name FROM realtors WHERE referral_code = $1 AND stage IN ('inducted','maverick')`, [dto.referral_code.trim().toUpperCase()]) : null;
       const sent: Record<string, any> = { title: dto.title, gender: dto.gender, date_of_birth: dto.date_of_birth, marital_status: dto.marital_status, nationality: dto.nationality, state_of_origin: dto.state_of_origin, occupation: dto.occupation, employer: dto.employer,
         alternate_phone: dto.alternate_phone, nin: dto.nin, id_type: dto.id_type, id_number: dto.id_number, next_of_kin: dto.next_of_kin };
@@ -111,7 +124,7 @@ export class PublicApiWritesController {
         if (ins.lead_id) await this.db.query(`UPDATE leads SET client_id = coalesce(client_id, $2), last_activity_at = now() WHERE id = $1`, [ins.lead_id, id]);
       }
       const c: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
-      return { data: { id, created, registration: registrationChecklist(c.profile) } };
+      return { data: { id, created, subscription_id: ins?.id ?? null, checkout_url: ins ? InspectionCodesService.checkoutUrl(ins.id) : null, registration: registrationChecklist(c.profile) } };
     }, this.idem(ik));
   }
 

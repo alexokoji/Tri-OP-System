@@ -54,6 +54,8 @@ GET /api/v1/plots/{id}
 GET /api/v1/estates/{id}/layout              the survey-plan picture and each plot's marker (x, y percent) and status
 GET /api/v1/files/{id}                       an estate picture or survey plan (only those kinds of file)
 GET /api/v1/inspection-codes/{code}          the person, what they inspected and chose, history, and whether they may pay
+GET /api/v1/subscriptions/{id}               the same, by the form's unique id (what Tri-Pay's checkout link carries); also holds the referral code, the form's terms and signature, and the checkout link
+GET /api/v1/referral-codes/{code}            { "is-valid": true|false } (key with clients:write)
 GET /api/v1/inspections                      ?status= &estate_id= &client_id= &created_since=
 GET /api/v1/sales                            ?status= &client_id= &created_since=
 GET /api/v1/sales/{id}                       with instalments and payments
@@ -92,6 +94,8 @@ POST /api/v1/realtors/applications  { "name", "phone", "email", "city_state", "s
 POST /api/v1/purchases              { "inspection_code", "plots": [ { "plot_id", "plan_ref" } ], "plan_ref", "deposit_kobo", "realtor_ref", "external_ref" }
                                     → 201 { "data": { "client_id", "inspection_code", "sales": [ { "sale_id", "sale_no", "plot_id", "price_kobo", "deposit_kobo", "installments" } ] } }
 ```
+
+The client form (`POST /clients`) refuses a referral code that is not valid (400, `field: referral_code`, `is-valid: false`) and saves nothing. When `TRIPAY_REFERRAL_URL` is set Tri-OP asks Tri-Pay (`GET <url>?realtor-ref-code=<code>` answering `{ "is-valid": true|false }`); if Tri-Pay cannot be reached it uses its own realtor list. When `TRIPAY_CHECKOUT_URL` is set, `POST /inspections` and `POST /clients` also return `subscription_id` (the id of the form, which is the inspection's id) and `checkout_url` (`<checkout url>?id=<subscription_id>`) for the "Continue to Payment" button.
 
 Booking an inspection makes its **inspection code** and sends it to the person by SMS and email. A purchase needs a **completed** inspection and a client record, takes only available plots from the inspected estate, and is all or nothing. The full flow, with every field mapped to where it lands in Tri-OP, is in **integration-guide.md**.
 

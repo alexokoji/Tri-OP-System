@@ -109,6 +109,12 @@ export class PublicApiController {
     });
   }
 
+  /** The submitted subscription form by its unique id (what Tri-Pay's checkout link carries): everything the customer entered, what they chose, their referral code. */
+  @Public() @NoTx() @Get('subscriptions/:id')
+  subscription(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
+    return this.run(a, k, 'inspections:read', res, async () => this.codes.bySubscriptionId(id));
+  }
+
   @Public() @NoTx() @Get('inspections')
   inspections(@Headers('authorization') a: string, @Headers('x-api-key') k: string, @Query() q: Record<string, string>, @Res({ passthrough: true }) res: any) {
     return this.run(a, k, 'inspections:read', res, async () => {

@@ -13,6 +13,10 @@ export const cfg = {
   get tripayWebhookSecret() { return process.env.TRIPAY_WEBHOOK_SECRET || 'dev-tripay-webhook-secret'; },
   get tripayBaseUrl() { return process.env.TRIPAY_BASE_URL || ''; },
   get tripayApiKey() { return process.env.TRIPAY_API_KEY || ''; },
+  /** Tri-Pay's referral check: GET <url>?realtor-ref-code=<code> answering { "is-valid": true|false }. Empty means Tri-OP checks its own copy of the realtor list. */
+  get tripayReferralUrl() { return process.env.TRIPAY_REFERRAL_URL || ''; },
+  /** Tri-Pay's checkout page. "Continue to Payment" sends the customer to <url>?id=<subscription id>. */
+  get tripayCheckoutUrl() { return process.env.TRIPAY_CHECKOUT_URL || ''; },
   /** Key for application-level encryption of salary, ID and bank data. Set DATA_ENCRYPTION_KEY in production. */
   get dataKey() { return process.env.DATA_ENCRYPTION_KEY || process.env.JWT_SECRET || 'dev-only-data-key-change-me-please-0123456789'; },
   get inboundEmailSecret() { return process.env.INBOUND_EMAIL_SECRET || 'dev-inbound-email-secret'; },
