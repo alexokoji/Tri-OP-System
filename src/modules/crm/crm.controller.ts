@@ -1,3 +1,4 @@
+import { CxRelationshipService } from '../cx/relationship.service';
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, NotFoundException, Param, Patch, Post, Put, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
@@ -60,7 +61,7 @@ class ClientPatchDto extends createZodDto(clientShape.partial().extend({ kyc: z.
 import { CLIENT_COLS, mask, mergeProfile, shapeClient } from './client-profile';
 @ApiTags('CRM') @ApiBearerAuth() @Controller()
 export class CrmController {
-  constructor(private db: DbService, private svc: CrmService, private policy: PolicyService, private audit: AuditService, private files: FilesService) {
+  constructor(private db: DbService, private svc: CrmService, private policy: PolicyService, private audit: AuditService, private files: FilesService, private cxRel: CxRelationshipService) {
     // A client's photograph is seen by everyone who can see clients; the NIN document only by people who may edit clients
     this.files.registerOwner('client_photo', async (user) => this.policy.can(user, 'crm', 'view'));
     this.files.registerOwner('client_nin_document', async (user) => this.policy.can(user, 'crm', 'edit'));
@@ -239,6 +240,12 @@ export class CrmController {
       if (!r.ok) throw new ConflictException('A client with this phone number already exists');
     }
     const after = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
+    // Someone outside Customer Experience changing a client who has bought: CX is told so the client hears it from us
+    if (!u.roles.some((r) => ['customer_experience', 'customer_experience_lead'].includes(r))) {
+      const what = [dto.name !== undefined && dto.name !== before.name ? 'name' : '', dto.phone !== undefined ? 'phone number' : '', dto.email !== undefined && (dto.email || null) !== before.email ? 'email' : '', dto.address !== undefined ? 'address' : '', dto.profile !== undefined ? 'personal details' : ''].filter(Boolean);
+      const sale = what.length ? await this.db.one<any>(`SELECT id FROM sales WHERE client_id = $1 AND status IN ('active','completed') LIMIT 1`, [id]) : null;
+      if (sale) await this.cxRel.recordChange({ client_id: id, sale_id: sale.id, source: 'client', what: `Client record updated by ${u.fullName}: ${what.join(', ')}`, changed_by: u.id });
+    }
     /* the audit trail records which profile fields changed, never the identification numbers */
     await this.audit.record({ action: 'client.updated', entity: 'client', entityId: id, before: { ...before, profile: undefined }, after: { ...after, profile: undefined }, meta: dto.profile ? { profile_fields: Object.keys(dto.profile) } : undefined });
     return after;
@@ -322,8 +329,10 @@ export class CrmController {
   @Post('clients/:id/interactions') @Can('crm', 'edit')
   async clientInteraction(@Param('id') id: string, @Body() dto: InteractionDto, @CurrentUser() u: AuthUser) {
     if (!(await this.db.one(`SELECT 1 FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]))) throw new NotFoundException('Client not found');
-    return this.db.one(`INSERT INTO interactions (company_id, client_id, type, summary, actor_id, direction, duration_min, outcome) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    const row = await this.db.one(`INSERT INTO interactions (company_id, client_id, type, summary, actor_id, direction, duration_min, outcome) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [this.db.companyId, id, dto.type, dto.summary, u.id, dto.direction ?? null, dto.duration_min ?? null, dto.outcome ?? null]);
+    if (['call', 'visit', 'email', 'whatsapp', 'sms'].includes(dto.type)) await this.cxRel.touch(id);     // the last contact date updates itself
+    return row;
   }
 
   @Get('sales') @Can('crm', 'view')

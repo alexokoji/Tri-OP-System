@@ -1,3 +1,4 @@
+import { CxRelationshipService } from '../cx/relationship.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
@@ -24,7 +25,7 @@ export class FinanceService implements OnModuleInit {
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService,
     private notifications: NotificationsService, private numbering: NumberingService, private outbox: OutboxService,
     private inventory: InventoryService, private files: FilesService, private policy: PolicyService,
-    private collections: CollectionsService, private budgets: BudgetsService,
+    private collections: CollectionsService, private budgets: BudgetsService, private cxRel: CxRelationshipService,
   ) {}
 
   onModuleInit() {
@@ -145,6 +146,7 @@ export class FinanceService implements OnModuleInit {
     }
     await this.audit.record({ action: 'payment.confirmed', entity: 'client_payment', entityId: pay.id, after: { sale_no: sale.sale_no, amount_kobo: pay.amount_kobo, fully_paid: done } });
     await this.notifications.notify([sale.officer_id], { type: 'payment.confirmed', title: `Payment confirmed for ${sale.sale_no}`, link: { sale_id: sale.id } });
+    await this.cxRel.onPaymentConfirmed(sale.id, done);      // CX hears of a first or final payment; the documentation clock starts on the final one
     return { payment: confirmed, already: false, fully_paid: done };
   }
 

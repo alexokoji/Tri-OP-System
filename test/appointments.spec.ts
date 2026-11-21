@@ -116,13 +116,13 @@ describe('Appointments', () => {
     const co = (await c.db.system(`SELECT id FROM companies LIMIT 1`)).rows[0];
     const svc = c.app.get(require('../src/modules/workspace/appointments.service').AppointmentsService);
     const before = (await outbound(a.id)).length;
-    const r = await c.db.runInTenant(co.id, undefined, () => svc.runReminders());
+    const r: any = await c.db.runInTenant(co.id, undefined, () => svc.runReminders());
     expect(r.reminded).toBeGreaterThanOrEqual(1);
     expect((await notes(staffId, 'appointment.reminder'))).toHaveLength(1);
     expect((await outbound(a.id)).length).toBe(before + 2);
-    expect((await c.db.runInTenant(co.id, undefined, () => svc.runReminders())).reminded).toBe(0);   // each is sent once
+    expect(((await c.db.runInTenant(co.id, undefined, () => svc.runReminders())) as any).reminded).toBe(0);   // each is sent once
     // long after it was due, the host is asked what happened
-    const later = await c.db.runInTenant(co.id, undefined, () => svc.runReminders(Date.now() + 12 * 3_600_000));
+    const later: any = await c.db.runInTenant(co.id, undefined, () => svc.runReminders(Date.now() + 12 * 3_600_000));
     expect(later.chased).toBeGreaterThanOrEqual(1);
     expect((await notes(staffId, 'appointment.overdue'))).toHaveLength(1);
   });

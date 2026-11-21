@@ -210,6 +210,7 @@ export class AppointmentsService {
       await this.db.query(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id) VALUES ($1,$2,$3,'appointment',$4,$5)`,
         [this.db.companyId, cur.lead_id, cur.client_id, `Appointment ${input.no_show ? 'missed' : 'held'}: ${input.outcome}`, actor.id]);
       if (cur.lead_id) await this.db.query(`UPDATE leads SET last_activity_at = now() WHERE id = $1`, [cur.lead_id]);
+      if (cur.client_id && !input.no_show) await this.db.query(`UPDATE clients SET last_contact_at = GREATEST(coalesce(last_contact_at, 'epoch'::timestamptz), now()) WHERE id = $1`, [cur.client_id]);   // a held meeting is contact
     }
     return this.get(id);
   }

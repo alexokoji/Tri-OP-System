@@ -14,6 +14,8 @@ import { FinanceService } from './modules/finance/finance.service';
 import { LedgerService } from './modules/finance/ledger.service';
 import { CxController } from './modules/cx/cx.controller';
 import { CxService } from './modules/cx/cx.service';
+import { CxRelationshipController } from './modules/cx/relationship.controller';
+import { CxRelationshipBackground, CxRelationshipService } from './modules/cx/relationship.service';
 import { MilestonesService } from './modules/cx/milestones.service';
 import { AttendanceService } from './modules/hr/attendance.service';
 import { HrController } from './modules/hr/hr.controller';
@@ -76,12 +78,12 @@ import * as extWorkspace from './ext/workspace';
   controllers: [
     ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extChannels.controllers, ...extWorkspace.controllers,
     PreviewController, PublicController, DirectoryController, AuthController, AdminController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, CxRelationshipController, TriPayController,
   ],
   providers: [
     ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers,
     DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

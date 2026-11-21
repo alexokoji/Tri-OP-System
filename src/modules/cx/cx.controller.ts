@@ -13,12 +13,12 @@ import { CxService, TICKET_TRANSITIONS } from './cx.service';
 
 const priority = z.enum(['low', 'normal', 'high', 'urgent']);
 class TicketDto extends createZodDto(z.object({
-  channel: z.enum(['email', 'phone', 'walk_in', 'web', 'internal']), subject: z.string().min(3).max(200), description: z.string().max(5000).optional(),
-  category: z.string().optional(), priority: priority.optional(), client_id: z.string().uuid().optional(), sale_id: z.string().uuid().optional(), plot_id: z.string().uuid().optional(),
+  channel: z.enum(['email', 'phone', 'walk_in', 'web', 'internal', 'whatsapp']), subject: z.string().min(3).max(200), description: z.string().max(5000).optional(),
+  category: z.string().optional(), kind: z.enum(['enquiry', 'complaint']).optional(), complaint_type: z.string().max(40).optional(), priority: priority.optional(), client_id: z.string().uuid().optional(), sale_id: z.string().uuid().optional(), plot_id: z.string().uuid().optional(),
   owner_id: z.string().uuid().optional(), requester_name: z.string().optional(), requester_phone: z.string().optional(), requester_email: z.string().email().optional(),
 })) {}
 class TicketPatchDto extends createZodDto(z.object({
-  subject: z.string().min(3).max(200), category: z.string(), priority, client_id: z.string().uuid(), sale_id: z.string().uuid(), plot_id: z.string().uuid(),
+  subject: z.string().min(3).max(200), category: z.string(), kind: z.enum(['enquiry', 'complaint']), complaint_type: z.string().max(40), priority, client_id: z.string().uuid(), sale_id: z.string().uuid(), plot_id: z.string().uuid(),
 }).partial()) {}
 class MessageDto extends createZodDto(z.object({ body: z.string().min(1).max(5000), kind: z.enum(['reply', 'note', 'client_said']).default('reply') })) {}
 class StatusDto extends createZodDto(z.object({ status: z.enum(Object.keys(TICKET_TRANSITIONS) as [string, ...string[]]), note: z.string().max(2000).optional() })) {}
@@ -30,8 +30,10 @@ class EmailDto extends createZodDto(z.object({
   company_code: z.string().min(2), message_id: z.string().min(3), from: z.string().email(), from_name: z.string().optional(), subject: z.string().max(300),
   text: z.string().min(1).max(20000), in_reply_to: z.string().optional(),
 })) {}
-class CsatDto extends createZodDto(z.object({ score: z.number().int().min(1).max(5), comment: z.string().max(1000).optional() })) {}
-class NpsDto extends createZodDto(z.object({ client_id: z.string().uuid(), sale_id: z.string().uuid().optional(), milestone: z.enum(['allocated', 'fully_paid', 'documented']), score: z.number().int().min(0).max(10), comment: z.string().max(1000).optional() })) {}
+const via = z.enum(['in_person', 'whatsapp', 'call']);
+/** A score entered by staff must carry the client's reason in one line, a theme from the list, and how it was collected. */
+class CsatDto extends createZodDto(z.object({ score: z.number().int().min(1).max(5), why: z.string().trim().min(3, "Write the client's reason in one line").max(300), theme: z.string().min(2).max(40), collected_via: via })) {}
+class NpsDto extends createZodDto(z.object({ client_id: z.string().uuid(), sale_id: z.string().uuid().optional(), milestone: z.enum(['allocated', 'fully_paid', 'documented']), score: z.number().int().min(0).max(10), why: z.string().trim().min(3, "Write the client's reason in one line").max(300), theme: z.string().min(2).max(40), collected_via: via })) {}
 class SurveyDto extends createZodDto(z.object({ score: z.number().int().min(0).max(10), comment: z.string().max(1000).optional() })) {}
 
 @ApiTags('Customer experience') @ApiBearerAuth() @Controller()
@@ -99,7 +101,7 @@ export class CxController {
   assign(@Param('id') id: string, @Body() dto: AssignDto, @CurrentUser() u: AuthUser) { return this.svc.assign(id, dto.owner_id, u); }
 
   @Post('cx/tickets/:id/csat') @Can('cx', 'edit') @NoTx()
-  csatByStaff(@Param('id') id: string, @Body() dto: CsatDto, @CurrentUser() u: AuthUser) { return this.svc.recordCsat(id, dto.score, dto.comment, u); }
+  csatByStaff(@Param('id') id: string, @Body() dto: CsatDto, @CurrentUser() u: AuthUser) { return this.svc.recordCsat(id, dto.score, { why: dto.why, theme: dto.theme, collected_via: dto.collected_via }, u); }
 
   @Get('cx/surveys') @Can('cx', 'view')
   async surveys() { return { data: await this.svc.npsList() }; }

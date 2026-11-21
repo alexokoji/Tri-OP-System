@@ -1,3 +1,4 @@
+import { CxRelationshipService } from '../cx/relationship.service';
 import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
@@ -36,7 +37,7 @@ class ReserveDto extends createZodDto(z.object({
 
 @ApiTags('Inventory') @ApiBearerAuth() @Controller()
 export class InventoryController {
-  constructor(private db: DbService, private svc: InventoryService, private audit: AuditService, private bg: InventoryBackground) {}
+  constructor(private db: DbService, private svc: InventoryService, private audit: AuditService, private bg: InventoryBackground, private cxRel: CxRelationshipService) {}
 
   @Get('estates') @Can('inventory', 'view')
   async estates() { await this.bg.ensureDemo(); return { data: await this.svc.estatesWithCounts() }; }
@@ -210,6 +211,9 @@ export class InventoryController {
     const r = await this.db.attempt(() => this.db.one(`UPDATE plots SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p));
     if (!r.ok) throw new ConflictException(`Plot ${dto.plot_number} already exists in this estate`);
     await this.audit.record({ action: 'plot.updated', entity: 'plot', entityId: id, before, after: r.value });
+    // A change to a plot someone has bought is a change to their property: CX tells them before they find it in their documents
+    const changed = Object.keys(dto).filter((k) => (dto as any)[k] !== undefined && String((before as any)[k] ?? '') !== String((r.value as any)[k] ?? ''));
+    if (changed.length) await this.cxRel.recordChangeForPlot(id, `Plot ${r.value.plot_number}: ${changed.map((k) => `${k.replace(/_/g, ' ')} changed from ${(before as any)[k] ?? 'blank'} to ${(r.value as any)[k] ?? 'blank'}`).join('; ')}`);
     return r.value;
   }
 

@@ -1,7 +1,7 @@
 /** Client records: the columns read, the profile shaped for output (identification masked), and a profile merged from what was sent. */
 import { decryptJson, encryptJson } from '../../common/crypto';
 
-export const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address, c.profile`;
+export const CLIENT_COLS = `c.id, c.name, c.phone, c.phone_norm, c.email, c.assigned_officer_id, c.created_at, coalesce(c.kyc->'docs', '{}'::jsonb) AS kyc, c.kyc->>'address' AS address, c.profile, c.payment_status, c.hni, c.residency, c.last_contact_at, c.product_interest, c.import_plan, c.import_next_due, c.import_balance_kobo`;
 export const mask = (v?: string | null) => (v ? '*'.repeat(Math.max(0, v.length - 4)) + v.slice(-4) : null);
 /** What leaves the server: the profile without the encrypted identification numbers, which are shown masked (full values: GET clients/:id/identity). */
 export function shapeClient<T extends { profile?: any }>(row: T | null | undefined): T | null {

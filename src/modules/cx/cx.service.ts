@@ -10,6 +10,7 @@ import { OutboxService } from '../../platform/outbox/outbox.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { MilestonesService } from './milestones.service';
 import { addMinutes, Calendar, hhmmToMinutes, minutesBetween } from './sla';
+import { DEFAULT_COMPLAINT_TYPES, DEFAULT_THEMES } from './relationship.service';
 
 export const TICKET_TRANSITIONS: Record<string, string[]> = {
   open: ['in_progress', 'waiting_client', 'resolved'],
@@ -21,7 +22,8 @@ export const TICKET_TRANSITIONS: Record<string, string[]> = {
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 
 export interface TicketInput {
-  channel: 'email' | 'phone' | 'walk_in' | 'tripay' | 'web' | 'internal';
+  channel: 'email' | 'phone' | 'walk_in' | 'tripay' | 'web' | 'internal' | 'whatsapp';
+  kind?: 'enquiry' | 'complaint'; complaint_type?: string;
   subject: string; description?: string; category?: string; priority?: string;
   client_id?: string; sale_id?: string; plot_id?: string; owner_id?: string;
   requester_name?: string; requester_phone?: string; requester_email?: string; external_ref?: string; message_external_id?: string;
@@ -110,11 +112,30 @@ export class CxService {
     return { clientId: clientId ?? null, saleId: saleId ?? null, plotId: plotId ?? null };
   }
 
+  /** A theme must come from the company's list, so comments can be counted. */
+  private async assertTheme(theme: string) {
+    const s = ((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings ?? {}) as any;
+    const keys = (Array.isArray(s.cx_themes) && s.cx_themes.length ? s.cx_themes.map((x: any) => (Array.isArray(x) ? x[0] : x.key)) : DEFAULT_THEMES.map((x) => x[0])) as string[];
+    if (!keys.includes(theme)) throw new BadRequestException('Choose a theme from the list');
+  }
+
+  /** What a complaint is about, from the company's list. A complaint raised on purpose must say; one that came from the complaint category may not know yet. */
+  private async complaintType(kind: string, type: string | undefined, explicit: boolean): Promise<string | null> {
+    if (kind !== 'complaint') { if (type) throw new BadRequestException('A complaint type belongs to complaints only'); return null; }
+    if (!type) { if (explicit) throw new BadRequestException('Say what the complaint is about'); return null; }
+    const s = ((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings ?? {}) as any;
+    const keys = (Array.isArray(s.cx_complaint_types) && s.cx_complaint_types.length ? s.cx_complaint_types.map((x: any) => (Array.isArray(x) ? x[0] : x.key)) : DEFAULT_COMPLAINT_TYPES.map((x) => x[0])) as string[];
+    if (!keys.includes(type)) throw new BadRequestException('Choose a complaint type from the list');
+    return type;
+  }
+
   async create(i: TicketInput, user: { id: string } | null) {
     const cat = i.category ? await this.db.one(`SELECT * FROM ticket_categories WHERE key = $1 AND active`, [i.category]) : null;
     if (i.category && !cat) throw new BadRequestException(`Unknown category ${i.category}`);
     const priority = i.priority ?? cat?.default_priority ?? 'normal';
     if (!PRIORITIES.includes(priority)) throw new BadRequestException('Unknown priority');
+    const kind = i.kind ?? (cat?.key === 'complaint' ? 'complaint' : 'enquiry');
+    const complaintType = await this.complaintType(kind, i.complaint_type, !!i.kind);
     const links = await this.resolveLinks(i);
     const client = links.clientId ? await this.db.one(`SELECT name, phone_norm, email FROM clients WHERE id = $1`, [links.clientId]) : null;
     const owner = i.owner_id ?? (await this.autoOwner(cat?.owner_role ?? null));
@@ -123,11 +144,11 @@ export class CxService {
     const no = await this.numbering.next('ticket', 'TKT');
     const t = await this.db.one(
       `INSERT INTO tickets (company_id, ticket_no, channel, subject, description, category_id, priority, client_id, sale_id, plot_id, requester_name, requester_phone, requester_email,
-                            owner_id, first_response_due_at, resolution_due_at, external_ref, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+                            owner_id, first_response_due_at, resolution_due_at, external_ref, created_by, created_at, kind, complaint_type)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,
       [this.db.companyId, no, i.channel, i.subject, i.description ?? null, cat?.id ?? null, priority, links.clientId, links.saleId, links.plotId,
         i.requester_name ?? client?.name ?? null, normalizePhone(i.requester_phone) ?? client?.phone_norm ?? null, normalizeEmail(i.requester_email) ?? client?.email ?? null,
-        owner, due.first.toISOString(), due.resolution.toISOString(), i.external_ref ?? null, user?.id ?? null, now.toISOString()]);
+        owner, due.first.toISOString(), due.resolution.toISOString(), i.external_ref ?? null, user?.id ?? null, now.toISOString(), kind, complaintType]);
     if (i.description) await this.addMessage(t.id, { direction: i.channel === 'internal' ? 'note' : 'inbound', body: i.description, author_name: t.requester_name, channel: i.channel, external_id: i.message_external_id });
     await this.audit.record({ action: 'ticket.created', entity: 'ticket', entityId: t.id, after: { ticket_no: no, channel: i.channel, priority, owner_id: owner, client_id: links.clientId, plot_id: links.plotId } });
     await this.notifications.notify([owner], { type: 'ticket.assigned', title: `New ticket ${no}: ${i.subject}`, body: `${priority} priority`, link: { ticket_id: t.id }, critical: priority === 'urgent' });
@@ -191,7 +212,8 @@ export class CxService {
     if (!t) throw new NotFoundException('Ticket not found');
     if (t.status === to) return t;
     if (!TICKET_TRANSITIONS[t.status].includes(to)) throw new UnprocessableEntityException(`A ${t.status.replace('_', ' ')} ticket cannot move to ${to.replace('_', ' ')}`);
-    if (to === 'resolved' && !note) throw new BadRequestException('Say how the ticket was resolved');
+    if (to === 'resolved' && !note?.trim()) throw new BadRequestException('Say how the ticket was resolved: what was done, and the outcome');
+    if (to === 'resolved') note = note!.trim();
     const now = new Date();
     const [p, cal] = [await this.policyFor(t.priority), await this.calendar()];
 
@@ -237,7 +259,7 @@ export class CxService {
     return { id, owner_id: ownerId };
   }
 
-  async update(id: string, patch: { subject?: string; category?: string; priority?: string; client_id?: string; sale_id?: string; plot_id?: string }, user: AuthUser) {
+  async update(id: string, patch: { subject?: string; category?: string; priority?: string; kind?: 'enquiry' | 'complaint'; complaint_type?: string; client_id?: string; sale_id?: string; plot_id?: string }, user: AuthUser) {
     const t = await this.visible(user, id, 'edit');
     const sets: string[] = []; const p: any[] = [id];
     const set = (c: string, v: any) => { p.push(v); sets.push(`${c} = $${p.length}`); };
@@ -246,6 +268,10 @@ export class CxService {
       const c = await this.db.one(`SELECT id FROM ticket_categories WHERE key = $1`, [patch.category]);
       if (!c) throw new BadRequestException(`Unknown category ${patch.category}`);
       set('category_id', c.id);
+    }
+    if (patch.kind || patch.complaint_type) {
+      const kind = patch.kind ?? t.kind; const type = await this.complaintType(kind, patch.kind === 'enquiry' ? undefined : (patch.complaint_type ?? t.complaint_type ?? undefined), patch.kind === 'complaint');
+      set('kind', kind); set('complaint_type', type);
     }
     if (patch.client_id || patch.sale_id || patch.plot_id) {
       const l = await this.resolveLinks({ ...t, client_id: patch.client_id ?? undefined, sale_id: patch.sale_id, plot_id: patch.plot_id } as any);
@@ -288,6 +314,8 @@ export class CxService {
     if (q.open === 'true') w.push(`t.status IN ('open','in_progress','waiting_client')`);
     if (q.priority) add('t.priority = ?', q.priority);
     if (q.channel) add('t.channel = ?', q.channel);
+    if (q.kind) add('t.kind = ?', q.kind);
+    if (q.complaint_type) add('t.complaint_type = ?', q.complaint_type);
     if (q.category) add('c.key = ?', q.category);
     if (q.owner_id) add('t.owner_id = ?', q.owner_id);
     if (q.mine === 'true') add('t.owner_id = ?', user.id);
@@ -299,7 +327,7 @@ export class CxService {
     return this.db.rows(
       `SELECT t.id, t.ticket_no, t.subject, t.channel, t.priority, t.status, t.created_at, t.first_response_due_at, t.resolution_due_at, t.first_responded_at, t.paused_at,
               t.breached_first_response, t.breached_resolution, t.escalation_level, t.client_id, t.plot_id, t.requester_name, c.name AS category, u.full_name AS owner,
-              t.owner_id, t.sale_id, t.resolved_at, t.closed_at, t.description, c.key AS category_key, cs.score AS csat_score, cs.comment AS csat_comment
+              t.owner_id, t.sale_id, t.resolved_at, t.closed_at, t.description, t.kind, t.complaint_type, t.resolution, c.key AS category_key, cs.score AS csat_score, cs.comment AS csat_comment
          FROM tickets t LEFT JOIN csat_responses cs ON cs.ticket_id = t.id LEFT JOIN ticket_categories c ON c.id = t.category_id LEFT JOIN users u ON u.id = t.owner_id
         WHERE ${w.join(' AND ')} ORDER BY (t.status IN ('resolved','closed')), CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at DESC
         LIMIT ${size} OFFSET ${off}`, p);
@@ -449,26 +477,28 @@ export class CxService {
    * CSAT given to staff in person or on the phone when the ticket is closed. Survey rows can only be answered outside the tenant
    * transaction (the app role may not update them), so this runs without a request transaction: read and insert in the tenant, answer as the system.
    */
-  async recordCsat(id: string, score: number, comment: string | undefined, user: AuthUser) {
+  async recordCsat(id: string, score: number, why: { why: string; theme: string; collected_via: string }, user: AuthUser) {
+    const comment = why.why;
     const tx = <T>(fn: () => Promise<T>) => this.db.runInTenant(user.companyId, user.id, fn);
     const r = await tx(async () => {
       const t = await this.visible(user, id, 'edit');
+      await this.assertTheme(why.theme);
       if (!['resolved', 'closed'].includes(t.status)) throw new ConflictException('Record satisfaction once the ticket is resolved or closed');
       return this.db.one(`SELECT id, responded_at FROM csat_responses WHERE ticket_id = $1`, [id]);
     });
     if (r?.responded_at) throw new ConflictException('The client has already rated this ticket');
-    if (r) await this.db.system(`UPDATE csat_responses SET score = $2, comment = $3, responded_at = now() WHERE id = $1 AND company_id = $4`, [r.id, score, comment ?? null, user.companyId]);
+    if (r) await this.db.system(`UPDATE csat_responses SET score = $2, comment = $3, why = $3, theme = $5, collected_via = $6, entered_by = $7, responded_at = now() WHERE id = $1 AND company_id = $4`, [r.id, score, comment, user.companyId, why.theme, why.collected_via, user.id]);
     await tx(async () => {
-      if (!r) await this.db.query(`INSERT INTO csat_responses (company_id, ticket_id, token, score, comment, responded_at) VALUES ($1,$2,$3,$4,$5,now())`, [this.db.companyId, id, randomBytes(18).toString('base64url'), score, comment ?? null]);
+      if (!r) await this.db.query(`INSERT INTO csat_responses (company_id, ticket_id, client_id, token, score, comment, why, theme, collected_via, entered_by, responded_at) VALUES ($1,$2,(SELECT client_id FROM tickets WHERE id = $2),$3,$4,$5,$5,$6,$7,$8,now())`, [this.db.companyId, id, randomBytes(18).toString('base64url'), score, comment, why.theme, why.collected_via, user.id]);
       await this.audit.record({ action: 'ticket.csat_recorded', entity: 'ticket', entityId: id, after: { score }, meta: { by: 'staff' } });
     });
-    return { ticket_id: id, score, comment: comment ?? null };
+    return { ticket_id: id, score, comment, theme: why.theme, collected_via: why.collected_via };
   }
 
   /** NPS surveys sent at milestones, answered or not. */
   async npsList() {
     return this.db.rows(
-      `SELECT n.id, n.client_id, c.name AS client, n.sale_id, s.sale_no, n.milestone, n.score, n.comment, n.sent_at, n.responded_at
+      `SELECT n.id, n.client_id, c.name AS client, n.sale_id, s.sale_no, n.milestone, n.score, n.comment, n.why, n.theme, n.collected_via, n.sent_at, n.responded_at
          FROM nps_surveys n JOIN clients c ON c.id = n.client_id JOIN sales s ON s.id = n.sale_id ORDER BY coalesce(n.responded_at, n.sent_at) DESC LIMIT 500`);
   }
 
@@ -480,18 +510,19 @@ export class CxService {
   }
 
   /** An NPS answer a client gave staff directly. It answers the survey already sent for that purchase and milestone, or records a new one (no request transaction; see recordCsat). */
-  async recordNps(i: { client_id: string; milestone: string; score: number; comment?: string; sale_id?: string }, user: AuthUser) {
+  async recordNps(i: { client_id: string; milestone: string; score: number; why: string; theme: string; collected_via: string; sale_id?: string }, user: AuthUser) {
     const tx = <T>(fn: () => Promise<T>) => this.db.runInTenant(user.companyId, user.id, fn);
     const { sale, ex } = await tx(async () => {
+      await this.assertTheme(i.theme);
       const sale = await this.db.one(`SELECT id FROM sales WHERE client_id = $1 AND ($2::uuid IS NULL OR id = $2) AND status IN ('active','completed') ORDER BY created_at DESC LIMIT 1`, [i.client_id, i.sale_id ?? null]);
       if (!sale) throw new BadRequestException('This client has no purchase to ask about');
       return { sale, ex: await this.db.one(`SELECT id, responded_at FROM nps_surveys WHERE sale_id = $1 AND milestone = $2`, [sale.id, i.milestone]) };
     });
     if (ex?.responded_at) throw new ConflictException('The client has already answered this survey');
-    let row = ex ? (await this.db.system(`UPDATE nps_surveys SET score = $2, comment = $3, responded_at = now() WHERE id = $1 AND company_id = $4 RETURNING *`, [ex.id, i.score, i.comment ?? null, user.companyId])).rows[0] : null;
+    let row = ex ? (await this.db.system(`UPDATE nps_surveys SET score = $2, comment = $3, why = $3, theme = $5, collected_via = $6, entered_by = $7, responded_at = now() WHERE id = $1 AND company_id = $4 RETURNING *`, [ex.id, i.score, i.why, user.companyId, i.theme, i.collected_via, user.id])).rows[0] : null;
     row = await tx(async () => {
-      const out = row ?? await this.db.one(`INSERT INTO nps_surveys (company_id, client_id, sale_id, milestone, token, score, comment, responded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,now()) RETURNING *`,
-        [this.db.companyId, i.client_id, sale.id, i.milestone, randomBytes(18).toString('base64url'), i.score, i.comment ?? null]);
+      const out = row ?? await this.db.one(`INSERT INTO nps_surveys (company_id, client_id, sale_id, milestone, token, score, comment, why, theme, collected_via, entered_by, responded_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10,now()) RETURNING *`,
+        [this.db.companyId, i.client_id, sale.id, i.milestone, randomBytes(18).toString('base64url'), i.score, i.why, i.theme, i.collected_via, user.id]);
       await this.audit.record({ action: 'nps.recorded', entity: 'sale', entityId: sale.id, after: { milestone: i.milestone, score: i.score }, meta: { by: user.id } });
       return out;
     });
