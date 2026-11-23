@@ -1,0 +1,61 @@
+# Accounting: the specification against what is built
+
+Source: "TriOp Accounting Module: Build specification for the developer" (Anthony Chidozie, Accountant, 21 November 2026).
+Status key: **Built** (works as the spec describes), **Partly** (exists, needs changes), **Not built**.
+
+## What exists today
+
+A double-entry ledger (append-only journals in kobo, reversals, open and closed months), a chart of 13 accounts, manual journals with approval, requisitions with approval limits, vendors, bills, bill payments and payables aging, client payments and instalments from Tri-Pay, invoices, bank accounts with statement import, matching and reconciliation, fixed assets with depreciation and disposal, a payroll journal, VAT and WHT schedules with remittances, a month-end checklist with reopen requests, a cash flow statement, trial balance, profit and loss and balance sheet.
+
+## Section by section
+
+| Spec | Topic | Status | What is needed |
+|---|---|---|---|
+| 2 | Page layout: five cards, year picker, Download All, Reports tab, Expenses / Receivables / Assets / Inventory / Liabilities / Equity tabs | Partly | Four cards today (no Cash at bank, no year picker, not clickable). Statements tab to become Reports. Six new tabs. Today's negative-balance bank (Bank – Collections −₦40,000) to be investigated and shown in red. |
+| 3, 4 | One posting service, balance check, open period, no deletes, control accounts, status flow, approvals, attachments with labels, audit log, numbering (JV-, REQ-, EXP-, BILL-, PV-, INV-, RCT-, FA-), estate and department tags on every line, money in kobo | Partly | Posting service, balance check, open-period check, reversals, audit and kobo exist. Missing: estate and department tags on journal lines, control-account protection from manual journals, labelled attachments on every document, the spec's numbering prefixes, "creator cannot approve" on every document type. |
+| 6 | Chart of accounts: sub-types, parent accounts, control flag, current or non-current, bank details, the 50-account starter list, account detail page with running ledger | Partly | Today's chart is 13 accounts on a different numbering (for example 2100 is Accounts payable today and VAT payable in the spec). Needs the starter chart, the new account fields, a renumbering of today's accounts with their history kept, and an account ledger page. |
+| 7 | Journals: approval, reversing journals, recurring journals, copy, totals bar | Partly | Approval and reverse exist. Reversing-next-month and recurring journals are not built. |
+| 8 | Expenses: requisitions with advances and retirement, expense claims, petty cash, receipt inbox, missing-receipts report | Partly | Requisitions exist (approval, payment, attachments). Advance retirement, claims, petty cash boxes and the receipt inbox are not built. |
+| 9 | Payables: supplier record with second-person approval of bank detail changes, duplicate invoice block, pay-run with bank upload file, payment voucher PDF, WHT at payment | Partly | Vendors, bills, payments, aging and the WHT flag exist. Needs the duplicate check, approved bank-detail changes, bulk bank file and payment voucher check. |
+| 10 | Receivables: contracts and instalment schedule, receipts with official receipt PDF, deposits held as a liability until allocation, cost of plot and commission posted at allocation, statements of account, refunds | Partly | Instalments and payments come from Tri-Pay. Today a sale is recognised as income at once. Needs the deposit liability (2030), recognition setting, cost-of-plot and commission entries, official receipts, statement of account, aging tied to 1100. |
+| 11 | Banks: five accounts in Operations and Development groups, record payment and receipt with required proof, transfers, development-only rule, statement upload and reconciliation | Partly | Bank accounts, statement import, matching and reconciliation exist. Needs the two groups, the record-payment and record-receipt forms with proof rules, transfers, the development-only block, the Missing proof report and the bank balances view. |
+| 12 | Fixed assets: register, monthly depreciation (starts the month after purchase), disposal gain or loss | Built | Check the numbering prefix and the preview-then-post run against the spec. |
+| 13 | Inventory: plots held for sale, estate development in progress, allocate cost to plots | Not built | Plot cost, estate cost tagging to 1210, the allocate-cost action and the valuation view. |
+| 14 | Liabilities page and loans with a repayment schedule split into principal and interest | Not built | |
+| 15 | Equity page, opening balances screen (balancing to 3900), year-end close into retained earnings | Not built | This is why Equity shows ₦0 today. |
+| 16 | Payroll journal with PAYE, employee and employer pension and net pay posted to payable accounts | Built | Align account codes with the new chart. |
+| 17 | Tax codes table (rates are settings), VAT, WHT, filing locks | Partly | VAT and WHT schedules and remittances exist. Needs the tax codes table and filing locks. |
+| 18 | Period close checklist of 11 items with control checks | Partly | A checklist exists with different items. Needs the spec's 11 items including the four control-account checks. |
+| 19, 20 | Reports: trial balance, income statement, balance sheet, cash flow, changes in equity, general ledger, statement of account, aging, bank reconciliation, fixed asset register, plots valuation, expense report, VAT and WHT, cash and bank balances, cash book; compare columns; drill-down; PDF and Excel | Partly | Trial balance, profit and loss, balance sheet and cash flow exist on screen. Compare columns, drill-down and PDF and Excel downloads in the spec's formats are not built; nine of the reports do not exist. |
+| 21 | Download All: the management pack as PDF, Excel or ZIP, with accuracy checks | Not built | |
+| 22 | Database tables | Partly | About half exist. New: suppliers/receipts details, petty cash, claims, advances, loans, tax codes, report exports, labelled attachments. |
+| 23 | Tests, including the sample figures in section 20 (trial balance 295,700,000 both sides, profit 23,100,000, assets 193,900,000, cash 18,400,000) | Not built | These become the acceptance tests. |
+
+## Proposed order (follows the spec's build order)
+
+1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.
+2. **Expenses and payables.** Advances and retirement, claims, petty cash, receipt inbox with labelled proof, the duplicate-bill block.
+3. **Receivables.** Deposits held until allocation, cost of plot and commission entries, receipts, statements of account, aging.
+4. **Bank.** Groups, record payment and receipt with required proof, transfers, development-only rule, missing proof report, balances view.
+5. **Assets, inventory, liabilities and loans, payroll and tax alignment.**
+6. **Reports and Download All.** Remaining reports, PDF and Excel in the spec's frame, the management pack, the period close checklist.
+
+## One decision before step 1
+
+The spec's chart uses different codes from today's. Renumbering keeps every account's history (only the code and name change) but touches the posting rules, the seed data and many tests. The spec says to do it (it also tells us to rename today's "1010 Bank – Collections" to a real bank). Mapping proposed:
+
+| Today | Becomes |
+|---|---|
+| 1010 Bank – Collections | 1010 Moniepoint – Operations |
+| 1020 Cash on hand | 1050 Petty Cash – Head Office |
+| 1100 Client receivables | 1100 Trade Receivables – Clients |
+| 2100 Accounts payable | 2010 Trade Payables – Suppliers |
+| 2200 Commissions payable | 2040 Realtor Commission Payable |
+| 2300 VAT / WHT payable | 2100 VAT Payable (WHT 2110 added) |
+| 3000 Owner's equity | 3010 Share Capital |
+| 4000 Property sales income | 4010 Sales – Plots & Land |
+| 4100 Other income | 4030 Documentation & Survey Fees |
+| 5100 Realtor commission expense | 6030 Realtor Commissions |
+| 5200 General & administrative | 6200 Rent, Utilities & Office |
+| 5300 Marketing expenses | 6100 Marketing & Events |
+| 5400 Salaries & wages | 6010 Salaries & Staff Costs |
