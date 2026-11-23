@@ -1,3 +1,4 @@
+import { ReceivablesService } from '../accounting/receivables.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { normalizeEmail, normalizePhone, parseCsv, today } from '../../common/util';
@@ -19,7 +20,7 @@ export interface LeadInput {
 export class CrmService {
   constructor(
     private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService,
-    private outbox: OutboxService, private inventory: InventoryService, private ledger: LedgerService, private plans: EstatePlansService,
+    private outbox: OutboxService, private inventory: InventoryService, private ledger: LedgerService, private plans: EstatePlansService, private receivables: ReceivablesService,
   ) {}
 
   /** Least-loaded active sales executive (CRM-06 default rule); deterministic tie-break on id. */
@@ -154,7 +155,7 @@ export class CrmService {
     }
     if (hold) await this.db.query(`UPDATE reservations SET status = 'converted', client_id = $2 WHERE id = $1`, [hold.id, client.id]);
     await this.inventory.transition(plot.id, 'allocated', `Sold under ${saleNo}`);
-    await this.ledger.postEvent('sale.created', { amountKobo: price, sourceType: 'sale', sourceId: sale.value.id, memo: `Sale ${saleNo}: plot ${plot.plot_number}, ${plot.estate_name}` });
+    await this.receivables.onBooked(sale.value.id);          // income now, or a deposit liability until allocation (the company's setting)
     await this.outbox.enqueue('sale.created', {
       sale_ref: saleNo, client: { name: client.name, phone: client.phone_norm, email: client.email },
       plot: { id: plot.id, number: plot.plot_number, estate_ref: plot.tripay_estate_ref, estate: plot.estate_name, size_sqm: plot.size_sqm },

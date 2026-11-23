@@ -11,7 +11,7 @@ function lazy(load: () => any[]): any[] {
 }
 
 /** Extra controllers and providers for the accounting area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = lazy(() => [require('../modules/accounting/foundation.controller').AccountingFoundationController, require('../modules/accounting/expenses.controller').ExpensesController, require('../modules/accounting/accounting.controller').AccountingController]);
+export const controllers: any[] = lazy(() => [require('../modules/accounting/foundation.controller').AccountingFoundationController, require('../modules/accounting/expenses.controller').ExpensesController, require('../modules/accounting/receivables.controller').ReceivablesController, require('../modules/accounting/accounting.controller').AccountingController]);
 export const providers: any[] = lazy(() => {
   const m = (f: string) => require(`../modules/accounting/${f}`);
   return [

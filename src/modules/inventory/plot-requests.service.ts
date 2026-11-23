@@ -8,6 +8,7 @@ import { NotificationsService } from '../../platform/notifications/notifications
 import { NumberingService } from '../../platform/numbering.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
 import { LedgerService } from '../finance/ledger.service';
+import { ReceivablesService } from '../accounting/receivables.service';
 import { InventoryService } from './inventory.service';
 import { spread } from './plans';
 
@@ -33,7 +34,7 @@ const LABEL: Record<RequestType, string> = { transfer: 'Plot transfer', restruct
 export class PlotRequestsService implements OnModuleInit {
   constructor(
     private db: DbService, private audit: AuditService, private approvals: ApprovalsService, private notifications: NotificationsService,
-    private numbering: NumberingService, private outbox: OutboxService, private ledger: LedgerService, private inventory: InventoryService,
+    private numbering: NumberingService, private outbox: OutboxService, private ledger: LedgerService, private inventory: InventoryService, private receivables: ReceivablesService,
   ) {}
 
   onModuleInit() {
@@ -204,13 +205,18 @@ export class PlotRequestsService implements OnModuleInit {
     if (refund > sale.paid_kobo) throw new UnprocessableEntityException('The refund is more than the client has paid');
     const outstanding = sale.price_kobo - sale.paid_kobo;
     // the unpaid part of the receivable is written off; the refund leaves the bank. What the client paid beyond the refund stays as income.
-    if (outstanding > 0) {
-      await this.ledger.post({ date: today(), memo: `Revocation ${sale.sale_no}: reverse outstanding receivable`, sourceType: 'sale_revocation', sourceId: r.id,
-        lines: [{ account_code: '4010', debit_kobo: outstanding }, { account_code: '1100', credit_kobo: outstanding }] });
-    }
-    if (refund > 0) {
-      await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: r.id,
-        lines: [{ account_code: '4010', debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
+    if (!sale.recognised_at) {
+      // never recognised: the client's money is a deposit, so the refund leaves the deposit account and what is kept becomes income
+      await this.receivables.revokeUnrecognised(sale, refund, r.id);
+    } else {
+      if (outstanding > 0) {
+        await this.ledger.post({ date: today(), memo: `Revocation ${sale.sale_no}: reverse outstanding receivable`, sourceType: 'sale_revocation', sourceId: r.id,
+          lines: [{ account_code: '4010', debit_kobo: outstanding }, { account_code: '1100', credit_kobo: outstanding }] });
+      }
+      if (refund > 0) {
+        await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: r.id,
+          lines: [{ account_code: '4010', debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
+      }
     }
     await this.db.query(`UPDATE sales SET status = 'revoked' WHERE id = $1`, [sale.id]);
     await this.db.query(`UPDATE sale_installments SET amount_kobo = paid_kobo WHERE sale_id = $1 AND paid_kobo > 0 AND paid_kobo < amount_kobo`, [sale.id]);

@@ -12,6 +12,7 @@ import { NumberingService } from '../../platform/numbering.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from './ledger.service';
+import { ReceivablesService } from '../accounting/receivables.service';
 import { BudgetsService } from './budgets.service';
 import { CollectionsService } from './collections.service';
 
@@ -25,7 +26,7 @@ export class FinanceService implements OnModuleInit {
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService,
     private notifications: NotificationsService, private numbering: NumberingService, private outbox: OutboxService,
     private inventory: InventoryService, private files: FilesService, private policy: PolicyService,
-    private collections: CollectionsService, private budgets: BudgetsService, private cxRel: CxRelationshipService,
+    private collections: CollectionsService, private budgets: BudgetsService, private cxRel: CxRelationshipService, private receivables: ReceivablesService,
   ) {}
 
   onModuleInit() {
@@ -121,9 +122,12 @@ export class FinanceService implements OnModuleInit {
     const remaining = sale.price_kobo - sale.paid_kobo;
     if (pay.amount_kobo > remaining) throw new UnprocessableEntityException(`Payment of ${pay.amount_kobo} exceeds the outstanding balance of ${remaining}`);
 
+    // an official receipt number for money the company recorded itself (Tri-Pay sends its own)
+    const receiptRef = opts.receipt_ref ?? pay.receipt_ref ?? (pay.channel === 'tripay' ? null : await this.numbering.next('receipt', 'RCT', { date: pay.paid_on ?? today() }));
+    const target = await this.receivables.paymentTarget(sale.id);          // a deposit until the sale is recognised, then it reduces the receivable
     const confirmed = await this.db.one(
-      `UPDATE client_payments SET status = 'confirmed', confirmed_at = coalesce($2::timestamptz, now()), receipt_ref = $3 WHERE id = $1 RETURNING *`,
-      [paymentId, opts.confirmed_at ?? null, opts.receipt_ref ?? null]);
+      `UPDATE client_payments SET status = 'confirmed', confirmed_at = coalesce($2::timestamptz, now()), receipt_ref = $3, held_as_deposit = $4 WHERE id = $1 RETURNING *`,
+      [paymentId, opts.confirmed_at ?? null, receiptRef, target.deposit]);
 
     let left = pay.amount_kobo;
     const open = await this.db.rows(`SELECT * FROM sale_installments WHERE sale_id = $1 AND paid_kobo < amount_kobo ORDER BY seq FOR UPDATE`, [sale.id]);
@@ -138,8 +142,9 @@ export class FinanceService implements OnModuleInit {
     await this.db.query(`UPDATE sales SET paid_kobo = $2, status = $3 WHERE id = $1`, [sale.id, paid, done ? 'completed' : sale.status]);
     await this.ledger.postEvent('payment.confirmed', {
       date: pay.paid_on ?? today(), amountKobo: pay.amount_kobo, sourceType: 'client_payment', sourceId: pay.id,
-      memo: `Payment ${pay.external_ref} for ${sale.sale_no}`,
+      memo: `Payment ${pay.external_ref} for ${sale.sale_no}`, debitAccount: pay.bank_code ?? undefined, creditAccount: target.account,
     });
+    if (target.deposit) await this.receivables.afterDeposit(sale.id, pay.amount_kobo, pay.paid_on ?? today());
     if (done) {
       const plot = await this.db.one(`SELECT status FROM plots WHERE id = $1`, [sale.plot_id]);
       if (plot?.status === 'allocated') await this.inventory.transition(sale.plot_id, 'fully_paid', `Sale ${sale.sale_no} fully paid`);
@@ -169,7 +174,9 @@ export class FinanceService implements OnModuleInit {
     if (!c) throw new NotFoundException('Unknown commission');
     if (c.status !== 'calculated') return c;
     await this.db.query(`UPDATE commission_payouts SET status = 'approved', approved_by_ref = $2, approved_at = now() WHERE id = $1`, [c.id, p.approved_by ?? null]);
-    await this.ledger.postEvent('commission.approved', { amountKobo: c.amount_kobo, sourceType: 'commission', sourceId: c.id, memo: `Commission ${c.external_ref} for realtor ${c.realtor_ref}` });
+    // commission already accrued when the sale was recognised is not expensed twice
+    const toExpense = await this.receivables.commissionStillToExpense(c.sale_id, Number(c.amount_kobo));
+    if (toExpense > 0) await this.ledger.postEvent('commission.approved', { amountKobo: toExpense, sourceType: 'commission', sourceId: c.id, memo: `Commission ${c.external_ref} for realtor ${c.realtor_ref}` });
     await this.audit.record({ action: 'commission.approved', entity: 'commission', entityId: c.id, meta: { approved_by: p.approved_by, amount_kobo: c.amount_kobo } });
     return { ...c, status: 'approved' };
   }
@@ -188,15 +195,19 @@ export class FinanceService implements OnModuleInit {
 
   // ───────── Offline payments (FIN-03) ─────────
 
-  async recordOffline(input: { sale_id: string; amount_kobo: number; channel: 'cash' | 'bank_lodgement'; paid_on?: string; note?: string; proof_file?: string }, actor: Pick<AuthUser, 'id'>) {
+  async recordOffline(input: { sale_id: string; amount_kobo: number; channel: 'cash' | 'bank_lodgement'; paid_on?: string; note?: string; proof_file?: string; bank_code?: string; bank_reference?: string }, actor: Pick<AuthUser, 'id'>) {
     const sale = await this.db.one(`SELECT * FROM sales WHERE id = $1`, [input.sale_id]);
     if (!sale) throw new NotFoundException('Sale not found');
     if (input.amount_kobo > sale.price_kobo - sale.paid_kobo) throw new UnprocessableEntityException('Amount exceeds the outstanding balance');
     if (input.proof_file) await this.files.assertUsable(input.proof_file, actor);          // before a number is used
+    if (input.bank_code) {
+      const bank = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [input.bank_code]);
+      if (!bank || !['bank', 'cash'].includes(bank.sub_type)) throw new UnprocessableEntityException(`${input.bank_code} is not a bank or cash account in the chart`);
+    }
     const ref = await this.numbering.next('offline_payment', 'OFF');
     const pay = await this.db.one(
-      `INSERT INTO client_payments (company_id, sale_id, external_ref, amount_kobo, channel, paid_on) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [this.db.companyId, sale.id, ref, input.amount_kobo, input.channel, input.paid_on ?? today()]);
+      `INSERT INTO client_payments (company_id, sale_id, external_ref, amount_kobo, channel, paid_on, bank_code, bank_reference, recorded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [this.db.companyId, sale.id, ref, input.amount_kobo, input.channel, input.paid_on ?? today(), input.bank_code ?? null, input.bank_reference ?? null, actor.id]);
     if (input.proof_file) {
       await this.files.attach(input.proof_file, 'client_payment', pay.id, actor);
       pay.proof_url = input.proof_file;

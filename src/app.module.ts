@@ -65,6 +65,7 @@ import { PolicyService } from './platform/rbac/policy.service';
 import { PreviewController } from './platform/preview.controller';
 import { PublicController } from './platform/public.controller';
 import { DirectoryController } from './platform/directory.controller';
+import { ReceivablesService } from './modules/accounting/receivables.service';
 import * as extFinance from './ext/finance';
 import * as extAccounting from './ext/accounting';
 import * as extInventory from './ext/inventory';
@@ -82,7 +83,7 @@ import * as extWorkspace from './ext/workspace';
   ],
   providers: [
     ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers,
-    DbService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
+    DbService, ReceivablesService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
     ApprovalsService, ProvisioningService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },

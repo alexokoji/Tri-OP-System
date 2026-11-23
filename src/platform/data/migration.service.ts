@@ -245,8 +245,8 @@ export class MigrationService {
       [db.companyId, i.name, i.rawPhone || null, i.phone, i.email || null, slugSource(i.source || 'migrated'), i.realtor, client.id]);
     const saleNo = await this.numbering.next('sale', 'SAL', { date: i.date ?? undefined });
     const sale = await db.one<any>(
-      `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_name, price_kobo, deposit_kobo, realtor_ref, status, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'active', coalesce($10::date, current_date)) RETURNING *`,
+      `INSERT INTO sales (company_id, sale_no, client_id, plot_id, lead_id, plan_name, price_kobo, deposit_kobo, realtor_ref, status, created_at, recognised_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'active', coalesce($10::date, current_date), coalesce($10::date, current_date)) RETURNING *`,
       [db.companyId, saleNo, client.id, plot.id, lead.id, i.plan.name, i.price, i.deposit, i.realtor, i.date]);
     await this.suppressMilestones(sale.id);
     await db.query(`UPDATE reservations SET status = 'converted', client_id = $2 WHERE plot_id = $1 AND status = 'active'`, [plot.id, client.id]);
