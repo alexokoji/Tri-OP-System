@@ -247,7 +247,7 @@ describe('Finance, ledger and Tri-Pay integration', () => {
       const pid = await c.db.runInTenant(cid, undefined, async () => (await c.db.one(
         `INSERT INTO accounting_periods (company_id, fy, month_index, start_date, end_date) VALUES ($1,2020,1,'2020-07-01','2020-07-31') RETURNING id`, [cid]))!.id);
       expect((await c.post('finance1@triconna.demo', `/accounting/periods/${pid}/close`)).status).toBe(409);        // the month-end sign-offs (ACC-05) come first
-      for (const k of ['accruals', 'receivables', 'tax']) expect((await c.post('finance1@triconna.demo', `/accounting/period-close/${pid}/checklist/${k}`, {})).status).toBe(201);
+      for (const k of ['accruals', 'receivables', 'tax', 'pack']) expect((await c.post('finance1@triconna.demo', `/accounting/period-close/${pid}/checklist/${k}`, {})).status).toBe(201);
       expect((await c.post('finance1@triconna.demo', `/accounting/periods/${pid}/close`)).status).toBe(201);
       const manual = await c.post('finance1@triconna.demo', '/accounting/manual-journals', {
         entry_date: '2020-07-15', memo: 'Backdated entry', lines: [{ account_code: '6200', debit_kobo: 10 }, { account_code: '1010', credit_kobo: 10 }],
