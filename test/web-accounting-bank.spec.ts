@@ -16,7 +16,7 @@ describe('Accounting: bank accounts, statement import and reconciliation (ACC-03
   beforeAll(async () => {
     c = await boot();
     const accts = (await c.get(F1, '/accounting/bank-accounts')).body.data;
-    coll = accts.find((a: any) => a.ledger_account_code === '1010'); ops = accts.find((a: any) => a.ledger_account_code === '1030');
+    coll = accts.find((a: any) => a.ledger_account_code === '1010'); ops = accts.find((a: any) => a.ledger_account_code === '1011');
   });
   afterAll(async () => { await c.app.close(); });
 
@@ -24,12 +24,12 @@ describe('Accounting: bank accounts, statement import and reconciliation (ACC-03
     expect(coll).toMatchObject({ bank_name: 'Demo Bank', reconciliation: { status: 'not_started', lines: expect.any(Number) } });
     expect(coll.reconciliation.unmatched).toBeGreaterThan(3);
     expect(ops.reconciliation.status).toBe('no_statement');
-    expect((await c.post(F1, '/accounting/bank-accounts', { name: 'Xx', bank_name: 'Bank', account_no: '1234', ledger_account_code: '4000' })).status).toBe(422);   // not an asset
+    expect((await c.post(F1, '/accounting/bank-accounts', { name: 'Xx', bank_name: 'Bank', account_no: '1234', ledger_account_code: '4010' })).status).toBe(422);   // not an asset
     expect((await c.post(F1, '/accounting/bank-accounts', { name: 'Xx', bank_name: 'Bank', account_no: '1234', ledger_account_code: '7777' })).status).toBe(422);
-    expect((await c.post(AUD, '/accounting/bank-accounts', { name: 'Xx', bank_name: 'Bank', account_no: '1234', ledger_account_code: '1020' })).status).toBe(403);
-    const ok = await c.post(F1, '/accounting/bank-accounts', { name: 'Petty cash bank', bank_name: 'Demo Bank', account_no: '5550001', ledger_account_code: '1020' });
+    expect((await c.post(AUD, '/accounting/bank-accounts', { name: 'Xx', bank_name: 'Bank', account_no: '1234', ledger_account_code: '1050' })).status).toBe(403);
+    const ok = await c.post(F1, '/accounting/bank-accounts', { name: 'Petty cash bank', bank_name: 'Demo Bank', account_no: '5550001', ledger_account_code: '1050' });
     expect(ok.status).toBe(201);
-    expect((await c.post(F1, '/accounting/bank-accounts', { name: 'Again', bank_name: 'Demo Bank', account_no: '5550001', ledger_account_code: '1020' })).status).toBe(409);
+    expect((await c.post(F1, '/accounting/bank-accounts', { name: 'Again', bank_name: 'Demo Bank', account_no: '5550001', ledger_account_code: '1050' })).status).toBe(409);
     expect((await c.patch(F1, `/accounting/bank-accounts/${ok.body.id}`, { active: false })).body.active).toBe(false);
   });
 
@@ -114,12 +114,12 @@ describe('Accounting: bank accounts, statement import and reconciliation (ACC-03
     expect((await c.post(F1, `/accounting/bank-accounts/${coll.id}/reconciliation/sign-off`, {})).status).toBe(409);       // lines still to resolve
     const charge = rest.find((t: any) => t.description.startsWith('Account maintenance')), interest = rest.find((t: any) => t.description.startsWith('Interest')), unknown = rest.find((t: any) => t.description.startsWith('Transfer from'));
     expect((await c.post(F1, `/accounting/bank-transactions/${charge.id}/create-entry`, { account_code: '1010' })).status).toBe(422);        // the bank itself
-    expect((await c.post(F1, `/accounting/bank-transactions/${charge.id}/create-entry`, { account_code: '2100' })).status).toBe(422);        // not P&L
-    expect((await c.post(F1, `/accounting/bank-transactions/${charge.id}/create-entry`, { account_code: '5250' })).body).toMatchObject({ status: 'matched', journal_no: expect.any(String) });
-    expect((await c.post(F1, `/accounting/bank-transactions/${interest.id}/create-entry`, { account_code: '4300', memo: 'Interest, October' })).status).toBe(201);
+    expect((await c.post(F1, `/accounting/bank-transactions/${charge.id}/create-entry`, { account_code: '2010' })).status).toBe(422);        // not P&L
+    expect((await c.post(F1, `/accounting/bank-transactions/${charge.id}/create-entry`, { account_code: '6800' })).body).toMatchObject({ status: 'matched', journal_no: expect.any(String) });
+    expect((await c.post(F1, `/accounting/bank-transactions/${interest.id}/create-entry`, { account_code: '4040', memo: 'Interest, October' })).status).toBe(201);
     const j = (await c.get(F1, '/accounting/journals?source_type=bank_entry')).body.data;
     expect(j).toHaveLength(2);
-    expect(j.find((x: any) => x.memo === 'Interest, October').lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1010', 120000, 0], ['4300', 0, 120000]]);
+    expect(j.find((x: any) => x.memo === 'Interest, October').lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1010', 120000, 0], ['4040', 0, 120000]]);
     expect((await c.post(F1, `/accounting/bank-transactions/${unknown.id}/ignore`, { note: '' })).status).toBe(400);
     expect((await c.post(F1, `/accounting/bank-transactions/${unknown.id}/ignore`, { note: 'Not ours: bank is correcting it' })).body.status).toBe('ignored');
     rep = (await c.get(F1, `/accounting/bank-accounts/${coll.id}/reconciliation`)).body;

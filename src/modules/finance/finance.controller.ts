@@ -21,10 +21,9 @@ class RequisitionDto extends createZodDto(z.object({
   quote_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref').optional(),
   items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
 })) {}
-class AccountDto extends createZodDto(z.object({ code: z.string().min(3).max(10), name: z.string().min(2), type: z.enum(['asset', 'liability', 'equity', 'income', 'expense']) })) {}
 class ManualJournalDto extends createZodDto(z.object({
   entry_date: date, memo: z.string().min(3),
-  lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional() })).min(2),
+  lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish() })).min(2),
 })) {}
 class ReasonDto extends createZodDto(z.object({ reason: z.string().min(5, 'A reason is required') })) {}
 class QuoteDto extends createZodDto(z.object({ file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref') })) {}
@@ -115,14 +114,7 @@ export class FinanceController {
 
   // Accounting
   @Get('accounting/accounts') @Can('accounting', 'view')
-  async accounts() { return { data: await this.db.rows(`SELECT * FROM accounts ORDER BY code`) }; }
-
-  @Post('accounting/accounts') @Can('accounting', 'create')
-  async addAccount(@Body() dto: AccountDto) {
-    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type) VALUES ($1,$2,$3,$4) RETURNING *`, [this.db.companyId, dto.code, dto.name, dto.type]);
-    await this.audit.record({ action: 'account.created', entity: 'account', entityId: row.id, after: row });
-    return row;
-  }
+  async accounts() { return { data: await this.db.rows(`SELECT a.*, p.code AS parent_code FROM accounts a LEFT JOIN accounts p ON p.id = a.parent_id ORDER BY a.code`) }; }
 
   @Get('accounting/journals') @Can('accounting', 'view')
   async journals(@Query('from') from?: string, @Query('to') to?: string, @Query('source_type') st?: string, @Query('limit') limit?: string) {

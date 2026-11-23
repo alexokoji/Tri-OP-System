@@ -4,7 +4,7 @@ import { periodBounds, today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { NumberingService } from '../../platform/numbering.service';
 
-export interface JournalLineInput { account_code: string; debit_kobo?: number; credit_kobo?: number; memo?: string }
+export interface JournalLineInput { account_code: string; debit_kobo?: number; credit_kobo?: number; memo?: string; estate_id?: string | null; department_id?: string | null }
 
 /** Double-entry general ledger. Append-only; corrections are reversing journals; closed periods reject postings. */
 @Injectable()
@@ -46,8 +46,8 @@ export class LedgerService {
       [this.db.companyId, journalNo, date, period!.id, input.memo, input.sourceType, input.sourceId, input.reversesId ?? null, this.db.userId || null]);
     for (const l of input.lines) {
       await this.db.query(
-        `INSERT INTO journal_lines (company_id, journal_id, account_id, debit_kobo, credit_kobo, memo) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [this.db.companyId, j.id, ids.get(l.account_code), l.debit_kobo ?? 0, l.credit_kobo ?? 0, l.memo ?? null]);
+        `INSERT INTO journal_lines (company_id, journal_id, account_id, debit_kobo, credit_kobo, memo, estate_id, department_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [this.db.companyId, j.id, ids.get(l.account_code), l.debit_kobo ?? 0, l.credit_kobo ?? 0, l.memo ?? null, l.estate_id ?? null, l.department_id ?? null]);
     }
     await this.audit.record({ action: 'journal.posted', entity: 'journal', entityId: j.id, after: { journal_no: journalNo, source: `${input.sourceType}:${input.sourceId}`, amount_kobo: debit } });
     return { journal: j, created: true };
@@ -72,7 +72,7 @@ export class LedgerService {
     const lines = await this.db.rows(`SELECT l.*, a.code FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE journal_id = $1`, [journalId]);
     const res = await this.post({
       memo: `Reversal of ${j.journal_no}: ${reason}`, sourceType: 'reversal', sourceId: journalId, reversesId: journalId,
-      lines: lines.map((l: any) => ({ account_code: l.code, debit_kobo: l.credit_kobo, credit_kobo: l.debit_kobo })),
+      lines: lines.map((l: any) => ({ account_code: l.code, debit_kobo: l.credit_kobo, credit_kobo: l.debit_kobo, estate_id: l.estate_id, department_id: l.department_id })),
     });
     return res.journal;
   }

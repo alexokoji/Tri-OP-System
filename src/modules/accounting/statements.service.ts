@@ -12,7 +12,7 @@ const OPERATING_LABEL: Record<string, string> = {
   payroll_journal: 'Salaries and payroll', tax_remittance: 'Tax remittances (VAT and WHT)', bank_entry: 'Bank charges and interest', manual_journal: 'Other operating (manual journals)', reversal: 'Reversals',
 };
 const INVESTING_LABEL: Record<string, string> = { asset_purchase: 'Purchase of fixed assets', asset_disposal: 'Proceeds from disposal of fixed assets' };
-const FIXED_ASSET_CODES = new Set(['1500', '1510']);
+const isFixedAsset = (code: string) => /^15/.test(code);      // 1500 to 1599: land, vehicles, equipment and their accumulated depreciation
 
 const addInto = (m: Map<string, FlowLine>, label: string, net: number) => {
   const l = m.get(label) ?? { label, inflow_kobo: 0, outflow_kobo: 0, net_kobo: 0 };
@@ -27,7 +27,8 @@ export class StatementsService {
 
   private async cashCodes(): Promise<string[]> {
     const banks = await this.db.rows<{ ledger_account_code: string }>(`SELECT DISTINCT ledger_account_code FROM bank_accounts`);
-    return [...new Set(['1010', '1020', ...banks.map((b) => b.ledger_account_code)])];
+    const cash = await this.db.rows<{ code: string }>(`SELECT code FROM accounts WHERE sub_type IN ('bank', 'cash')`);
+    return [...new Set([...cash.map((c) => c.code), ...banks.map((b) => b.ledger_account_code)])];
   }
 
   private async cashBalance(codes: string[], asOf: string, before = false) {
@@ -59,7 +60,7 @@ export class StatementsService {
     const sections: Record<Section, Map<string, FlowLine>> = { operating: new Map(), investing: new Map(), financing: new Map() };
     for (const j of byJournal.values()) {
       if (j.cash === 0) continue;
-      if (j.source in INVESTING_LABEL || j.others.some((o) => FIXED_ASSET_CODES.has(o.code))) addInto(sections.investing, INVESTING_LABEL[j.source] ?? (j.cash < 0 ? 'Purchase of fixed assets' : 'Proceeds from disposal of fixed assets'), j.cash);
+      if (j.source in INVESTING_LABEL || j.others.some((o) => isFixedAsset(o.code))) addInto(sections.investing, INVESTING_LABEL[j.source] ?? (j.cash < 0 ? 'Purchase of fixed assets' : 'Proceeds from disposal of fixed assets'), j.cash);
       else if (j.others.some((o) => o.type === 'equity')) addInto(sections.financing, j.cash > 0 ? 'Capital introduced' : 'Capital withdrawn', j.cash);
       else addInto(sections.operating, OPERATING_LABEL[j.source] ?? (j.cash > 0 ? 'Other receipts' : 'Other payments'), j.cash);
     }

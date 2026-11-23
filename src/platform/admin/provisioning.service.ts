@@ -61,8 +61,8 @@ export class ProvisioningService {
       await this.db.query(`INSERT INTO pipeline_stages (company_id, key, name, position, is_won, is_lost) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
         [cid, s.key, s.name, i + 1, s.is_won, s.is_lost]);
     }
-    for (const [code, name, type] of DEFAULT_ACCOUNTS) {
-      await this.db.query(`INSERT INTO accounts (company_id, code, name, type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [cid, code, name, type]);
+    for (const [code, name, type, sub, control, group] of DEFAULT_ACCOUNTS) {
+      await this.db.query(`INSERT INTO accounts (company_id, code, name, type, sub_type, is_control, bank_group) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [cid, code, name, type, sub, !!control, group ?? null]);
     }
     for (const [event, dr, cr, desc] of DEFAULT_POSTING_RULES) {
       await this.db.query(`INSERT INTO posting_rules (company_id, event_type, debit_account_code, credit_account_code, description) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, event, dr, cr, desc]);

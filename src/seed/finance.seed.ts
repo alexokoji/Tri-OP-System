@@ -75,10 +75,10 @@ export async function seedFinanceDemo(get: <T>(t: new (...a: any[]) => T) => T):
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'paid',now()) RETURNING id, req_no`, [db.companyId, `REQ-DEMO-${Math.random().toString(36).slice(2, 7).toUpperCase()}`, departmentId, users.get(by).id, title, amountKobo, account, category]);
     await ledger.postEvent('expense.paid', { amountKobo, sourceType: 'requisition', sourceId: r!.id, memo: `${r!.req_no}: ${title}`, debitAccount: account });
   };
-  await spend(sales, 'Marketing', 'Instagram and radio campaign, October', 1_150_000_00, '5300', 'hod.sales@triconna.demo');
-  await spend(sales, 'Travel & logistics', 'Inspection bus hire, September and October', 560_000_00, '5200', 'sales.manager@triconna.demo');
-  await spend(finance, 'Office & admin', 'Printer and stationery', 210_000_00, '5200', 'finance1@triconna.demo');
-  await spend(ops, 'Site works', 'Velcrest grading, first certificate', 9_400_000_00, '5200', 'pm@triconna.demo');
+  await spend(sales, 'Marketing', 'Instagram and radio campaign, October', 1_150_000_00, '6100', 'hod.sales@triconna.demo');
+  await spend(sales, 'Travel & logistics', 'Inspection bus hire, September and October', 560_000_00, '6200', 'sales.manager@triconna.demo');
+  await spend(finance, 'Office & admin', 'Printer and stationery', 210_000_00, '6200', 'finance1@triconna.demo');
+  await spend(ops, 'Site works', 'Velcrest grading, first certificate', 9_400_000_00, '6200', 'pm@triconna.demo');
   if (sales) await budgets.requestChange({ department_id: sales, category: 'Marketing', requested_kobo: 4_000_000_00, reason: 'Year-end campaign and two new billboard sites' }, who('hod.sales@triconna.demo', ['head_of_department'], { budgets: { request: 'department' } }));
 
   // Collections: follow-ups on the installments that are already overdue

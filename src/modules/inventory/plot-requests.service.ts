@@ -206,11 +206,11 @@ export class PlotRequestsService implements OnModuleInit {
     // the unpaid part of the receivable is written off; the refund leaves the bank. What the client paid beyond the refund stays as income.
     if (outstanding > 0) {
       await this.ledger.post({ date: today(), memo: `Revocation ${sale.sale_no}: reverse outstanding receivable`, sourceType: 'sale_revocation', sourceId: r.id,
-        lines: [{ account_code: '4000', debit_kobo: outstanding }, { account_code: '1100', credit_kobo: outstanding }] });
+        lines: [{ account_code: '4010', debit_kobo: outstanding }, { account_code: '1100', credit_kobo: outstanding }] });
     }
     if (refund > 0) {
       await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: r.id,
-        lines: [{ account_code: '4000', debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
+        lines: [{ account_code: '4010', debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
     }
     await this.db.query(`UPDATE sales SET status = 'revoked' WHERE id = $1`, [sale.id]);
     await this.db.query(`UPDATE sale_installments SET amount_kobo = paid_kobo WHERE sale_id = $1 AND paid_kobo > 0 AND paid_kobo < amount_kobo`, [sale.id]);

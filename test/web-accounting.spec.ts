@@ -57,7 +57,7 @@ describe('Accounting: payables (ACC-02)', () => {
     const before = (await c.get(F1, '/accounting/trial-balance')).body;
     const r = await c.post(F1, '/accounting/bills', {
       vendor_id: vendor.id, vendor_invoice_no: 'CF-001', description: 'Cleaning, October', bill_date: day(-2), vat_applies: true,
-      lines: [{ description: 'Office cleaning', quantity: 2, unit_cost_kobo: 500_000_00 }, { description: 'Consumables', quantity: 1, unit_cost_kobo: 100_000_00, expense_account_code: '5300' }],
+      lines: [{ description: 'Office cleaning', quantity: 2, unit_cost_kobo: 500_000_00 }, { description: 'Consumables', quantity: 1, unit_cost_kobo: 100_000_00, expense_account_code: '6100' }],
     });
     expect(r.status).toBe(201);
     const bill = r.body;
@@ -78,8 +78,8 @@ describe('Accounting: payables (ACC-02)', () => {
     expect(posted.status).toBe('approved');
     const j = (await c.get(F1, '/accounting/journals?source_type=bill&limit=50')).body.data.find((x: any) => x.source_id === bill.id);
     const byCode = (code: string) => j.lines.filter((l: any) => l.code === code).reduce((s: number, l: any) => s + l.debit_kobo - l.credit_kobo, 0);
-    expect(byCode('5200')).toBe(1_000_000_00); expect(byCode('5300')).toBe(100_000_00); expect(byCode('1300')).toBe(82_500_00);
-    expect(byCode('2100')).toBe(-1_127_500_00); expect(byCode('2310')).toBe(-55_000_00);
+    expect(byCode('6200')).toBe(1_000_000_00); expect(byCode('6100')).toBe(100_000_00); expect(byCode('1320')).toBe(82_500_00);
+    expect(byCode('2010')).toBe(-1_127_500_00); expect(byCode('2110')).toBe(-55_000_00);
     // the vendor's price history picks up the lines
     const v = (await c.get(F1, `/accounting/vendors/${vendor.id}`)).body;
     expect(v.prices.map((p: any) => p.item)).toContain('Office cleaning');
@@ -91,7 +91,7 @@ describe('Accounting: payables (ACC-02)', () => {
     const base = { vendor_id: vendor.id, description: 'Test bill', bill_date: day(), lines: [{ description: 'x', unit_cost_kobo: 1000 }] };
     expect((await c.post(F1, '/accounting/bills', { ...base, lines: [] })).status).toBe(400);
     expect((await c.post(F1, '/accounting/bills', { ...base, bill_date: '01/01/2026' })).status).toBe(400);
-    expect((await c.post(F1, '/accounting/bills', { ...base, lines: [{ description: 'x', unit_cost_kobo: 1000, expense_account_code: '4000' }] })).status).toBe(422);
+    expect((await c.post(F1, '/accounting/bills', { ...base, lines: [{ description: 'x', unit_cost_kobo: 1000, expense_account_code: '4010' }] })).status).toBe(422);
     expect((await c.post(F1, '/accounting/bills', { ...base, lines: [{ description: 'x', unit_cost_kobo: 1000, expense_account_code: '9999' }] })).status).toBe(422);
     expect((await c.post(F1, '/accounting/bills', { ...base, due_date: day(-30) })).status).toBe(422);
     expect((await c.post(SALES, '/accounting/bills', base)).status).toBe(403);
@@ -109,7 +109,7 @@ describe('Accounting: payables (ACC-02)', () => {
     expect(paid.body).toMatchObject({ bill_status: 'approved', paid_kobo: 500_000_00 });
     expect((await c.post(F1, `/accounting/bill-payments/${s.body.id}/pay`, {})).status).toBe(409);
     const j = (await c.get(F1, '/accounting/journals?source_type=bill_payment&limit=50')).body.data.find((x: any) => x.source_id === s.body.id);
-    expect(j.lines.map((l: any) => l.code).sort()).toEqual(['1010', '2100']);
+    expect(j.lines.map((l: any) => l.code).sort()).toEqual(['1010', '2010']);
     // pay the rest now
     const rest = await c.post(F1, `/accounting/bills/${bill.id}/pay`, { bank_account_id: bank.id, reference: 'TRF-2' });
     expect(rest.body).toMatchObject({ bill_status: 'paid', paid_kobo: 1_127_500_00 });
@@ -133,7 +133,7 @@ describe('Accounting: payables (ACC-02)', () => {
     expect((await c.post(F2, `/approvals/${b.approval_request_id}/return`, { comment: 'Wrong account' })).status).toBe(201);
     expect((await c.get(F1, `/accounting/bills/${b.id}`)).body.status).toBe('returned');
     expect((await c.put(F2, `/accounting/bills/${b.id}`, { vendor_id: vendor.id, description: 'Ad hoc', bill_date: day(), lines: [{ description: 'Item', unit_cost_kobo: 1 }] })).status).toBe(409);
-    const rev = await c.put(F1, `/accounting/bills/${b.id}`, { vendor_id: vendor.id, description: 'Ad hoc (fixed)', bill_date: day(), lines: [{ description: 'Item', unit_cost_kobo: 20_000_00, expense_account_code: '5300' }] });
+    const rev = await c.put(F1, `/accounting/bills/${b.id}`, { vendor_id: vendor.id, description: 'Ad hoc (fixed)', bill_date: day(), lines: [{ description: 'Item', unit_cost_kobo: 20_000_00, expense_account_code: '6100' }] });
     expect(rev.status).toBe(200);
     expect(rev.body).toMatchObject({ status: 'pending', amount_kobo: 20_000_00 });
     const b2 = await mk();

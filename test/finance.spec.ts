@@ -189,11 +189,11 @@ describe('Finance, ledger and Tri-Pay integration', () => {
 
     it('manual journals must balance and go through approval before posting', async () => {
       const unbalanced = await c.post('finance1@triconna.demo', '/accounting/manual-journals', {
-        entry_date: day(0), memo: 'Bad entry', lines: [{ account_code: '5200', debit_kobo: 100 }, { account_code: '1010', credit_kobo: 90 }],
+        entry_date: day(0), memo: 'Bad entry', lines: [{ account_code: '6200', debit_kobo: 100 }, { account_code: '1010', credit_kobo: 90 }],
       });
       expect(unbalanced.status).toBe(400);
       const ok = await c.post('finance1@triconna.demo', '/accounting/manual-journals', {
-        entry_date: day(0), memo: 'Accrual: generator fuel', lines: [{ account_code: '5200', debit_kobo: 80_000_00 }, { account_code: '2100', credit_kobo: 80_000_00 }],
+        entry_date: day(0), memo: 'Accrual: generator fuel', lines: [{ account_code: '6200', debit_kobo: 80_000_00 }, { account_code: '2010', credit_kobo: 80_000_00 }],
       });
       expect(ok.status).toBe(201);
       expect((await c.get('finance1@triconna.demo', '/accounting/journals?source_type=manual_journal')).body.data).toHaveLength(0);
@@ -206,11 +206,11 @@ describe('Finance, ledger and Tri-Pay integration', () => {
   describe('Tri-Pay commissions', () => {
     it('posts an approved commission as a payable exactly once', async () => {
       const s = await newSale('Comm Buyer', '08070000009', 20);
-      const before = (await c.get('coo@triconna.demo', '/accounting/trial-balance')).body.accounts.find((a: any) => a.code === '2200').credit_kobo;
+      const before = (await c.get('coo@triconna.demo', '/accounting/trial-balance')).body.accounts.find((a: any) => a.code === '2040').credit_kobo;
       const data = { commission_id: 'COM-T1', sale_ref: s.ref, realtor_ref: 'TARP-X', amount_kobo: 100_000_00, approved_by: 'ops-director' };
       expect((await c.webhook('commission.approved', data)).status).toBe(200);
       expect((await c.webhook('commission.approved', data)).status).toBe(200);
-      const after = (await c.get('coo@triconna.demo', '/accounting/trial-balance')).body.accounts.find((a: any) => a.code === '2200').credit_kobo;
+      const after = (await c.get('coo@triconna.demo', '/accounting/trial-balance')).body.accounts.find((a: any) => a.code === '2040').credit_kobo;
       expect(after - before).toBe(100_000_00);
       expect((await c.get('finance1@triconna.demo', '/finance/commissions?status=approved')).body.data.some((x: any) => x.external_ref === 'COM-T1')).toBe(true);
     });
@@ -250,7 +250,7 @@ describe('Finance, ledger and Tri-Pay integration', () => {
       for (const k of ['accruals', 'receivables', 'tax']) expect((await c.post('finance1@triconna.demo', `/accounting/period-close/${pid}/checklist/${k}`, {})).status).toBe(201);
       expect((await c.post('finance1@triconna.demo', `/accounting/periods/${pid}/close`)).status).toBe(201);
       const manual = await c.post('finance1@triconna.demo', '/accounting/manual-journals', {
-        entry_date: '2020-07-15', memo: 'Backdated entry', lines: [{ account_code: '5200', debit_kobo: 10 }, { account_code: '1010', credit_kobo: 10 }],
+        entry_date: '2020-07-15', memo: 'Backdated entry', lines: [{ account_code: '6200', debit_kobo: 10 }, { account_code: '1010', credit_kobo: 10 }],
       });
       await c.post('finance2@triconna.demo', `/approvals/${manual.body.approval_request_id}/approve`, {});
       const posting = await c.post('coo@triconna.demo', `/approvals/${manual.body.approval_request_id}/approve`, {});
@@ -268,10 +268,10 @@ describe('Finance, ledger and Tri-Pay integration', () => {
       expect(rev.status).toBe(201);
       const tbAfter = (await c.get('coo@triconna.demo', '/accounting/trial-balance')).body;
       expect(tbAfter.balanced).toBe(true);
-      const exp = (x: any) => x.accounts.find((a: any) => a.code === '5200');
+      const exp = (x: any) => x.accounts.find((a: any) => a.code === '6200');
       const netBefore = exp(tbBefore).debit_kobo - exp(tbBefore).credit_kobo;
       const netAfter = exp(tbAfter).debit_kobo - exp(tbAfter).credit_kobo;
-      expect(netBefore - netAfter).toBe(j.lines.find((l: any) => l.code === '5200').debit_kobo);
+      expect(netBefore - netAfter).toBe(j.lines.find((l: any) => l.code === '6200').debit_kobo);
       expect((await c.post('finance1@triconna.demo', `/accounting/journals/${j.id}/reverse`, { reason: 'again again' })).body.journal_no).toBe(rev.body.journal_no); // idempotent
     });
 

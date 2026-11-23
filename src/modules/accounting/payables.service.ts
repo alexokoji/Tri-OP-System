@@ -176,7 +176,7 @@ export class PayablesService implements OnModuleInit {
 
   private async computeBill(input: BillInput, vendor: any) {
     const rates = await this.setup.rates();
-    const lines = input.lines.map((l, i) => ({ position: i + 1, description: l.description, quantity: l.quantity, unit_cost_kobo: l.unit_cost_kobo, amount_kobo: Math.round(l.quantity * l.unit_cost_kobo), expense_account_code: l.expense_account_code || '5200' }));
+    const lines = input.lines.map((l, i) => ({ position: i + 1, description: l.description, quantity: l.quantity, unit_cost_kobo: l.unit_cost_kobo, amount_kobo: Math.round(l.quantity * l.unit_cost_kobo), expense_account_code: l.expense_account_code || '6200' }));
     const amount = lines.reduce((s, l) => s + l.amount_kobo, 0);
     if (amount <= 0) throw new UnprocessableEntityException('The bill total must be more than zero');
     await this.accountTypes([...new Set(lines.map((l) => l.expense_account_code))]);

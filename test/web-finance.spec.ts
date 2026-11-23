@@ -52,11 +52,11 @@ describe('Web interface: finance and accounting', () => {
     expect((await c.post(F1, `/finance/commissions/${com.id}/pay`)).body).toMatchObject({ status: 'paid' });
     expect((await c.post(F1, `/finance/commissions/${com.id}/pay`)).status).toBe(409);
     const js = (await c.get(F1, '/accounting/journals?source_type=commission_paid')).body.data;
-    expect(js.find((j: any) => j.source_id === com.id).lines.map((l: any) => l.code).sort()).toEqual(['1010', '2200']);
+    expect(js.find((j: any) => j.source_id === com.id).lines.map((l: any) => l.code).sort()).toEqual(['1010', '2040']);
   });
 
   it('lists manual journals awaiting approval, with line notes, and returns more journals on request', async () => {
-    const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: new Date().toISOString().slice(0, 10), memo: 'Web accrual', lines: [{ account_code: '5200', debit_kobo: 500, memo: 'Finance' }, { account_code: '1010', credit_kobo: 500 }] });
+    const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: new Date().toISOString().slice(0, 10), memo: 'Web accrual', lines: [{ account_code: '6200', debit_kobo: 500, memo: 'Finance' }, { account_code: '1010', credit_kobo: 500 }] });
     expect(mj.status).toBe(201);
     const list = (await c.get(F1, '/accounting/manual-journals')).body.data;
     expect(list.find((m: any) => m.id === mj.body.id)).toMatchObject({ status: 'pending', approval_id: mj.body.approval_request_id, journal_id: null });

@@ -179,7 +179,7 @@ export class FinanceService implements OnModuleInit {
     if (!c) throw new NotFoundException('Commission not found');
     if (c.status !== 'approved') throw new ConflictException(`Only approved commissions can be paid (this one is ${c.status})`);
     await this.ledger.post({ memo: `Commission payout ${c.external_ref} to realtor ${c.realtor_ref}`, sourceType: 'commission_paid', sourceId: c.id,
-      lines: [{ account_code: '2200', debit_kobo: c.amount_kobo }, { account_code: '1010', credit_kobo: c.amount_kobo }] });
+      lines: [{ account_code: '2040', debit_kobo: c.amount_kobo }, { account_code: '1010', credit_kobo: c.amount_kobo }] });
     await this.db.query(`UPDATE commission_payouts SET status = 'paid' WHERE id = $1`, [id]);
     await this.outbox.enqueue('commission.paid', { commission_id: c.external_ref, realtor_ref: c.realtor_ref, amount_kobo: c.amount_kobo, paid_on: today() }, `commission.paid:${c.id}`);
     await this.audit.record({ action: 'commission.paid', entity: 'commission', entityId: id, meta: { amount_kobo: c.amount_kobo } });
@@ -238,7 +238,7 @@ export class FinanceService implements OnModuleInit {
     const row = await this.db.one(
       `INSERT INTO expense_requisitions (company_id, req_no, department_id, requested_by, title, justification, items, amount_kobo, expense_account_code, category)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '5200', category]);
+      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '6200', category]);
     if (input.quote_file) await this.attachQuote(row.id, input.quote_file, user);
     const approval = await this.approvals.submit({ docType: 'expense_requisition', docId: row.id, title: `${reqNo}: ${input.title}`, amountKobo: input.amount_kobo }, user);
     return { ...(await this.requisitionRow(row.id)), approval_request_id: approval.id, budget_check: budgetCheck };
@@ -285,7 +285,7 @@ export class FinanceService implements OnModuleInit {
     const ok = await this.db.one(`SELECT 1 AS x FROM expense_requisitions r WHERE r.id = $1 AND ${sc.sql}`, [id, ...sc.params]);
     if (!ok) throw new NotFoundException('Requisition not found');
     const r = await this.requisitionRow(id);
-    const category = r.category ?? (r.expense_account_code === '5300' ? 'Marketing' : r.expense_account_code === '5400' ? 'Salaries' : 'Other');
+    const category = r.category ?? (r.expense_account_code === '6100' ? 'Marketing' : r.expense_account_code === '6010' ? 'Salaries' : 'Other');
     const check = await this.budgets.checkRequisition(r.effective_department_id, category, 0, new Date(r.created_at).toISOString().slice(0, 10));
     return { ...r, budget_check: check };
   }
@@ -318,7 +318,7 @@ export class FinanceService implements OnModuleInit {
     await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: r.expense_account_code });
     await this.db.query(`UPDATE expense_requisitions SET status = 'paid', paid_at = now() WHERE id = $1`, [id]);
     const who = await this.db.one(`SELECT coalesce($2::uuid, department_id) AS department_id FROM users WHERE id = $1`, [r.requested_by, r.department_id]);
-    await this.budgets.afterSpend(who?.department_id ?? null, r.category ?? (r.expense_account_code === '5300' ? 'Marketing' : r.expense_account_code === '5400' ? 'Salaries' : 'Other'), r.amount_kobo);
+    await this.budgets.afterSpend(who?.department_id ?? null, r.category ?? (r.expense_account_code === '6100' ? 'Marketing' : r.expense_account_code === '6010' ? 'Salaries' : 'Other'), r.amount_kobo);
     await this.audit.record({ action: 'requisition.paid', entity: 'requisition', entityId: id, meta: { amount_kobo: r.amount_kobo } });
     await this.notifications.notify([r.requested_by], { type: 'requisition.paid', title: `Requisition ${r.req_no} has been paid`, link: { requisition_id: id } });
     return { id, status: 'paid' };

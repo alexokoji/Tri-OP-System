@@ -192,27 +192,38 @@ export const DEFAULT_PIPELINE = [
   { key: 'lost', name: 'Lost', is_won: false, is_lost: true },
 ];
 
-export const DEFAULT_ACCOUNTS: [string, string, string][] = [
-  ['1010', 'Bank – Collections', 'asset'],
-  ['1020', 'Cash on hand', 'asset'],
-  ['1100', 'Client receivables', 'asset'],
-  ['2100', 'Accounts payable', 'liability'],
-  ['2200', 'Commissions payable', 'liability'],
-  ['2300', 'VAT / WHT payable', 'liability'],
-  ['3000', 'Owner\'s equity', 'equity'],
-  ['4000', 'Property sales income', 'income'],
-  ['4100', 'Other income (facility, consultancy, rent)', 'income'],
-  ['5100', 'Realtor commission expense', 'expense'],
-  ['5200', 'General & administrative expenses', 'expense'],
-  ['5300', 'Marketing expenses', 'expense'],
-  ['5400', 'Salaries & wages', 'expense'],
+/**
+ * The starter chart of accounts (accounting specification 6.3): code, name, type, sub-type, control account (only its own screens post to it), bank group.
+ * Cost of sales (5xxx) and operating expenses (6xxx) are expense accounts told apart by sub-type, so reports can group them.
+ */
+export const DEFAULT_ACCOUNTS: [string, string, string, string, boolean?, string?][] = [
+  ['1010', 'Moniepoint – Operations (main)', 'asset', 'bank', false, 'operations'], ['1011', 'Fidelity – Sub-operations', 'asset', 'bank', false, 'operations'], ['1012', 'GTBank – Sub-operations', 'asset', 'bank', false, 'operations'],
+  ['1013', 'Wema – Development', 'asset', 'bank', false, 'development'], ['1014', 'Providus – Development', 'asset', 'bank', false, 'development'], ['1050', 'Petty Cash – Head Office', 'asset', 'cash'],
+  ['1100', 'Trade Receivables – Clients', 'asset', 'receivable', true], ['1110', 'Staff Advances', 'asset', 'receivable'],
+  ['1200', 'Inventory – Plots Held for Sale', 'asset', 'inventory', true], ['1210', 'Estate Development in Progress', 'asset', 'inventory'],
+  ['1300', 'Prepayments', 'asset', 'prepayment'], ['1320', 'Input VAT', 'asset', 'tax'],
+  ['1500', 'Land & Buildings (own use)', 'asset', 'fixed_asset', true], ['1510', 'Motor Vehicles', 'asset', 'fixed_asset', true], ['1520', 'Office Equipment, Furniture & Computers', 'asset', 'fixed_asset', true],
+  ['1590', 'Accumulated Depreciation', 'asset', 'accumulated_depreciation', true],
+  ['2010', 'Trade Payables – Suppliers', 'liability', 'payable', true], ['2020', 'Accrued Expenses', 'liability', 'accrual'], ['2030', 'Customer Deposits & Instalments', 'liability', 'customer_deposit'],
+  ['2040', 'Realtor Commission Payable', 'liability', 'payable'], ['2050', 'Staff Reimbursements Payable', 'liability', 'payable'], ['2060', 'Net Salaries Payable', 'liability', 'payable'],
+  ['2100', 'VAT Payable', 'liability', 'tax'], ['2110', 'WHT Payable', 'liability', 'tax'], ['2120', 'PAYE Payable', 'liability', 'tax'], ['2130', 'Pension Payable', 'liability', 'tax'], ['2140', 'Income Tax Payable', 'liability', 'tax'],
+  ['2500', 'Bank Loan – Long Term', 'liability', 'loan'],
+  ['3010', 'Share Capital', 'equity', 'capital'], ['3020', 'Retained Earnings', 'equity', 'retained_earnings'], ['3900', 'Opening Balance Equity (temporary)', 'equity', 'opening_balance'],
+  ['4010', 'Sales – Plots & Land', 'income', 'sales'], ['4020', 'Sales – Houses', 'income', 'sales'], ['4030', 'Documentation & Survey Fees', 'income', 'other_income'], ['4040', 'Interest Income', 'income', 'other_income'],
+  ['4050', 'Rental Income', 'income', 'other_income'], ['4090', 'Gain on Disposal of Assets', 'income', 'other_income'],
+  ['5010', 'Cost of Plots Sold', 'expense', 'cost_of_sales'], ['5020', 'Cost of Houses Sold', 'expense', 'cost_of_sales'],
+  ['6010', 'Salaries & Staff Costs', 'expense', 'operating_expense'], ['6020', 'Employer Pension', 'expense', 'operating_expense'], ['6030', 'Realtor Commissions', 'expense', 'operating_expense'],
+  ['6100', 'Marketing & Events', 'expense', 'operating_expense'], ['6200', 'Rent, Utilities & Office', 'expense', 'operating_expense'], ['6210', 'Electricity, Diesel & Utilities', 'expense', 'operating_expense'],
+  ['6300', 'Transport & Travel', 'expense', 'operating_expense'], ['6400', 'Professional & Legal Fees', 'expense', 'operating_expense'], ['6500', 'Printing & Stationery', 'expense', 'operating_expense'],
+  ['6700', 'Depreciation', 'expense', 'operating_expense'], ['6800', 'Bank Charges', 'expense', 'operating_expense'],
+  ['8100', 'Finance Costs (loan interest)', 'expense', 'finance_cost'], ['8200', 'Income Tax Expense', 'expense', 'income_tax'],
 ];
 
 export const DEFAULT_POSTING_RULES: [string, string, string, string][] = [
-  ['sale.created', '1100', '4000', 'Sale recognised against client receivable'],
+  ['sale.created', '1100', '4010', 'Sale recognised against client receivable'],
   ['payment.confirmed', '1010', '1100', 'Confirmed client payment'],
-  ['commission.approved', '5100', '2200', 'Approved realtor commission'],
-  ['expense.paid', '5200', '1010', 'Expense disbursed'],
+  ['commission.approved', '6030', '2040', 'Approved realtor commission'],
+  ['expense.paid', '6200', '1010', 'Expense disbursed'],
 ];
 
 const NGN = 100; // kobo per naira

@@ -118,11 +118,12 @@ COLL.assetSummary = async () => {
 };
 
 NEEDS.accounting = (parts) => {
-  const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods'] : [];
-  const r = typeof stmtRange === 'function' && tab === 'statements' ? stmtRange() : null;
-  return base.concat({
+  const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods', accSumColl(accFy())] : [];
+  const r = typeof stmtRange === 'function' && tab === 'statements' && (UI.stmtGroup || ['cf'].includes(parts[1])) ? stmtRange() : null;
+  const sub = parts[1] || 'pnl';
+  return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
     journals: ['approvals'], payables: ['vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns'],
-    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : [], periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'],
+    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : []), equity: [accChartColl(accFy()), accEquityColl()], periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'],
     assets: ['assets', 'assetSummary', 'bankAccts'], payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);
 };

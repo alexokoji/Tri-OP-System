@@ -48,7 +48,7 @@ export class AccountingSeedService {
     // Bank accounts, and a statement imported from CSV that mirrors what the collections account did, plus a few lines the books do not have yet
     const accts = await run(f1, async () => ({
       collections: await this.bank.createAccount({ name: 'Collections account', bank_name: 'Demo Bank', account_no: '0123456789', account_name: 'Triconna Real Estate', ledger_account_code: '1010' }, f1),
-      operations: await this.bank.createAccount({ name: 'Operations account', bank_name: 'Demo Bank', account_no: '0987654321', account_name: 'Triconna Real Estate', ledger_account_code: '1030', opening_balance_kobo: 0 }, f1),
+      operations: await this.bank.createAccount({ name: 'Operations account', bank_name: 'Demo Bank', account_no: '0987654321', account_name: 'Triconna Real Estate', ledger_account_code: '1011', opening_balance_kobo: 0 }, f1),
     }));
     await run(f1, async () => {
       const js = await this.db.rows(
@@ -87,11 +87,11 @@ export class AccountingSeedService {
       const mkBill = async (key: string, vendor: string, description: string, daysBack: number, due: number, lines: any[], vat = true) => {
         bills[key] = await this.payables.createBill({ vendor_id: vend[vendor], description, bill_date: daysAgo(daysBack), due_date: daysAgo(daysBack - due), vat_applies: vat, lines } as any, f1);
       };
-      await mkBill('supplies', 'stationery', 'Printer paper, toner and stationery', 6, 14, [{ description: 'A4 paper (carton)', quantity: 10, unit_cost_kobo: 1_850_000, expense_account_code: '5200' }, { description: 'Toner cartridge', quantity: 3, unit_cost_kobo: 4_200_000, expense_account_code: '5200' }]);
-      await mkBill('generator', 'power', 'Generator servicing: head office and Epe site', 4, 30, [{ description: 'Quarterly service (2 units)', quantity: 2, unit_cost_kobo: 9_500_000, expense_account_code: '5200' }, { description: 'Diesel filter replacement', quantity: 2, unit_cost_kobo: 1_200_000, expense_account_code: '5200' }]);
-      await mkBill('internet', 'isp', 'Fibre internet, September', 40, 14, [{ description: 'Dedicated fibre 100Mbps', quantity: 1, unit_cost_kobo: 15_000_000, expense_account_code: '5200' }]);
-      await mkBill('survey', 'consult', 'Boundary survey, Sky View phase 2', 8, 21, [{ description: 'Boundary survey', quantity: 1, unit_cost_kobo: 40_000_000, expense_account_code: '5200' }, { description: 'Beaconing (per plot)', quantity: 12, unit_cost_kobo: 1_500_000, expense_account_code: '5200' }]);
-      await mkBill('billboard', 'stationery', 'Billboard vinyl printing: Sky View campaign', 2, 14, [{ description: 'Large format print, 48-sheet', quantity: 6, unit_cost_kobo: 33_000_000, expense_account_code: '5300' }]);
+      await mkBill('supplies', 'stationery', 'Printer paper, toner and stationery', 6, 14, [{ description: 'A4 paper (carton)', quantity: 10, unit_cost_kobo: 1_850_000, expense_account_code: '6200' }, { description: 'Toner cartridge', quantity: 3, unit_cost_kobo: 4_200_000, expense_account_code: '6200' }]);
+      await mkBill('generator', 'power', 'Generator servicing: head office and Epe site', 4, 30, [{ description: 'Quarterly service (2 units)', quantity: 2, unit_cost_kobo: 9_500_000, expense_account_code: '6200' }, { description: 'Diesel filter replacement', quantity: 2, unit_cost_kobo: 1_200_000, expense_account_code: '6200' }]);
+      await mkBill('internet', 'isp', 'Fibre internet, September', 40, 14, [{ description: 'Dedicated fibre 100Mbps', quantity: 1, unit_cost_kobo: 15_000_000, expense_account_code: '6200' }]);
+      await mkBill('survey', 'consult', 'Boundary survey, Sky View phase 2', 8, 21, [{ description: 'Boundary survey', quantity: 1, unit_cost_kobo: 40_000_000, expense_account_code: '6200' }, { description: 'Beaconing (per plot)', quantity: 12, unit_cost_kobo: 1_500_000, expense_account_code: '6200' }]);
+      await mkBill('billboard', 'stationery', 'Billboard vinyl printing: Sky View campaign', 2, 14, [{ description: 'Large format print, 48-sheet', quantity: 6, unit_cost_kobo: 33_000_000, expense_account_code: '6100' }]);
     });
     await run(f2, async () => {
       for (const k of ['supplies', 'generator', 'internet', 'survey']) await this.approvals.decide(bills[k].approval_request_id, 'approve', undefined, f2);
@@ -101,7 +101,7 @@ export class AccountingSeedService {
       await this.payables.schedulePayment(bills.generator.id, { scheduled_for: iso(new Date(Date.now() + 3 * 864e5)), bank_account_id: accts.operations!.id }, f1);
       // Another bill, this one by the second officer, for the first to approve
     });
-    await run(f2, async () => { await this.payables.createBill({ vendor_id: vend.stationery, vendor_invoice_no: 'PO-7781', description: 'Branded folders and calendars', bill_date: daysAgo(1), vat_applies: true, lines: [{ description: 'Branded folders', quantity: 200, unit_cost_kobo: 120_000, expense_account_code: '5300' }] } as any, f2); });
+    await run(f2, async () => { await this.payables.createBill({ vendor_id: vend.stationery, vendor_invoice_no: 'PO-7781', description: 'Branded folders and calendars', bill_date: daysAgo(1), vat_applies: true, lines: [{ description: 'Branded folders', quantity: 200, unit_cost_kobo: 120_000, expense_account_code: '6100' }] } as any, f2); });
 
     // Fixed assets, last month's depreciation, assignments
     const emps = (await this.db.system(`SELECT e.id, u.email FROM employees e JOIN users u ON u.id = e.user_id WHERE e.company_id = $1 AND u.email IN ('sales1@triconna.demo','staff@triconna.demo','finance1@triconna.demo')`, [companyId])).rows;

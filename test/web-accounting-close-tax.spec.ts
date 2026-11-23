@@ -17,13 +17,13 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     ledger = c.app.get(LedgerService);
     co = await c.companyId();
     const accts = (await c.get(F1, '/accounting/bank-accounts')).body.data;
-    bank = accts.find((a: any) => a.ledger_account_code === '1010'); ops = accts.find((a: any) => a.ledger_account_code === '1030');
+    bank = accts.find((a: any) => a.ledger_account_code === '1010'); ops = accts.find((a: any) => a.ledger_account_code === '1011');
   });
   afterAll(async () => { await c.app.close(); });
 
   // ───────── ACC-04 ─────────
   it('computes the cash flow from ledger movements, split into operating, investing and financing, and agreeing with the bank balances', async () => {
-    await post(day(), [{ account_code: '1010', debit_kobo: 20_000_000_00 }, { account_code: '3000', credit_kobo: 20_000_000_00 }], 'cap-1', 'Capital introduced');
+    await post(day(), [{ account_code: '1010', debit_kobo: 20_000_000_00 }, { account_code: '3010', credit_kobo: 20_000_000_00 }], 'cap-1', 'Capital introduced');
     const r = (await c.get(F1, `/accounting/cash-flow?from=${day(-365)}&to=${day()}`)).body;
     expect(r.reconciles).toBe(true);
     expect(r.operating.lines.map((l: any) => l.label)).toContain('Receipts from clients');
@@ -44,13 +44,13 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     const created = await c.post(ADMIN, '/admin/companies', { code: 'TRF', name: 'Triconna Facilities' });
     expect(created.status).toBe(201);
     const co2 = created.body.id;
-    await post(day(-1), [{ account_code: '1010', debit_kobo: 5_000_00 * 100 }, { account_code: '4000', credit_kobo: 5_000_00 * 100 }], 'sale-x', 'Facility fee', co2);
-    await post(day(-1), [{ account_code: '5200', debit_kobo: 1_000_00 * 100 }, { account_code: '1010', credit_kobo: 1_000_00 * 100 }], 'exp-x', 'Rent', co2);
+    await post(day(-1), [{ account_code: '1010', debit_kobo: 5_000_00 * 100 }, { account_code: '4010', credit_kobo: 5_000_00 * 100 }], 'sale-x', 'Facility fee', co2);
+    await post(day(-1), [{ account_code: '6200', debit_kobo: 1_000_00 * 100 }, { account_code: '1010', credit_kobo: 1_000_00 * 100 }], 'exp-x', 'Rent', co2);
     const g = await c.get(MD, `/accounting/consolidation?from=${day(-365)}&to=${day()}`);
     expect(g.status).toBe(200);
     expect(g.body.companies.map((x: any) => x.code).sort()).toEqual(['TRC', 'TRF']);
     const iTrc = g.body.companies.findIndex((x: any) => x.code === 'TRC'), iTrf = 1 - iTrc;
-    const income = g.body.profit_and_loss.income.find((r: any) => r.code === '4000');
+    const income = g.body.profit_and_loss.income.find((r: any) => r.code === '4010');
     expect(income.by_company[iTrf]).toBe(5_000_00 * 100);
     expect(income.total_kobo).toBe(income.by_company[iTrc] + income.by_company[iTrf]);
     expect(g.body.profit_and_loss.net_by_company[iTrf]).toBe(4_000_00 * 100);
@@ -64,15 +64,15 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     expect((await c.get(F1, '/accounting/consolidation')).status).toBe(403);
     expect((await c.get(SALES, '/accounting/consolidation')).status).toBe(403);
     // the second company's books stay out of the first one's own statements
-    expect((await c.get(F1, '/accounting/profit-and-loss?from=2020-01-01')).body.income.find((r: any) => r.code === '4000')?.amount_kobo ?? 0).toBe(income.by_company[iTrc]);
+    expect((await c.get(F1, '/accounting/profit-and-loss?from=2020-01-01')).body.income.find((r: any) => r.code === '4010')?.amount_kobo ?? 0).toBe(income.by_company[iTrc]);
   });
 
   // ───────── ACC-05 ─────────
   describe('period close', () => {
     let p1: any, p2: any;
     beforeAll(async () => {
-      await post('2025-01-15', [{ account_code: '5200', debit_kobo: 1000 }, { account_code: '2100', credit_kobo: 1000 }], 'old-1');
-      await post('2025-02-15', [{ account_code: '5200', debit_kobo: 1000 }, { account_code: '2100', credit_kobo: 1000 }], 'old-2');
+      await post('2025-01-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2010', credit_kobo: 1000 }], 'old-1');
+      await post('2025-02-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2010', credit_kobo: 1000 }], 'old-2');
     });
     const periods = async () => (await c.get(F1, '/accounting/period-close')).body.data;
 
@@ -88,7 +88,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
 
     it('turns an automatic check red when the books have an open item in the month', async () => {
       // a manual journal and a vendor bill waiting for approval, dated in the month
-      const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: '2025-02-20', memo: 'Accrual', lines: [{ account_code: '5200', debit_kobo: 500 }, { account_code: '2100', credit_kobo: 500 }] });
+      const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: '2025-02-20', memo: 'Accrual', lines: [{ account_code: '6200', debit_kobo: 500 }, { account_code: '2010', credit_kobo: 500 }] });
       expect(mj.status).toBe(201);
       const v = (await c.get(F1, '/accounting/vendors')).body.data.find((x: any) => x.status === 'approved');
       const bill = await c.post(F1, '/accounting/bills', { vendor_id: v.id, description: 'Old bill', bill_date: '2025-02-10', lines: [{ description: 'x', unit_cost_kobo: 1000 }] });
@@ -128,7 +128,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     });
 
     it('refuses postings into a closed month', async () => {
-      await expect(post('2025-01-20', [{ account_code: '5200', debit_kobo: 100 }, { account_code: '2100', credit_kobo: 100 }], 'late-1')).rejects.toThrow(/closed/);
+      await expect(post('2025-01-20', [{ account_code: '6200', debit_kobo: 100 }, { account_code: '2010', credit_kobo: 100 }], 'late-1')).rejects.toThrow(/closed/);
     });
 
     it('lets a non-executive request a reopen, sends it to the executives, and reopens once approved', async () => {
@@ -218,14 +218,14 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(done.body).toMatchObject({ status: 'remitted', reference: 'FIRS-VAT-1', journal_no: expect.any(String) });
       const j = (await c.get(F1, '/accounting/journals?source_type=tax_remittance')).body.data.find((x: any) => x.source_id === vat.id);
       const net = (code: string) => j.lines.filter((l: any) => l.code === code).reduce((s: number, l: any) => s + l.debit_kobo - l.credit_kobo, 0);
-      expect(net(hasVat ? '2300' : '4100')).toBe(m.output_vat_kobo);      // output VAT: from the VAT account when invoices post it, else taken out of income
-      expect(net('1300')).toBe(-m.input_vat_kobo);                      // input VAT cleared
+      expect(net(hasVat ? '2100' : '4030')).toBe(m.output_vat_kobo);      // output VAT: from the VAT account when invoices post it, else taken out of income
+      expect(net('1320')).toBe(-m.input_vat_kobo);                      // input VAT cleared
       expect(net('1010')).toBe(-m.net_vat_kobo);                        // the net goes to the tax authority
       expect((await c.post(F1, `/accounting/tax/remittances/${vat.id}/remit`, { reference: 'FIRS-VAT-1', remitted_on: day(), bank_account_id: bank.id })).status).toBe(409);
       expect((await c.post(F1, '/accounting/tax/remittances', { tax_type: 'VAT', month: thisMonth() })).status).toBe(409);
       const w = await c.post(F1, `/accounting/tax/remittances/${wht.id}/remit`, { reference: 'FIRS-WHT-1', remitted_on: day(), bank_account_id: bank.id });
       const jw = (await c.get(F1, '/accounting/journals?source_type=tax_remittance')).body.data.find((x: any) => x.source_id === wht.id);
-      expect(jw.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1010', 0, wht.amount_kobo], ['2310', wht.amount_kobo, 0]]);
+      expect(jw.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1010', 0, wht.amount_kobo], ['2110', wht.amount_kobo, 0]]);
       expect(w.body.status).toBe('remitted');
       expect((await c.get(F1, '/accounting/tax/remittances?status=pending')).body.data.every((r: any) => r.status === 'pending')).toBe(true);
     });
@@ -265,7 +265,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       const posted = (await c.get(F1, '/accounting/payroll-journals')).body.data.find((p: any) => p.id === pj.id);
       expect(posted).toMatchObject({ status: 'posted', journal_no: expect.any(String) });
       const j = (await c.get(F1, '/accounting/journals?source_type=payroll_journal')).body.data[0];
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1030', 0, 1_680_000_00], ['2400', 0, 320_000_00], ['5400', 2_000_000_00, 0]]);
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1011', 0, 1_680_000_00], ['2120', 0, 320_000_00], ['6010', 2_000_000_00, 0]]);
       expect(posted.export_snapshot.headcount).toBeGreaterThan(0);
     });
 
@@ -306,7 +306,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(r.status).toBe(201);
       asset = r.body;
       const j = (await c.get(F1, '/accounting/journals?source_type=asset_purchase')).body.data.find((x: any) => x.source_id === asset.id);
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1030', 0, 1_200_000_00], ['1500', 1_200_000_00, 0]]);
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1011', 0, 1_200_000_00], ['1520', 1_200_000_00, 0]]);
       expect((await c.patch(F1, `/accounting/assets/${asset.id}`, { location: 'Training room', life_months: 24 })).body).toMatchObject({ location: 'Training room', life_months: 24 });
       await c.patch(F1, `/accounting/assets/${asset.id}`, { life_months: 12 });
     });
@@ -320,7 +320,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(run.status).toBe(201);
       expect(run.body.total_kobo).toBe(pv.total_kobo);
       const j = (await c.get(F1, '/accounting/journals?source_type=depreciation')).body.data.find((x: any) => x.id === run.body.journal_id);
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1510', 0, pv.total_kobo], ['5500', pv.total_kobo, 0]]);
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1590', 0, pv.total_kobo], ['6700', pv.total_kobo, 0]]);
       expect((await c.post(F1, '/accounting/asset-depreciation/run', { month: thisMonth() })).status).toBe(409);            // already posted
       const a = (await c.get(F1, `/accounting/assets/${asset.id}`)).body;
       expect(a).toMatchObject({ accumulated_kobo: 100_000_00, nbv_kobo: 1_100_000_00, months_remaining: 11 });
@@ -360,7 +360,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(d.status).toBe(201);
       expect(d.body).toMatchObject({ status: 'disposed', gain_kobo: 200_000_00 });
       const j = (await c.get(F1, '/accounting/journals?source_type=asset_disposal')).body.data.find((x: any) => x.source_id === asset.id);
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1030', 1_300_000_00, 0], ['1500', 0, 1_200_000_00], ['1510', 100_000_00, 0], ['4200', 0, 200_000_00]]);
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1011', 1_300_000_00, 0], ['1520', 0, 1_200_000_00], ['1590', 100_000_00, 0], ['4090', 0, 200_000_00]]);
       expect((await c.post(F1, `/accounting/assets/${asset.id}/dispose`, { disposed_on: day(), proceeds_kobo: 0, reason: 'Again' })).status).toBe(409);
       expect((await c.post(HR, `/accounting/assets/${asset.id}/assign`, { employee_id: emps[0].id })).status).toBe(409);
       expect((await c.get(F1, '/accounting/assets?status=disposed')).body.data).toHaveLength(1);
@@ -376,7 +376,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       const open = await c.post(F1, '/accounting/assets', { name: 'Old van', category: 'Vehicle', acquired_on: '2024-05-01', cost_kobo: 2_400_000_00, life_months: 48, funding: 'opening', opening_accumulated_kobo: 600_000_00 });
       expect(open.body).toMatchObject({ accumulated_kobo: 600_000_00, nbv_kobo: 1_800_000_00 });
       const j = (await c.get(F1, '/accounting/journals?source_type=asset_purchase&limit=500')).body.data.find((x: any) => x.source_id === open.body.id);
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1500', 2_400_000_00, 0], ['1510', 0, 600_000_00], ['3000', 600_000_00, 0], ['3000', 0, 2_400_000_00]].sort());
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1520', 2_400_000_00, 0], ['1590', 0, 600_000_00], ['3010', 600_000_00, 0], ['3010', 0, 2_400_000_00]].sort());
       // the next run catches up the months not yet depreciated
       const pv = (await c.get(F1, `/accounting/asset-depreciation/preview?month=${thisMonth()}`)).body;
       expect(pv.items.find((i: any) => i.asset_id === none.body.id).amount_kobo).toBeGreaterThan(300_000_00 / 36);

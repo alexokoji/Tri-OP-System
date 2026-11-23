@@ -9,7 +9,7 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { companyConfig, ensureChain, fyRange } from './finance.support';
 
 /** The expense category a requisition belongs to when none was recorded (older rows), taken from its ledger account. */
-export const CATEGORY_SQL = `coalesce(nullif(r.category, ''), CASE r.expense_account_code WHEN '5300' THEN 'Marketing' WHEN '5400' THEN 'Salaries' ELSE 'Other' END)`;
+export const CATEGORY_SQL = `coalesce(nullif(r.category, ''), CASE r.expense_account_code WHEN '6100' THEN 'Marketing' WHEN '6010' THEN 'Salaries' ELSE 'Other' END)`;
 const NEAR_PCT = 85;
 
 export const fyLabel = (fy: number, startMonth = 7) => (startMonth === 1 ? `FY${fy}` : `FY${fy - 1}/${String(fy).slice(2)}`);

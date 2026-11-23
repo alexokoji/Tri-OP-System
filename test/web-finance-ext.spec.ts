@@ -76,8 +76,8 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
       expect(js).toHaveLength(1);
       const l = js[0].lines;
       expect(l.find((x: any) => x.code === '1100').debit_kobo).toBe(752_500_00);
-      expect(l.find((x: any) => x.code === '4100').credit_kobo).toBe(700_000_00);
-      expect(l.find((x: any) => x.code === '2300').credit_kobo).toBe(52_500_00);
+      expect(l.find((x: any) => x.code === '4030').credit_kobo).toBe(700_000_00);
+      expect(l.find((x: any) => x.code === '2100').credit_kobo).toBe(52_500_00);
       expect(inv.journal_no).toBe(js[0].journal_no);
 
       expect((await c.post(F1, `/invoices/${draft.id}/issue`)).status).toBe(409);                     // already issued
@@ -142,7 +142,7 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
       expect((await c.post(F1, `/invoices/${inv.id}/payments`, { amount_kobo: 400_000_00 })).status).toBe(422);
       expect((await c.post(F2, `/approvals/${cash.body.approval_request_id}/approve`, {})).status).toBe(201);
       const js = await journalsOf('invoice_payment', cash.body.payment.id);
-      expect(js[0].lines.find((x: any) => x.code === '1020').debit_kobo).toBe(100_000_00);
+      expect(js[0].lines.find((x: any) => x.code === '1050').debit_kobo).toBe(100_000_00);
     });
 
     it('a rejected payment leaves the invoice untouched; paying the balance settles it', async () => {

@@ -1,21 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
+import { DEFAULT_ACCOUNTS } from '../../platform/rbac/catalog';
 
-/** Accounts the accounting area posts to, on top of the company's default chart. */
-export const ACC_ACCOUNTS: [string, string, string][] = [
-  ['1030', 'Bank – Operations', 'asset'],
-  ['1300', 'VAT input (recoverable)', 'asset'],
-  ['1500', 'Fixed assets – cost', 'asset'],
-  ['1510', 'Accumulated depreciation', 'asset'],
-  ['2310', 'Withholding tax payable', 'liability'],
-  ['2400', 'Payroll deductions payable', 'liability'],
-  ['4200', 'Gain / (loss) on asset disposal', 'income'],
-  ['4300', 'Interest income', 'income'],
-  ['5250', 'Bank charges', 'expense'],
-  ['5500', 'Depreciation expense', 'expense'],
-];
-/** Chart codes used by the postings in this area. */
-export const ACC = { AP: '2100', VAT_PAYABLE: '2300', VAT_INPUT: '1300', WHT_PAYABLE: '2310', PAYROLL_DEDUCTIONS: '2400', SALARIES: '5400', ASSET_COST: '1500', ACCUM_DEPN: '1510', DEPN_EXPENSE: '5500', DISPOSAL: '4200', EQUITY: '3000', INCOME_OTHER: '4100' };
+/** Chart codes used by the postings in this area (the starter chart in the permission catalog holds the accounts themselves). */
+export const ACC = { AP: '2010', VAT_PAYABLE: '2100', VAT_INPUT: '1320', WHT_PAYABLE: '2110', PAYROLL_DEDUCTIONS: '2120', SALARIES: '6010', ASSET_COST: '1520', ACCUM_DEPN: '1590', DEPN_EXPENSE: '6700', DISPOSAL: '4090', EQUITY: '3010', INCOME_OTHER: '4030', BANK_CHARGES: '6800', INTEREST_INCOME: '4040' };
 
 const NGN = 100;
 export const ACC_CHAINS: { doc_type: string; min: number; max: number | null; steps: { name: string; role: string }[] }[] = [
@@ -45,8 +33,8 @@ export class AccountingSetupService {
   /** Makes sure the current company has the accounts and approval chains this area needs. Idempotent; never overwrites a company's own chains. */
   async ensure() {
     const cid = this.db.companyId;
-    for (const [code, name, type] of ACC_ACCOUNTS) {
-      await this.db.query(`INSERT INTO accounts (company_id, code, name, type) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [cid, code, name, type]);
+    for (const [code, name, type, sub, control, group] of DEFAULT_ACCOUNTS) {
+      await this.db.query(`INSERT INTO accounts (company_id, code, name, type, sub_type, is_control, bank_group) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [cid, code, name, type, sub, !!control, group ?? null]);
     }
     for (const c of ACC_CHAINS) {
       const has = await this.db.one(`SELECT 1 FROM approval_chains WHERE doc_type = $1`, [c.doc_type]);

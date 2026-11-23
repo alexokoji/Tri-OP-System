@@ -170,9 +170,9 @@ export class InvoicesService implements OnModuleInit {
     // Receivable then income (and VAT payable), in the same transaction: a closed period refuses it and the number is not used.
     const lines: { account_code: string; debit_kobo?: number; credit_kobo?: number; memo?: string }[] = [
       { account_code: '1100', debit_kobo: inv.total_kobo, memo: `Receivable ${no}` },
-      { account_code: '4100', credit_kobo: inv.subtotal_kobo, memo: `Income ${no}` },
+      { account_code: '4030', credit_kobo: inv.subtotal_kobo, memo: `Income ${no}` },
     ];
-    if (inv.vat_kobo > 0) lines.push({ account_code: '2300', credit_kobo: inv.vat_kobo, memo: `VAT ${no}` });
+    if (inv.vat_kobo > 0) lines.push({ account_code: '2100', credit_kobo: inv.vat_kobo, memo: `VAT ${no}` });
     await this.ledger.post({ date: issueDate, memo: `Invoice ${no}: ${inv.customer_name}`, sourceType: 'invoice', sourceId: id, lines });
     await this.audit.record({ action: 'invoice.issued', entity: 'invoice', entityId: id, after: { invoice_no: no, total_kobo: inv.total_kobo, due_date: inv.due_date } });
     return this.get(id);
@@ -225,7 +225,7 @@ export class InvoicesService implements OnModuleInit {
     await this.db.query(`UPDATE invoice_payments SET status = 'confirmed', confirmed_at = now(), receipt_no = $2 WHERE id = $1`, [paymentId, receipt]);
     await this.ledger.post({
       date: pay.paid_on, memo: `Receipt ${receipt} for invoice ${inv.invoice_no}`, sourceType: 'invoice_payment', sourceId: paymentId,
-      lines: [{ account_code: pay.method === 'cash' ? '1020' : '1010', debit_kobo: pay.amount_kobo }, { account_code: '1100', credit_kobo: pay.amount_kobo }],
+      lines: [{ account_code: pay.method === 'cash' ? '1050' : '1010', debit_kobo: pay.amount_kobo }, { account_code: '1100', credit_kobo: pay.amount_kobo }],
     });
     await this.db.query(`UPDATE invoices SET paid_kobo = $2, status = $3, updated_at = now() WHERE id = $1`, [inv.id, paid, paid >= inv.total_kobo ? 'paid' : 'part_paid']);
     await this.audit.record({ action: 'invoice.payment_confirmed', entity: 'invoice', entityId: inv.id, after: { payment_id: paymentId, receipt_no: receipt, amount_kobo: pay.amount_kobo, paid_kobo: paid } });
