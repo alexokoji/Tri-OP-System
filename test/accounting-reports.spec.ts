@@ -94,7 +94,10 @@ describe('Reports, downloads, the management pack and the year-end close', () =>
   });
 
   it('builds the management pack: PDF, Excel and ZIP, with accuracy checks, saved with a version number', async () => {
-    const r = await post('/accounting/reports/pack', { period: { kind: 'month', month: '2026-10' }, compare: 'last_year', format: 'both', comments: 'October was a strong month for plot sales.' });
+    const waitFor = async (id: string) => { let p: any; for (let i = 0; i < 80; i++) { p = (await get('/accounting/reports/packs')).body.data.find((x: any) => x.id === id); if (p && p.status !== 'building') return p; await new Promise((x) => setTimeout(x, 400)); } return p; };
+    const started = await post('/accounting/reports/pack', { period: { kind: 'month', month: '2026-10' }, compare: 'last_year', format: 'both', comments: 'October was a strong month for plot sales.' });
+    expect(started.status).toBe(201); expect(started.body.status).toBe('building');
+    const r = { status: 201, body: await waitFor(started.body.id) }; expect(r.body.status).toBe('ready');
     expect(r.status).toBe(201); expect(r.body).toMatchObject({ version: 1, period: '2026-10', from: '2026-10-01', to: '2026-10-31' });
     expect(r.body.pdf_url && r.body.xlsx_url && r.body.zip_url).toBeTruthy(); expect(r.body.file_name).toBe('Triconna_ManagementPack_2026-10_v1');
     const dl = async (url: string) => (await c.http.get(url).set('authorization', `Bearer ${tok}`).buffer(true).parse((res, cb) => { const ch: Buffer[] = []; res.on('data', (d: Buffer) => ch.push(d)); res.on('end', () => cb(null, Buffer.concat(ch))); })).body as Buffer;
@@ -107,7 +110,7 @@ describe('Reports, downloads, the management pack and the year-end close', () =>
     expect(r.body.checks.find((x: any) => /Trial Balance: Debits equal credits/.test(x.label)).ok).toBe(true);
     expect(r.body.checks.find((x: any) => /Balance Sheet: Total assets/.test(x.label)).ok).toBe(true);
     const again = await post('/accounting/reports/pack', { period: { kind: 'month', month: '2026-10' }, format: 'pdf', include: ['income_statement', 'balance_sheet'] });
-    expect(again.body.version).toBe(2); expect(again.body.pdf_url).toBeTruthy(); expect(again.body.xlsx_url).toBeNull();
+    const done = await waitFor(again.body.id); expect(done.version).toBe(2); expect(done.pdf_url).toBeTruthy(); expect(done.xlsx_url).toBeNull();
     expect((await get('/accounting/reports/packs')).body.data).toHaveLength(2);
     expect((await post('/accounting/reports/pack', { period: { kind: 'quarter', quarter: '2027-Q2' }, format: 'pdf', include: ['trial_balance'] })).body.from).toBe('2026-10-01');
     expect((await post('/accounting/reports/pack', { period: { kind: 'custom', from: '2026-10-31', to: '2026-10-01' } })).status).toBe(400);

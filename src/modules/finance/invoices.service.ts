@@ -8,11 +8,11 @@ import { FilesService } from '../../platform/files/files.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
-import { companyConfig, daysBetween, addDaysIso, ensureChain, vatRatePct } from './finance.support';
+import { companyConfig, daysBetween, addDaysIso, ensureChain, vatRatePct, taxCodeRate, assertTaxPeriodOpen } from './finance.support';
 import { renderInvoicePdf, renderReceiptPdf } from './invoice-pdf';
 import { LedgerService } from './ledger.service';
 
-export interface InvoiceLineInput { description: string; quantity?: number; unit_price_kobo: number }
+export interface InvoiceLineInput { description: string; quantity?: number; unit_price_kobo: number; tax_code?: string }
 export interface InvoiceInput {
   customer_name: string; customer_ref?: string | null; income_type: 'facility_management' | 'consultancy' | 'rent' | 'other'; description?: string | null;
   terms_days?: number; due_date?: string; add_vat?: boolean; lines: InvoiceLineInput[];
@@ -68,7 +68,7 @@ export class InvoicesService implements OnModuleInit {
 
   async get(id: string) {
     const inv = await this.load(id);
-    const lines = await this.db.rows(`SELECT seq, description, quantity, unit_price_kobo, amount_kobo FROM invoice_lines WHERE invoice_id = $1 ORDER BY seq`, [id]);
+    const lines = await this.db.rows(`SELECT seq, description, quantity, unit_price_kobo, amount_kobo, tax_code FROM invoice_lines WHERE invoice_id = $1 ORDER BY seq`, [id]);
     const payments = await this.db.rows(
       `SELECT ip.*, u.full_name AS recorded_by_name, ar.id AS approval_id, ar.status AS approval_status
          FROM invoice_payments ip LEFT JOIN users u ON u.id = ip.recorded_by
@@ -106,17 +106,19 @@ export class InvoicesService implements OnModuleInit {
     if (!lines.length) throw new UnprocessableEntityException('An invoice needs at least one line');
     const cfg = await companyConfig(this.db);
     const rate = addVat ? vatRatePct(cfg.settings) : 0;
-    const computed = lines.map((l, idx) => ({ seq: idx + 1, description: l.description.trim(), quantity: l.quantity ?? 1, unit_price_kobo: l.unit_price_kobo, amount_kobo: Math.round((l.quantity ?? 1) * l.unit_price_kobo) }));
+    const computed = lines.map((l, idx) => ({ seq: idx + 1, description: l.description.trim(), quantity: l.quantity ?? 1, unit_price_kobo: l.unit_price_kobo, amount_kobo: Math.round((l.quantity ?? 1) * l.unit_price_kobo), tax_code: l.tax_code ?? null }));
     const subtotal = computed.reduce((s, l) => s + l.amount_kobo, 0);
-    const vat = Math.round(subtotal * rate / 100);
-    return { computed, subtotal, vat, rate, total: subtotal + vat };
+    // a line with a tax code uses that code's rate (Exempt and Zero-rated are 0%); a line with none follows the invoice's VAT setting
+    let vat = 0; let shown = rate;
+    for (const l of computed) { const r = l.tax_code ? await taxCodeRate(this.db, l.tax_code, today()) : rate; vat += Math.round(l.amount_kobo * r / 100); if (l.tax_code && r > shown) shown = r; }
+    return { computed, subtotal, vat, rate: vat > 0 ? shown : 0, total: subtotal + vat };
   }
 
-  private async writeLines(invoiceId: string, computed: { seq: number; description: string; quantity: number; unit_price_kobo: number; amount_kobo: number }[]) {
+  private async writeLines(invoiceId: string, computed: { seq: number; description: string; quantity: number; unit_price_kobo: number; amount_kobo: number; tax_code?: string | null }[]) {
     await this.db.query(`DELETE FROM invoice_lines WHERE invoice_id = $1`, [invoiceId]);
     for (const l of computed) {
-      await this.db.query(`INSERT INTO invoice_lines (company_id, invoice_id, seq, description, quantity, unit_price_kobo, amount_kobo) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [this.db.companyId, invoiceId, l.seq, l.description, l.quantity, l.unit_price_kobo, l.amount_kobo]);
+      await this.db.query(`INSERT INTO invoice_lines (company_id, invoice_id, seq, description, quantity, unit_price_kobo, amount_kobo, tax_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [this.db.companyId, invoiceId, l.seq, l.description, l.quantity, l.unit_price_kobo, l.amount_kobo, l.tax_code ?? null]);
     }
   }
 
@@ -136,7 +138,7 @@ export class InvoicesService implements OnModuleInit {
   async update(id: string, input: Partial<InvoiceInput>) {
     const cur = await this.load(id, true);
     if (cur.status !== 'draft') throw new ConflictException('Only a draft can be changed. Void an issued invoice and raise a new one.');
-    const lines = input.lines ?? (await this.db.rows(`SELECT description, quantity, unit_price_kobo FROM invoice_lines WHERE invoice_id = $1 ORDER BY seq`, [id])).map((l: any) => ({ description: l.description, quantity: Number(l.quantity), unit_price_kobo: l.unit_price_kobo }));
+    const lines = input.lines ?? (await this.db.rows(`SELECT description, quantity, unit_price_kobo, tax_code FROM invoice_lines WHERE invoice_id = $1 ORDER BY seq`, [id])).map((l: any) => ({ description: l.description, quantity: Number(l.quantity), unit_price_kobo: l.unit_price_kobo, tax_code: l.tax_code ?? undefined }));
     const addVat = input.add_vat ?? cur.vat_rate > 0;
     const f = await this.figures(lines, addVat);
     const terms = input.terms_days ?? cur.terms_days;
@@ -165,6 +167,7 @@ export class InvoicesService implements OnModuleInit {
     if (inv.total_kobo <= 0) throw new UnprocessableEntityException('An invoice with no amount cannot be issued');
     if (issueDate > today()) throw new UnprocessableEntityException('An invoice cannot be issued for a future date');
     if (inv.due_date < issueDate) throw new UnprocessableEntityException('The due date is before the issue date. Change the due date first.');
+    await assertTaxPeriodOpen(this.db, issueDate, { vat: inv.vat_kobo > 0 });
     const no = await this.numbering.next('invoice', 'INV', { date: issueDate });
     await this.db.query(`UPDATE invoices SET invoice_no = $2, issue_date = $3, status = 'issued', issued_by = $4, issued_at = now(), updated_at = now() WHERE id = $1`, [id, no, issueDate, user.id]);
     // Receivable then income (and VAT payable), in the same transaction: a closed period refuses it and the number is not used.

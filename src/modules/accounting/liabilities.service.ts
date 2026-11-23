@@ -33,7 +33,14 @@ export class LiabilitiesService {
   /** Everything the company owes on a date, current (due within twelve months) and non-current. */
   async page(asAt = today()) {
     const rows = (await this.foundation.balances(asAt)).filter((r) => r.type === 'liability');
-    const list = rows.map((r) => ({ code: r.code, name: r.name, source: SOURCES[r.code] ?? 'Journals', balance_kobo: AccountingFoundationService.shown(r), current: r.code < '2500' })).filter((r) => r.balance_kobo !== 0);
+    const loanCur = await this.foundation.loanCurrentPortion(asAt);
+    const list: any[] = [];
+    for (const r of rows) {
+      const bal = AccountingFoundationService.shown(r);
+      if (r.code >= '2500' && loanCur > 0) { const cur = Math.min(bal, loanCur); list.push({ code: r.code, name: r.name + ' (due within 12 months)', source: SOURCES[r.code] ?? 'Loans', balance_kobo: cur, current: true }, { code: r.code, name: r.name + ' (after 12 months)', source: SOURCES[r.code] ?? 'Loans', balance_kobo: bal - cur, current: false }); continue; }
+      list.push({ code: r.code, name: r.name, source: SOURCES[r.code] ?? 'Journals', balance_kobo: bal, current: r.code < '2500' });
+    }
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].balance_kobo === 0) list.splice(i, 1);
     const cur = list.filter((r) => r.current), non = list.filter((r) => !r.current);
     const sum = (a: any[]) => a.reduce((s, r) => s + r.balance_kobo, 0);
     return { as_at: asAt, current: cur, non_current: non, total_current_kobo: sum(cur), total_non_current_kobo: sum(non), total_kobo: sum(list) };

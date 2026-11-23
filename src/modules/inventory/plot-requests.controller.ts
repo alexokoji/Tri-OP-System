@@ -12,7 +12,9 @@ class RequestDto extends createZodDto(z.object({
   type: z.enum(['transfer', 'restructure', 'revocation']), reason,
   to_client_id: z.string().uuid().optional(),                        // transfer
   plan_ref: z.string().min(1).optional(),                            // restructure
-  refund_kobo: z.number().int().min(0).default(0),                   // revocation
+  refund_kobo: z.number().int().min(0).optional(),                    // revocation: left out, it is what was paid less the charges
+  charges_kobo: z.number().int().min(0).default(0),                   // revocation: cancellation charges kept under the contract
+  refund_from_code: z.string().regex(/^\d{4}$/).optional(),          // revocation: the bank the refund is paid from
   release_plot: z.boolean().default(true),                           // revocation: put the plot back on sale
 }).superRefine((v, ctx) => {
   if (v.type === 'transfer' && !v.to_client_id) ctx.addIssue({ code: 'custom', path: ['to_client_id'], message: 'Choose the client the plot is transferred to' });

@@ -31,6 +31,18 @@ A double-entry ledger (append-only journals in kobo, reversals, open and closed 
 | 22 | Database tables | Partly | About half exist. New: suppliers/receipts details, petty cash, claims, advances, loans, tax codes, report exports, labelled attachments. |
 | 23 | Tests, including the sample figures in section 20 (trial balance 295,700,000 both sides, profit 23,100,000, assets 193,900,000, cash 18,400,000) | **Built** | The trial balance, income statement, balance sheet, cash flow and changes in equity all reproduce the specification's figures. |
 
+## Follow-ups after step 6 (all built)
+
+- **Tax codes on lines.** Each bill line and invoice line can carry its own VAT code (rate taken at the document date); lines without one follow the document's VAT setting.
+- **Filed tax periods are locked.** Once a month's VAT or WHT is recorded as remitted, a bill or invoice dated in that month is refused (409). The tax office receipt can be attached to the remittance.
+- **Refund with charges.** A revocation request can carry the contract's cancellation charges; the client is refunded paid less charges (or an amount you enter) from the bank you choose, the charges are booked as income, and the plot's cost returns to inventory.
+- **Loans.** The balance sheet splits the loan into instalments due within 12 months (current) and the rest (non-current).
+- **Download All runs in the background.** The request returns at once; the pack is built on the server, a copy is saved in the Documents library, and the person is notified (and the screen opens the result) when it is ready or if it fails.
+- **Official receipt and statement PDFs** can be downloaded and emailed to the client from Receivables (a client without an email address is refused with a clear message).
+- **One-screen bank reconciliation (spec 11.7).** Statement lines on the left, TriOp entries on the right, live figures on top; Match, Create entry, Transfer between own banks (posts a journal and matches, no income or expense) and Skip; Finish signs off and is enabled only when every line is dealt with and the difference is zero.
+
+Still open: loan repayment has no approval step.
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

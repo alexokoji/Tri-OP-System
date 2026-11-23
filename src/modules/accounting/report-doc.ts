@@ -164,3 +164,22 @@ export async function renderXlsx(docs: ReportDoc[], frame: Frame, before?: (wb: 
   for (const d of docs) addSheet(wb, d, frame);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
+
+// ───────────────────────── Official receipt ─────────────────────────
+
+export interface ReceiptData { company: string; receiptNo: string; date: string; client: string; contract: string; plot: string; amount_kobo: number; method: string; bank: string; reference: string; balance_after_kobo: number; price_kobo: number; paid_to_date_kobo: number; issuedBy: string }
+
+/** The official receipt (specification 10.2): one A5-style page. The standard PDF fonts have no naira sign, so it is written NGN. */
+export async function renderReceiptPdf(r: ReceiptData): Promise<Buffer> {
+  const pdf = new PDFDocument({ size: 'A5', margin: 40 }); const chunks: Buffer[] = []; pdf.on('data', (d: Buffer) => chunks.push(d)); const done = new Promise<Buffer>((res) => pdf.on('end', () => res(Buffer.concat(chunks))));
+  const w = pdf.page.width - 80; const money = (k: number) => 'NGN ' + (Math.round(k) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  pdf.font('Times-Bold').fontSize(13).fillColor(INK).text(pdfText(r.company.toUpperCase()), 40, 40, { width: w, align: 'center' });
+  pdf.font('Times-Bold').fontSize(17).fillColor(PLUM).text('OFFICIAL RECEIPT', 40, pdf.y + 4, { width: w, align: 'center' });
+  pdf.font('Times-Roman').fontSize(10).fillColor(INK).text(pdfText(`No. ${r.receiptNo}`), 40, pdf.y + 2, { width: w, align: 'center' });
+  pdf.moveTo(40, pdf.y + 8).lineTo(40 + w, pdf.y + 8).lineWidth(0.6).strokeColor(INK).stroke(); pdf.y += 18;
+  const row = (k: string, v: string) => { const y = pdf.y; pdf.font('Times-Bold').fontSize(10).text(k, 40, y, { width: 110 }); pdf.font('Times-Roman').fontSize(10).text(pdfText(v), 155, y, { width: w - 115 }); pdf.y = Math.max(pdf.y, y + 14); };
+  row('Date', longDate(r.date)); row('Received from', r.client); row('For', `${r.contract} · ${r.plot}`); row('Amount received', money(r.amount_kobo)); row('Paid by', `${r.method}${r.bank ? ' into ' + r.bank : ''}`); if (r.reference) row('Reference', r.reference);
+  pdf.moveDown(0.6); row('Contract price', money(r.price_kobo)); row('Paid to date', money(r.paid_to_date_kobo)); row('Balance remaining', money(r.balance_after_kobo));
+  pdf.moveDown(2); pdf.font('Times-Italic').fontSize(9).fillColor(MUTED).text(pdfText(`Thank you. Issued by ${r.issuedBy}. Generated from TriOp ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.`), 40, pdf.y, { width: w, align: 'center' });
+  pdf.end(); return done;
+}

@@ -153,11 +153,12 @@ export class ReceivablesService {
   }
 
   /** A revoked sale that was never recognised: the refund leaves the deposit account, and any deposit kept becomes income. */
-  async revokeUnrecognised(sale: any, refund: number, requestId: string) {
-    const held = Number(sale.deposits_held_kobo);
+  async revokeUnrecognised(sale: any, refund: number, requestId: string, o: { charges?: number; bank?: string } = {}) {
+    const held = Number(sale.deposits_held_kobo); const charges = o.charges ?? 0;
     const acc = await this.saleAccounts();
-    if (refund > 0) await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: requestId, lines: [{ account_code: DEPOSITS, debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
-    const kept = held - refund;
+    if (refund > 0) await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: requestId, lines: [{ account_code: DEPOSITS, debit_kobo: refund }, { account_code: o.bank ?? '1010', credit_kobo: refund }] });
+    if (charges > 0) await this.ledger.post({ date: today(), memo: `Cancellation charges ${sale.sale_no}`, sourceType: 'sale_charges', sourceId: requestId, lines: [{ account_code: DEPOSITS, debit_kobo: charges }, { account_code: '4030', credit_kobo: charges }] });
+    const kept = held - refund - charges;
     if (kept > 0) await this.ledger.post({ date: today(), memo: `Deposit kept on revoked ${sale.sale_no}`, sourceType: 'sale_deposit_forfeited', sourceId: requestId, lines: [{ account_code: DEPOSITS, debit_kobo: kept }, { account_code: acc.income, credit_kobo: kept }] });
     await this.db.query(`UPDATE sales SET deposits_held_kobo = 0 WHERE id = $1`, [sale.id]);
   }

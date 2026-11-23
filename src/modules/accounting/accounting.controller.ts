@@ -42,7 +42,7 @@ class OptionalReasonDto extends createZodDto(z.object({ reason: z.string().trim(
 class PriceDto extends createZodDto(z.object({ item: text(200).min(2), quantity: z.number().positive().default(1), unit_cost_kobo: koboOrZero, recorded_on: date.optional(), note: optText(300) })) {}
 const billBody = {
   vendor_id: z.string().uuid(), vendor_invoice_no: optText(80), description: text(300).min(3), bill_date: date, due_date: date.optional(), department_id: z.string().uuid().nullish(), vat_applies: z.boolean().default(true),
-  lines: z.array(z.object({ description: text(200).min(1), quantity: z.number().positive().max(1_000_000).default(1), unit_cost_kobo: koboOrZero, expense_account_code: z.string().trim().min(3).max(10).optional() })).min(1).max(60),
+  lines: z.array(z.object({ description: text(200).min(1), quantity: z.number().positive().max(1_000_000).default(1), unit_cost_kobo: koboOrZero, expense_account_code: z.string().trim().min(3).max(10).optional(), tax_code: z.string().trim().min(2).max(40).optional() })).min(1).max(60),
 };
 class BillDto extends createZodDto(z.object(billBody)) {}
 class SchedulePaymentDto extends createZodDto(z.object({ scheduled_for: date, amount_kobo: kobo.optional(), bank_account_id: z.string().uuid() })) {}
@@ -67,12 +67,13 @@ class SignOffDto extends createZodDto(z.object({ as_of: date.optional(), note: o
 
 class SignItemDto extends createZodDto(z.object({ signed: z.boolean().default(true), note: optText(300) })) {}
 class ComputeTaxDto extends createZodDto(z.object({ tax_type: z.enum(['VAT', 'WHT']), month })) {}
-class RemitDto extends createZodDto(z.object({ reference: text(120).min(2, 'Enter the payment reference'), remitted_on: date, bank_account_id: z.string().uuid() })) {}
+class RemitDto extends createZodDto(z.object({ reference: text(120).min(2, 'Enter the payment reference'), remitted_on: date, bank_account_id: z.string().uuid(), receipt_file: z.string().regex(/^file:[0-9a-f-]{36}$/i).optional() })) {}
 
 class PayrollJournalDto extends createZodDto(z.object({
   month, gross_kobo: kobo, paye_kobo: koboOrZero.default(0), pension_kobo: koboOrZero.default(0), employer_pension_kobo: koboOrZero.default(0), other_deductions_kobo: koboOrZero.default(0), bank_account_id: z.string().uuid(), entry_date: date.optional(), note: optText(500),
 })) {}
 
+class LineTransferDto extends createZodDto(z.object({ other_code: z.string().regex(/^\d{4}$/) })) {}
 class PayrollPayDto extends createZodDto(z.object({ paid_from_code: z.string().regex(/^\d{4}$/).optional() })) {}
 
 class AssetDto extends createZodDto(z.object({
@@ -187,6 +188,8 @@ export class AccountingController {
   createEntry(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EntryDto, @CurrentUser() u: AuthUser) { return this.bank.createEntry(id, dto as any, u); }
   @Post('bank-accounts/:id/auto-match') @Can('accounting', 'create')
   autoMatch(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.bank.autoMatch(id, u); }
+  @Post('bank-transactions/:id/transfer') @Can('accounting', 'post')
+  lineTransfer(@Param('id', ParseUUIDPipe) id: string, @Body() dto: LineTransferDto, @CurrentUser() u: AuthUser) { return this.bank.transferFromLine(id, dto.other_code, u); }
   @Get('bank-accounts/:id/reconciliation') @Can('accounting', 'view')
   reconciliation(@Param('id', ParseUUIDPipe) id: string, @Query('as_of') asOf?: string) { return this.bank.reconciliation(id, assertDate(asOf, 'as_of')); }
   @Get('bank-accounts/:id/reconciliations') @Can('accounting', 'view')

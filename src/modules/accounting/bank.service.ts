@@ -262,6 +262,24 @@ export class BankService {
     return { id: txnId, status: 'matched', journal_id: journal.id, journal_no: journal.journal_no };
   }
 
+  /** A statement line that is money moving between our own banks: one journal between the two accounts, and the line is matched to it (no income or expense). */
+  async transferFromLine(txnId: string, otherCode: string, user: AuthUser) {
+    const t = await this.txn(txnId, true);
+    if (t.status !== 'unmatched') throw new ConflictException(`Only an unmatched line can be treated as a transfer (this one is ${t.status})`);
+    const acct = await this.account(t.bank_account_id);
+    if (otherCode === acct.ledger_account_code) throw new UnprocessableEntityException('Choose the other bank account');
+    const other = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [otherCode]);
+    if (!other || !['bank', 'cash'].includes(other.sub_type)) throw new UnprocessableEntityException(`${otherCode} is not one of our bank or cash accounts`);
+    const abs = Math.abs(t.amount_kobo);
+    const { journal } = await this.ledger.post({
+      date: t.txn_date, memo: `Transfer ${t.amount_kobo > 0 ? 'from' : 'to'} ${otherCode}: ${t.description}`, sourceType: 'bank_transfer_line', sourceId: t.id,
+      lines: t.amount_kobo > 0 ? [{ account_code: acct.ledger_account_code, debit_kobo: abs, memo: t.reference ?? undefined }, { account_code: otherCode, credit_kobo: abs }] : [{ account_code: otherCode, debit_kobo: abs }, { account_code: acct.ledger_account_code, credit_kobo: abs, memo: t.reference ?? undefined }],
+    });
+    await this.db.query(`UPDATE bank_transactions SET status = 'matched', journal_id = $2, matched_by = $3, matched_at = now() WHERE id = $1`, [txnId, journal.id, user.id]);
+    await this.audit.record({ action: 'bank_line.transfer_created', entity: 'bank_transaction', entityId: txnId, meta: { journal_id: journal.id, other: otherCode, amount_kobo: t.amount_kobo } });
+    return { id: txnId, status: 'matched', journal_id: journal.id, journal_no: journal.journal_no };
+  }
+
   // ───────── Reconciliation report ─────────
 
   /**

@@ -67,7 +67,8 @@ function rvReceipts() {
     tools: accCan('post') ? `<button class="btn sm primary" data-act="rv.receipt">${icon('plus', 'sm')} Record receipt</button>` : '',
     cols: [{ k: 'no', l: 'Receipt' }, { k: 'date', l: 'Date', r: r => fmtDate(r.date), x: r => r.date }, { k: 'client', l: 'Client', r: r => `<div class="cellmain"><b>${esc(r.client)}</b><span>${esc(r.saleNo)}</span></div>`, x: r => r.client }, { k: 'amount', l: 'Amount', num: true, r: r => money(r.amount), x: r => r.amount },
       { k: 'bank', l: 'Bank', r: r => esc(r.bank) + (r.ref ? `<div class="small muted">${esc(r.ref)}</div>` : ''), x: r => r.bank }, { k: 'deposit', l: 'Held as', r: r => r.status === 'confirmed' ? (r.deposit ? spill('Deposit', 'warn') : spill('Receivable', 'ok')) : '', x: r => r.deposit ? 'Deposit' : 'Receivable' },
-      { k: 'status', l: 'Status', r: r => spill(r.status === 'confirmed' ? 'Confirmed' : r.status === 'pending' ? 'Awaiting approval' : 'Rejected', r.status === 'confirmed' ? 'ok' : r.status === 'pending' ? 'warn' : 'bad'), x: r => r.status }],
+      { k: 'status', l: 'Status', r: r => spill(r.status === 'confirmed' ? 'Confirmed' : r.status === 'pending' ? 'Awaiting approval' : 'Rejected', r.status === 'confirmed' ? 'ok' : r.status === 'pending' ? 'warn' : 'bad'), x: r => r.status },
+      { k: 'a', l: '', r: r => r.status !== 'confirmed' ? '' : `<button class="btn sm ghost" data-act="rv.rpdf" data-id="${r.id}" data-no="${esc(r.no || 'receipt')}">${icon('download', 'sm')} PDF</button>` + (accCan('post') ? ` <button class="btn sm ghost" data-act="rv.rmail" data-id="${r.id}">Email to client</button>` : ''), x: () => '' }],
   }, { ic: 'receipt', pill: fxCount(all.length, 'receipt', 'receipts') });
 }
 ACT['rv.receipt'] = () => {
@@ -83,7 +84,7 @@ ACT['rv.receipt'] = () => {
 function rvStatement() {
   const u = rvUI(); const clients = []; DB.q('rvContracts').forEach(c => { if (!clients.some(x => x[0] === c.clientId)) clients.push([c.clientId, c.client]); }); clients.sort((a, b) => a[1].localeCompare(b[1]));
   const sales = DB.q('rvContracts').filter(c => c.clientId === u.clientId);
-  const bar = `<div class="row wrap fx-bar"><label class="chip"><select data-on="rv.client" aria-label="Client">${opts(clients, u.clientId, 'Choose a client')}</select></label>${u.clientId ? `<label class="chip"><select data-on="rv.sale" aria-label="Contract">${opts(sales.map(s => [s.id, s.no + ' · ' + s.plot]), u.saleId, 'All contracts and invoices')}</select></label><label class="chip">From <input type="date" value="${u.from}" data-on="rv.sfrom"></label><label class="chip">To <input type="date" value="${u.to}" data-on="rv.sto"></label>` : ''}<span class="sp"></span>${u.clientId ? `<button class="btn sm" data-act="rep.print">${icon('download', 'sm')} Print / save as PDF</button>` : ''}</div>`;
+  const bar = `<div class="row wrap fx-bar"><label class="chip"><select data-on="rv.client" aria-label="Client">${opts(clients, u.clientId, 'Choose a client')}</select></label>${u.clientId ? `<label class="chip"><select data-on="rv.sale" aria-label="Contract">${opts(sales.map(s => [s.id, s.no + ' · ' + s.plot]), u.saleId, 'All contracts and invoices')}</select></label><label class="chip">From <input type="date" value="${u.from}" data-on="rv.sfrom"></label><label class="chip">To <input type="date" value="${u.to}" data-on="rv.sto"></label>` : ''}<span class="sp"></span>${u.clientId ? `<button class="btn sm" data-act="rep.print">${icon('download', 'sm')} Print / save as PDF</button><button class="btn sm" data-act="rv.spdf">${icon('download', 'sm')} PDF</button>${accCan('post') ? '<button class="btn sm" data-act="rv.smail">Email to client</button>' : ''}` : ''}</div>`;
   if (!u.clientId) return bar + emptyState('Choose a client to see their statement of account.', 'receipt');
   const k = rvStatementColl(); const R = DB.get(k, k); if (!R) return bar + emptyState('The statement could not be loaded.', 'receipt'); const d = R.d;
   const next = d.next_payments.length ? d.next_payments.map(n => fmtDate(n.due_date) + ' ' + money(naira(n.amount_kobo))).join('; ') : 'None scheduled';
@@ -94,6 +95,11 @@ function rvStatement() {
     <tr class="sub"><th colspan="3">Balance due</th><th class="num">${xpMoney(d.totals.charges_kobo)}</th><th class="num">${xpMoney(d.totals.payments_kobo)}</th><th class="num">${xpMoney(d.totals.balance_kobo)}</th></tr></tbody></table>
     <p style="margin-top:12px"><b>Next payments due:</b> ${next}<br><b>Overdue amount:</b> ${xpMoney(d.overdue_kobo)}${d.pay_to ? `<br><b>Pay to:</b> ${esc(d.pay_to.account_name)} · ${esc(d.pay_to.bank)} · ${esc(d.pay_to.account_no)}` : ''}</p></div>`;
 }
+ACT['rv.rpdf'] = el => rdSave('/accounting/receivables/receipts/' + el.dataset.id + '/pdf', {}, el.dataset.no + '.pdf');
+ACT['rv.rmail'] = el => confirmDlg('Email the official receipt to the client as a PDF?', () => { apiAct(() => API.post('/accounting/receivables/receipts/' + el.dataset.id + '/email'), { ok: 'Receipt queued for the client' }); }, { title: 'Email receipt', yes: 'Send' });
+const rvStmtQuery = () => { const u = rvUI(); return { client_id: u.clientId || undefined, sale_id: u.saleId || undefined, from: u.from || undefined, to: u.to || undefined }; };
+ACT['rv.spdf'] = () => rdSave('/accounting/reports/doc/statement_of_account/download', { ...rvStmtQuery(), format: 'pdf' }, 'statement-of-account.pdf');
+ACT['rv.smail'] = () => confirmDlg('Email this statement of account to the client as a PDF?', () => { apiAct(() => API.post('/accounting/receivables/statement/email', rvStmtQuery()), { ok: 'Statement queued for the client' }); }, { title: 'Email statement', yes: 'Send' });
 const rvSet = (k, v) => { rvUI()[k] = v; render(); };
 ACT['rv.client'] = el => { Object.assign(rvUI(), { clientId: el.value, saleId: '', from: '2020-01-01' }); render(); };
 ACT['rv.sale'] = el => rvSet('saleId', el.value);

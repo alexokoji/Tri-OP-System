@@ -1,3 +1,4 @@
+import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 
 /** Makes sure the company has an approval chain for a document type that this area introduces (chains are data, one set per company). */
@@ -24,3 +25,21 @@ export function fyRange(fy: number, startMonth: number): { start: string; end: s
 
 export const addDaysIso = (date: string, n: number) => new Date(new Date(date + 'T00:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / 864e5);
+
+/** The rate of a tax code on a date (the tax codes table, specification 17). A code that is not a VAT code, or has no rate on that date, is refused. */
+export async function taxCodeRate(db: DbService, name: string, date: string): Promise<number> {
+  const r = await db.one<{ rate_pct: string; kind: string }>(`SELECT rate_pct, kind FROM tax_codes WHERE name = $1 AND start_date <= $2 AND (end_date IS NULL OR end_date >= $2) ORDER BY start_date DESC LIMIT 1`, [name, date]);
+  if (!r) throw new UnprocessableEntityException(`There is no tax code called "${name}" on ${date}`);
+  if (r.kind !== 'vat') throw new UnprocessableEntityException(`"${name}" is not a VAT code`);
+  return Number(r.rate_pct);
+}
+
+/** A tax period that has been filed (remitted) is locked: no VAT or WHT entry can be added to it. */
+export async function assertTaxPeriodOpen(db: DbService, date: string, what: { vat?: boolean; wht?: boolean }) {
+  const month = date.slice(0, 7);
+  for (const [type, on] of [['VAT', what.vat], ['WHT', what.wht]] as const) {
+    if (!on) continue;
+    const r = await db.one(`SELECT 1 FROM tax_remittances WHERE period_month = $1 AND tax_type = $2 AND status = 'remitted'`, [month, type]);
+    if (r) throw new ConflictException(`${type} for ${month} has already been filed and paid, so it is locked. Date this entry in an open month.`);
+  }
+}

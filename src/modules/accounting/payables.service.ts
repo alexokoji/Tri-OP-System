@@ -1,3 +1,4 @@
+import { assertTaxPeriodOpen, taxCodeRate } from '../finance/finance.support';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
@@ -15,7 +16,7 @@ export interface VendorInput {
   name: string; category?: string | null; contact_name?: string | null; email?: string | null; phone?: string | null; address?: string | null; tin?: string | null;
   payment_terms_days?: number; wht_applies?: boolean; bank_name?: string | null; bank_account_no?: string | null; bank_account_name?: string | null; performance_notes?: string | null;
 }
-export interface BillLineInput { description: string; quantity: number; unit_cost_kobo: number; expense_account_code?: string }
+export interface BillLineInput { description: string; quantity: number; unit_cost_kobo: number; expense_account_code?: string; tax_code?: string }
 export interface BillInput {
   vendor_id: string; vendor_invoice_no?: string | null; description: string; bill_date: string; due_date?: string; department_id?: string | null; vat_applies: boolean; lines: BillLineInput[];
 }
@@ -180,7 +181,12 @@ export class PayablesService implements OnModuleInit {
     const amount = lines.reduce((s, l) => s + l.amount_kobo, 0);
     if (amount <= 0) throw new UnprocessableEntityException('The bill total must be more than zero');
     await this.accountTypes([...new Set(lines.map((l) => l.expense_account_code))]);
-    const vat = input.vat_applies ? pctOf(amount, rates.vat_rate) : 0;
+    // a line with a tax code (Standard, Exempt, Zero-rated) uses that code's rate on the bill date; a line with none follows the bill's VAT setting
+    let vat = 0;
+    for (const [i, l] of input.lines.entries()) {
+      const rate = l.tax_code ? await taxCodeRate(this.db, l.tax_code, input.bill_date) : input.vat_applies ? rates.vat_rate : 0;
+      (lines[i] as any).tax_code = l.tax_code ?? null; vat += pctOf(lines[i].amount_kobo, rate);
+    }
     const wht = vendor.wht_applies ? pctOf(amount, rates.wht_rate) : 0;
     return { lines, amount, vat, wht, net: amount + vat - wht };
   }
@@ -189,8 +195,8 @@ export class PayablesService implements OnModuleInit {
     await this.db.query(`DELETE FROM bill_lines WHERE bill_id = $1`, [billId]);
     for (const l of lines) {
       await this.db.query(
-        `INSERT INTO bill_lines (company_id, bill_id, position, description, quantity, unit_cost_kobo, amount_kobo, expense_account_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [this.db.companyId, billId, l.position, l.description, l.quantity, l.unit_cost_kobo, l.amount_kobo, l.expense_account_code]);
+        `INSERT INTO bill_lines (company_id, bill_id, position, description, quantity, unit_cost_kobo, amount_kobo, expense_account_code, tax_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [this.db.companyId, billId, l.position, l.description, l.quantity, l.unit_cost_kobo, l.amount_kobo, l.expense_account_code, l.tax_code ?? null]);
     }
   }
 
@@ -211,6 +217,7 @@ export class PayablesService implements OnModuleInit {
     await this.assertVendorBillable(vendor);
     await this.assertInvoiceNoFree(vendor.id, input.vendor_invoice_no);
     const c = await this.computeBill(input, vendor);
+    await assertTaxPeriodOpen(this.db, input.bill_date, { vat: c.vat > 0, wht: c.wht > 0 });
     const due = input.due_date ?? addDaysIso(input.bill_date, vendor.payment_terms_days);
     if (due < input.bill_date) throw new UnprocessableEntityException('The due date cannot be before the bill date');
     const billNo = await this.numbering.next('bill', 'BIL', { date: input.bill_date });

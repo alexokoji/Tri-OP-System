@@ -67,14 +67,15 @@ ACT['vend.statement'] = async el => {
 
 /* ---- bills ---- */
 let BF = null;
+const bfTaxCodes = () => (DB.q('alTaxCodes') || []).filter(t => t.kind === 'vat' && t.active !== false);
 function bfBody() {
   const vs = DB.q('vendors').filter(v => v.status === 'approved'); const accts = DB.q('accounts').filter(a => a.type === 'expense').sort(by(a => a.code));
   const sub = sum(BF.lines, l => (Number(l.qty) || 0) * (Number(l.cost) || 0));
   return `<div class="fgrid"><div class="fld"><label>Vendor <span class="req">*</span></label><select data-bf="vendorId">${opts(vs.map(v => [v.id, v.name]), BF.vendorId)}</select></div><div class="fld"><label>Vendor's invoice number</label><input data-bf="vinv" value="${esc(BF.vinv)}"></div></div>
   <div class="fld" style="margin-top:10px"><label>Description <span class="req">*</span></label><input data-bf="desc" value="${esc(BF.desc)}" placeholder="What is this bill for?"></div>
   <div class="fgrid" style="margin-top:10px"><div class="fld"><label>Bill date <span class="req">*</span></label><input type="date" data-bf="date" value="${BF.date}"></div><div class="fld"><label>Due date</label><input type="date" data-bf="due" value="${BF.due}"><div class="hint">Left empty, the vendor's payment terms set it.</div></div></div>
-  <div class="fld chkr" style="margin-top:10px"><input type="checkbox" id="bf-vat" data-bf="vat" ${BF.vat ? 'checked' : ''}><label for="bf-vat">Add VAT at the company rate. Withholding tax is deducted automatically for vendors it applies to.</label></div>
-  <table class="tbl" style="margin-top:12px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit cost (₦)</th><th>Expense account</th><th></th></tr></thead><tbody>${BF.lines.map((l, i) => `<tr><td><input data-bf="ldesc" data-i="${i}" value="${esc(l.desc)}" style="width:100%;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><input type="number" min="0" step="any" data-bf="lqty" data-i="${i}" value="${l.qty}" style="width:70px;text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><input type="number" min="0" step="any" data-bf="lcost" data-i="${i}" value="${l.cost}" style="width:120px;text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><select data-bf="lacct" data-i="${i}" style="border:1px solid #CBD1CB;border-radius:10px;padding:8px">${opts(accts.map(a => [a.code, a.code + ' · ' + a.name]), l.acct)}</select></td><td><button class="btn sm ghost" data-act="bf.del" data-i="${i}" aria-label="Remove line">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table>
+  <div class="fld chkr" style="margin-top:10px"><input type="checkbox" id="bf-vat" data-bf="vat" ${BF.vat ? 'checked' : ''}><label for="bf-vat">Add VAT at the company rate (a line can use a different tax code). Withholding tax is deducted automatically for vendors it applies to.</label></div>
+  <table class="tbl" style="margin-top:12px"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit cost (₦)</th><th>Expense account</th><th>Tax</th><th></th></tr></thead><tbody>${BF.lines.map((l, i) => `<tr><td><input data-bf="ldesc" data-i="${i}" value="${esc(l.desc)}" style="width:100%;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><input type="number" min="0" step="any" data-bf="lqty" data-i="${i}" value="${l.qty}" style="width:70px;text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><input type="number" min="0" step="any" data-bf="lcost" data-i="${i}" value="${l.cost}" style="width:120px;text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px"></td><td><select data-bf="lacct" data-i="${i}" style="border:1px solid #CBD1CB;border-radius:10px;padding:8px">${opts(accts.map(a => [a.code, a.code + ' · ' + a.name]), l.acct)}</select></td><td><select data-bf="ltax" data-i="${i}" style="border:1px solid #CBD1CB;border-radius:10px;padding:8px">${opts([['', 'As above']].concat(bfTaxCodes().map(t => [t.name, t.name + ' · ' + t.rate_pct + '%'])), l.tax || '')}</select></td><td><button class="btn sm ghost" data-act="bf.del" data-i="${i}" aria-label="Remove line">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table>
   <div class="row" style="margin-top:10px"><button class="btn sm" data-act="bf.add">${icon('plus', 'sm')} Add line</button><span class="sp"></span><span id="bf-total" class="pill">Before VAT: ${money(sub)}</span></div>
   <p class="small muted" style="margin-top:8px">Another officer approves the bill (bills of ₦1,000,000 or more also need an executive). It posts to the ledger when approved.</p>`;
 }
@@ -82,7 +83,7 @@ function bfFoot() { return '<button class="btn" data-act="ov.close">Cancel</butt
 function bfRead(e) {
   const t = e.target, k = t.dataset && t.dataset.bf; if (!k || !BF) return;
   if (['vendorId', 'vinv', 'desc', 'date', 'due'].includes(k)) BF[k] = t.value; else if (k === 'vat') BF.vat = t.checked;
-  else { const l = BF.lines[+t.dataset.i]; if (l) l[{ ldesc: 'desc', lqty: 'qty', lcost: 'cost', lacct: 'acct' }[k]] = t.value; }
+  else { const l = BF.lines[+t.dataset.i]; if (l) l[{ ldesc: 'desc', lqty: 'qty', lcost: 'cost', lacct: 'acct', ltax: 'tax' }[k]] = t.value; }
   const el = $('#bf-total'); if (el) el.textContent = 'Before VAT: ' + money(sum(BF.lines, l => (Number(l.qty) || 0) * (Number(l.cost) || 0)));
 }
 const bfRepaint = () => { const e = OV.stack[OV.stack.length - 1]; paintOverlay(e, { title: BF.editId ? 'Revise bill' : 'New vendor bill', body: bfBody(), foot: bfFoot() }); };
@@ -98,7 +99,7 @@ ACT['bf.del'] = el => { if (BF.lines.length > 1) BF.lines.splice(+el.dataset.i, 
 ACT['bf.submit'] = () => {
   const lines = BF.lines.filter(l => l.desc.trim() || Number(l.cost)); if (!BF.desc.trim()) return toast('Say what the bill is for.', 'warn'); if (!lines.length) return toast('Add at least one line.', 'warn');
   if (lines.some(l => !l.desc.trim() || !(Number(l.cost) >= 0) || !(Number(l.qty) > 0))) return toast('Every line needs a description, a quantity and a cost.', 'warn');
-  const body = { vendor_id: BF.vendorId, vendor_invoice_no: BF.vinv || null, description: BF.desc, bill_date: BF.date, due_date: BF.due || undefined, vat_applies: !!BF.vat, lines: lines.map(l => ({ description: l.desc, quantity: Number(l.qty), unit_cost_kobo: kobo(l.cost), expense_account_code: l.acct })) };
+  const body = { vendor_id: BF.vendorId, vendor_invoice_no: BF.vinv || null, description: BF.desc, bill_date: BF.date, due_date: BF.due || undefined, vat_applies: !!BF.vat, lines: lines.map(l => ({ description: l.desc, quantity: Number(l.qty), unit_cost_kobo: kobo(l.cost), expense_account_code: l.acct, tax_code: l.tax || undefined })) };
   const edit = BF.editId;
   apiAct(() => edit ? API.put('/accounting/bills/' + edit, body) : API.post('/accounting/bills', body), { reload: ['bills', 'vendors', 'approvals', 'journals'], ok: edit ? 'Bill resubmitted for approval' : 'Bill saved. Another officer must approve it.' }).then(r => { if (r) { closeAllOverlays(); } });
 };
@@ -117,7 +118,7 @@ async function openBill(id) {
   }, { wide: true });
 }
 const afterBill = id => r => { if (r) loadBillDetail(id).then(refreshOverlays).catch(() => { }); };
-ACT['bill.revise'] = el => { const b = DB.get('bills', el.dataset.id); closeAllOverlays(); openBillForm({ editId: b.id, vendorId: b.vendorId, vinv: b.vinv, desc: b.desc, date: b.date, due: b.due, vat: b.vat > 0, lines: (b.lines || []).map(l => ({ desc: l.description, qty: Number(l.quantity), cost: naira(l.unit_cost_kobo), acct: l.expense_account_code })) }); };
+ACT['bill.revise'] = el => { const b = DB.get('bills', el.dataset.id); closeAllOverlays(); openBillForm({ editId: b.id, vendorId: b.vendorId, vinv: b.vinv, desc: b.desc, date: b.date, due: b.due, vat: b.vat > 0, lines: (b.lines || []).map(l => ({ desc: l.description, qty: Number(l.quantity), cost: naira(l.unit_cost_kobo), acct: l.expense_account_code, tax: l.tax_code || '' })) }); };
 ACT['bill.void'] = el => askText('Void bill', 'Why is this bill being voided?', n => { apiAct(() => API.post('/accounting/bills/' + el.dataset.id + '/void', { reason: n }), { reload: ['bills', 'vendors'], ok: 'Bill voided' }).then(afterBill(el.dataset.id)); }, { submit: 'Void bill' });
 function payForm(title, b, submit, onSubmit, withDate) {
   const banks = bankOptions(); if (!banks.length) return toast('Add a bank account on the Bank tab first.', 'warn');

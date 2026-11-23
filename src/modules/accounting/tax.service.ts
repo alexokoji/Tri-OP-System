@@ -1,4 +1,6 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { FilesService } from '../../platform/files/files.service';
+import { PolicyService } from '../../platform/rbac/policy.service';
+import { ConflictException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
@@ -18,8 +20,10 @@ const monthsBack = (n: number, from = today().slice(0, 7)) => {
 
 /** VAT and WHT (ACC-06): computed from the company's transactions at the company's rates, scheduled by month, and tracked through remittance. */
 @Injectable()
-export class TaxService {
-  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private setup: AccountingSetupService) {}
+export class TaxService implements OnModuleInit {
+  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private setup: AccountingSetupService, private files: FilesService, private policy: PolicyService) {}
+
+  onModuleInit() { this.files.registerOwner('tax_remittance', async (u) => this.policy.can(u, 'accounting', 'view')); }
 
   async settings() {
     const r = await this.setup.rates();
@@ -109,13 +113,14 @@ export class TaxService {
    * VAT: input VAT is cleared (credited), output VAT is cleared, and the net goes to the bank. When the invoices do not carry a VAT amount, their income was
    * posted including VAT, so the output VAT is taken out of other income (4100) here; when they do, finance has already put it in the VAT payable account.
    */
-  async remit(id: string, input: { reference: string; remitted_on: string; bank_account_id: string }, user: AuthUser) {
+  async remit(id: string, input: { reference: string; remitted_on: string; bank_account_id: string; receipt_file?: string }, user: AuthUser) {
     const r = await this.db.one(`SELECT * FROM tax_remittances WHERE id = $1 FOR UPDATE`, [id]);
     if (!r) throw new NotFoundException('Remittance not found');
     if (r.status === 'remitted') throw new ConflictException('This remittance has already been recorded');
     const bank = await this.db.one(`SELECT * FROM bank_accounts WHERE id = $1 AND active`, [input.bank_account_id]);
     if (!bank) throw new NotFoundException('Bank account not found');
     if (input.remitted_on < monthStart(r.period_month)) throw new UnprocessableEntityException('The payment date cannot be before the month the tax relates to');
+    const receiptId = input.receipt_file ? (await this.files.attach(input.receipt_file, 'tax_remittance', id, user)).id : null;          // the filing receipt stays with the record
     const d = r.details ?? {};
     const lines: any[] = [];
     if (r.tax_type === 'WHT') {
@@ -128,8 +133,8 @@ export class TaxService {
     }
     const { journal } = await this.ledger.post({ date: input.remitted_on, memo: `${r.tax_type} remittance for ${r.period_month} (${input.reference})`, sourceType: 'tax_remittance', sourceId: id, lines });
     const row = await this.db.one(
-      `UPDATE tax_remittances SET status = 'remitted', reference = $2, remitted_on = $3, bank_account_id = $4, journal_id = $5, remitted_by = $6 WHERE id = $1 RETURNING *`,
-      [id, input.reference, input.remitted_on, bank.id, journal.id, user.id]);
+      `UPDATE tax_remittances SET status = 'remitted', reference = $2, remitted_on = $3, bank_account_id = $4, journal_id = $5, remitted_by = $6, receipt_file_id = $7 WHERE id = $1 RETURNING *`,
+      [id, input.reference, input.remitted_on, bank.id, journal.id, user.id, receiptId]);
     await this.audit.record({ action: 'tax_remittance.remitted', entity: 'tax_remittance', entityId: id, after: { tax_type: r.tax_type, month: r.period_month, amount_kobo: r.amount_kobo, reference: input.reference, journal_no: journal.journal_no } });
     return { ...row, journal_no: journal.journal_no };
   }

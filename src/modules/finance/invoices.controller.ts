@@ -8,7 +8,7 @@ import { Can, CurrentUser } from '../../platform/auth/decorators';
 import { InvoicesService } from './invoices.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
-const line = z.object({ description: z.string().trim().min(1, 'Describe the line').max(300), quantity: z.number().positive().max(1_000_000).default(1), unit_price_kobo: z.number().int().min(0) });
+const line = z.object({ description: z.string().trim().min(1, 'Describe the line').max(300), quantity: z.number().positive().max(1_000_000).default(1), unit_price_kobo: z.number().int().min(0), tax_code: z.string().trim().min(2).max(40).optional() });
 const base = {
   customer_name: z.string().trim().min(2, 'Enter the customer').max(200), customer_ref: z.string().trim().max(120).nullish(),
   income_type: z.enum(['facility_management', 'consultancy', 'rent', 'other']), description: z.string().max(2000).nullish(),

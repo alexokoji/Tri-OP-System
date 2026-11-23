@@ -85,13 +85,22 @@ ACT['pack.open'] = () => {
     { n: 'format', l: 'Format', t: 'radio', o: [['pdf', 'One PDF'], ['xlsx', 'One Excel workbook'], ['both', 'Both (ZIP)']] }],
     onSubmit: v => {
       const period = { kind: v.kind, month: v.month, quarter: v.quarter, from: v.from || undefined, to: v.to || undefined };
-      toast('Building the pack. This can take a moment.');
-      apiAct(() => API.post('/accounting/reports/pack', { period, compare: v.compare, estate_id: v.estate || undefined, include: v.include, comments: v.comments || undefined, format: v.format }), { reload: ['rdPacks'], ok: 'The management pack is ready' }).then(r => { if (r) rdPackReady(r); });
+      apiAct(() => API.post('/accounting/reports/pack', { period, compare: v.compare, estate_id: v.estate || undefined, include: v.include, comments: v.comments || undefined, format: v.format }), { reload: ['rdPacks'], ok: 'Building the pack in the background. You can keep working; you will be notified when it is ready.' }).then(r => { if (r && r.id) rdWatchPack(r.id); });
     } });
 };
+/* The pack is built on the server in the background: look every few seconds and open the result when it is done. */
+function rdWatchPack(id, n) {
+  n = n || 0; if (n > 60) return;
+  setTimeout(async () => {
+    let p; try { p = ((await API.get('/accounting/reports/packs')).data || []).find(x => x.id === id); } catch (e) { return rdWatchPack(id, n + 1); }
+    if (!p || p.status === 'building') return rdWatchPack(id, n + 1);
+    DB.invalidate(['rdPacks']); try { await refresh(); } catch (e) { }
+    if (p.status === 'ready') rdPackReady(p); else toast('The pack could not be built: ' + (p.error || 'unknown error'), 'bad');
+  }, 3000);
+}
 function rdPackReady(p) {
   const bad = p.checks.filter(c => !c.ok);
-  openModal({ title: 'Management pack ready', body: `<p><b>${esc(p.file_name)}</b> · ${esc(p.period)} · saved as version ${p.version}</p>${bad.length ? `<div class="alert bad" style="margin:10px 0"><span><b>${bad.length} accuracy check${bad.length === 1 ? '' : 's'} did not pass.</b> The pack is still produced; please review before it goes out.<ul style="margin:6px 0 0 16px">${bad.slice(0, 8).map(c => `<li>${esc(c.label)}: ${esc(c.detail)}</li>`).join('')}</ul></span></div>` : '<div class="alert ok" style="margin:10px 0">All accuracy checks passed: the trial balance and balance sheet balance, and the agings agree with their control accounts.</div>'}`,
+  openModal({ title: 'Management pack ready', body: `<p><b>${esc(p.file_name)}</b> · ${esc(p.period)} · saved as version ${p.version}${p.library_doc_id ? ' · a copy is in your Documents library' : ''}</p>${bad.length ? `<div class="alert bad" style="margin:10px 0"><span><b>${bad.length} accuracy check${bad.length === 1 ? '' : 's'} did not pass.</b> The pack is still produced; please review before it goes out.<ul style="margin:6px 0 0 16px">${bad.slice(0, 8).map(c => `<li>${esc(c.label)}: ${esc(c.detail)}</li>`).join('')}</ul></span></div>` : '<div class="alert ok" style="margin:10px 0">All accuracy checks passed: the trial balance and balance sheet balance, and the agings agree with their control accounts.</div>'}`,
     foot: `<button class="btn" data-act="ov.close">Close</button>${[['pdf_url', 'PDF'], ['xlsx_url', 'Excel'], ['zip_url', 'ZIP']].filter(([k]) => p[k]).map(([k, l]) => `<button class="btn primary" data-act="rd.file" data-url="${esc(p[k])}" data-name="${esc(p.file_name + '.' + (l === 'Excel' ? 'xlsx' : l.toLowerCase()))}">${icon('download', 'sm')} ${l}</button>`).join('')}` });
 }
 ACT['rd.file'] = el => rdSave(el.dataset.url, {}, el.dataset.name);
@@ -99,7 +108,7 @@ function rdPackPage() {
   const packs = DB.q('rdPacks');
   return `<div class="alert info" style="margin-bottom:12px">Download All builds the management accounts in one PDF, one Excel workbook, or both in a ZIP. Each pack is saved with a version number below. Before it is built the system checks that the trial balance and balance sheet balance and that the agings agree with their control accounts.</div>` +
     fxTable({ id: 'rdpacks', title: 'Management packs', rows: () => DB.q('rdPacks'), ph: 'Search packs', sort: { k: 'created', dir: -1 }, empty: 'No pack has been built yet.', tools: perm('accounting', 'export') ? `<button class="btn sm primary" data-act="pack.open">${icon('download', 'sm')} Download All</button>` : '',
-      cols: [{ k: 'file_name', l: 'Pack' }, { k: 'period', l: 'Period' }, { k: 'created', l: 'Built', r: p => fmtDate(day(p.created_at)) + '<div class="small muted">' + esc(p.created_by_name || '') + '</div>', x: p => p.created_at }, { k: 'failed_checks', l: 'Checks', r: p => p.failed_checks ? spill(p.failed_checks + ' did not pass', 'bad') : spill('All passed', 'ok') },
+      cols: [{ k: 'file_name', l: 'Pack' }, { k: 'period', l: 'Period' }, { k: 'created', l: 'Built', r: p => fmtDate(day(p.created_at)) + '<div class="small muted">' + esc(p.created_by_name || '') + '</div>', x: p => p.created_at }, { k: 'failed_checks', l: 'Checks', r: p => p.status === 'building' ? spill('Building…', 'warn') : p.status === 'failed' ? spill('Failed', 'bad') + `<div class="small muted">${esc(p.error || '')}</div>` : p.failed_checks ? spill(p.failed_checks + ' did not pass', 'bad') : spill('All passed', 'ok') },
         { k: 'a', l: '', r: p => [['pdf_url', 'PDF'], ['xlsx_url', 'Excel'], ['zip_url', 'ZIP']].filter(([k]) => p[k]).map(([k, l]) => `<button class="btn sm" data-act="rd.file" data-url="${esc(p[k])}" data-name="${esc(p.file_name)}.${l === 'Excel' ? 'xlsx' : l.toLowerCase()}">${l}</button>`).join(' ') }] }, { ic: 'download', pill: fxCount(packs.length, 'pack', 'packs') });
 }
 

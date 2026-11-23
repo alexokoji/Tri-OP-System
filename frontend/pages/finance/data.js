@@ -56,7 +56,7 @@ COLL.invoices = async () => {
 };
 function invoiceDetail(d) {
   return {
-    lines: d.lines.map(l => ({ seq: l.seq, desc: l.description, qty: Number(l.quantity), unit: naira(l.unit_price_kobo), amount: naira(l.amount_kobo) })),
+    lines: d.lines.map(l => ({ seq: l.seq, desc: l.description, qty: Number(l.quantity), unit: naira(l.unit_price_kobo), amount: naira(l.amount_kobo), tax: l.tax_code || '' })),
     payments: d.payments.map(p => ({ id: p.id, amount: naira(p.amount_kobo), method: capWords(p.method), date: day(p.paid_on), ref: p.reference || '', note: p.note || '', status: p.status, reason: p.reject_reason || '', receipt: p.receipt_no || '', by: p.recorded_by_name || '', approvalId: p.approval_id || '', proof: p.proof_url || '' })),
     journal: d.journal_no || '',
   };
@@ -116,7 +116,7 @@ COLL.webhooks = async () => {
 NEEDS.finance = (parts) => {
   const tab = parts[0] || 'confirm'; const base = ['payments', 'sales', 'clients'];
   return base.concat({
-    confirm: ['plots'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals'], invoices: ['invoices', 'approvals'],
+    confirm: ['plots'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
     expenses: ['expenses', 'approvals', 'expLimits'], claims: xpNeeds(parts[1]), budgets: ['budgets', 'budChanges', 'approvals'], reports: ['accounts', 'journals', 'commissions', 'realtors'], tripay: ['webhooks', 'journals'],
   }[tab] || []);
 };

@@ -203,6 +203,12 @@ export class AccountingFoundationService {
     return { journal: r.journal, difference_to_3900_kobo: diff, ...(await this.openingStatus()) };
   }
 
+  /** Principal of loan instalments still unpaid on a date and due within the next twelve months (or already overdue). */
+  async loanCurrentPortion(asAt: string) {
+    const r = await this.db.one<{ n: string }>(`SELECT coalesce(sum(principal_kobo), 0)::bigint AS n FROM loan_installments WHERE (paid_on IS NULL OR paid_on > $1::date) AND due_date <= ($1::date + interval '12 months')`, [asAt]);
+    return Number(r!.n);
+  }
+
   /** Every asset account with its balance on a date, grouped the way the balance sheet groups them (specification 12.1). */
   async assetsOverview(asAt: string) {
     const rows = (await this.balances(asAt)).filter((r) => r.type === 'asset');
@@ -307,7 +313,9 @@ export class AccountingFoundationService {
       const other = bal((r) => r.type === 'asset' && !['fixed_asset', 'accumulated_depreciation', 'bank', 'cash', 'receivable', 'prepayment', 'tax'].includes(r.sub_type ?? '') && !['1200', '1210'].includes(r.code));
       const currentAssets = Object.values(cur).reduce((s, v) => s + v, 0) + other;
       const lia = (pred: (r: Row) => boolean) => bal((r) => r.type === 'liability' && pred(r));
-      const nonCurrentLia = lia((r) => r.code >= '2500'), curLia = {
+      const loanBal = lia((r) => r.code >= '2500'); const loanCur = Math.min(loanBal, await this.loanCurrentPortion(d));       // the instalments due within twelve months of the date are current
+      const nonCurrentLia = loanBal - loanCur, curLia = {
+        loan_current: loanCur,
         payables: lia((r) => r.code === '2010'), deposits: lia((r) => r.code === '2030'), accruals: lia((r) => r.code === '2020'), commission: lia((r) => r.code === '2040'),
         vat_wht: lia((r) => ['2100', '2110'].includes(r.code)), income_tax: lia((r) => r.code === '2140'), other: lia((r) => r.code < '2500' && !['2010', '2030', '2020', '2040', '2100', '2110', '2140'].includes(r.code)) };
       const currentLia = Object.values(curLia).reduce((s, v) => s + v, 0);

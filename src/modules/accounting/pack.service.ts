@@ -7,6 +7,8 @@ import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { FilesService } from '../../platform/files/files.service';
+import { NotificationsService } from '../../platform/notifications/notifications.service';
+import { DocumentsService } from '../workspace/documents.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { AccountingFoundationService } from './foundation.service';
 import { ReportDoc, drawReport, fileName, renderPdf, renderXlsx, signoffLines, stampFooters, Frame } from './report-doc';
@@ -27,7 +29,7 @@ export interface PackInput { period: { kind: 'month' | 'quarter' | 'ytd' | 'cust
 /** The management pack (specification section 21): the selected reports in one PDF, one Excel workbook, or both in a ZIP, with accuracy checks and a saved, versioned copy. */
 @Injectable()
 export class PackService implements OnModuleInit {
-  constructor(private db: DbService, private reports: ReportsService, private foundation: AccountingFoundationService, private files: FilesService, private policy: PolicyService, private audit: AuditService) {}
+  constructor(private db: DbService, private reports: ReportsService, private foundation: AccountingFoundationService, private files: FilesService, private policy: PolicyService, private audit: AuditService, private documents: DocumentsService, private notifications: NotificationsService) {}
 
   onModuleInit() { this.files.registerOwner('accounting_pack', async (u) => this.policy.can(u, 'accounting', 'view')); }
 
@@ -47,40 +49,65 @@ export class PackService implements OnModuleInit {
     return { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10), label: `${fy.label.replace('FY', 'FY ')} Q${q[2]}` };
   }
 
+  /** Starts a pack and returns at once: it is built in the background, saved to Documents, and the person is told when it is ready. */
   async build(input: PackInput, user: AuthUser) {
-    const per = await this.resolvePeriod(input.period); const include = new Set(input.include?.length ? input.include : DEFAULT_ON); const format = input.format ?? 'both';
-    const base: ReportParams = { from: per.from, to: per.to, as_at: per.to, compare: input.compare ?? 'last_year', estate_id: input.estate_id };
-    const docs: { section: string; doc: ReportDoc }[] = []; const checks: { label: string; ok: boolean; detail: string }[] = [];
-    for (const s of PACK_SECTIONS) {
-      if (!include.has(s.key) || s.key === 'cover') continue;
-      if (s.key === 'bank_reconciliation') {
-        const banks = await this.db.rows<any>(`SELECT code FROM accounts WHERE active AND sub_type = 'bank' ORDER BY code`);
-        for (const b of banks) docs.push({ section: s.key, doc: await this.reports.build('bank_reconciliation', { ...base, bank_code: b.code }) });
-        continue;
-      }
-      for (const key of s.reports) docs.push({ section: s.key, doc: await this.reports.build(key, base) });
-    }
-    for (const d of docs) for (const c of d.doc.checks ?? []) checks.push({ ...c, label: `${d.doc.title}: ${c.label}` });
-    const company = (await this.db.one<any>(`SELECT name FROM companies WHERE id = $1`, [this.db.companyId]))!.name;
-    const frame: Frame = { company, generatedBy: user.fullName ?? 'TriOp', generatedAt: new Date() };
-    const all = docs.map((d) => d.doc); const tail = per.label.replace(/[^0-9A-Za-z-]+/g, '-');
+    const per = await this.resolvePeriod(input.period); const format = input.format ?? 'both';
     const version = ((await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM report_packs WHERE from_date = $1 AND to_date = $2`, [per.from, per.to]))!.n) + 1;
-    const name = `Triconna_ManagementPack_${tail}`; const stamp = `v${version}`;
-    const out: { pdf?: Buffer; xlsx?: Buffer; zip?: Buffer } = {};
-    if (format !== 'xlsx') out.pdf = await this.pdf(all, frame, per, input.comments, checks, include);
-    if (format !== 'pdf') out.xlsx = await this.xlsx(all, frame, per, input.comments, checks);
-    if (format === 'both') out.zip = await this.zip([[`${name}.pdf`, out.pdf!], [`${name}.xlsx`, out.xlsx!]]);
-    const row = await this.db.one<any>(`INSERT INTO report_packs (company_id, version, name, period_label, from_date, to_date, params, checks, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [this.db.companyId, version, name, per.label, per.from, per.to, JSON.stringify({ ...input, resolved: per }), JSON.stringify(checks), user.id]);
-    const save = async (buf: Buffer | undefined, ext: string, col: string) => {
-      if (!buf) return null;
-      const up = await this.files.upload(user, { originalname: `${name}_${stamp}.${ext}`, buffer: buf, size: buf.length }, 'management_pack');
-      await this.files.attach(up.ref, 'accounting_pack', row.id, user);
-      await this.db.query(`UPDATE report_packs SET ${col} = $2 WHERE id = $1`, [row.id, up.id]); return up.id;
-    };
-    await save(out.pdf, 'pdf', 'pdf_file_id'); await save(out.xlsx, 'xlsx', 'xlsx_file_id'); await save(out.zip, 'zip', 'zip_file_id');
-    await this.audit.record({ action: 'pack.generated', entity: 'report_pack', entityId: row.id, meta: { period: per.label, version, reports: all.length, failed_checks: checks.filter((c) => !c.ok).length, by: user.id } });
+    const name = `Triconna_ManagementPack_${per.label.replace(/[^0-9A-Za-z-]+/g, '-')}`;
+    const row = await this.db.one<any>(`INSERT INTO report_packs (company_id, version, name, period_label, from_date, to_date, params, checks, status, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,'[]','building',$8) RETURNING id`,
+      [this.db.companyId, version, name, per.label, per.from, per.to, JSON.stringify({ ...input, format, resolved: per }), user.id]);
+    const companyId = this.db.companyId;
+    // the request's own transaction commits first; the build then runs on its own
+    setTimeout(() => { void this.run(companyId, row.id, input, per, version, name, format, user); }, 150);
+    await this.audit.record({ action: 'pack.requested', entity: 'report_pack', entityId: row.id, meta: { period: per.label, version, by: user.id } });
     return this.get(row.id);
+  }
+
+  private async run(companyId: string, id: string, input: PackInput, per: { from: string; to: string; label: string }, version: number, name: string, format: string, user: AuthUser) {
+    try {
+      await this.db.runInTenant(companyId, user.id, async () => {
+        for (let i = 0; i < 40 && !(await this.db.one(`SELECT 1 FROM report_packs WHERE id = $1`, [id])); i++) await new Promise((r) => setTimeout(r, 100));
+        const include = new Set(input.include?.length ? input.include : DEFAULT_ON);
+        const base: ReportParams = { from: per.from, to: per.to, as_at: per.to, compare: input.compare ?? 'last_year', estate_id: input.estate_id };
+        const docs: ReportDoc[] = []; const checks: { label: string; ok: boolean; detail: string }[] = [];
+        for (const s of PACK_SECTIONS) {
+          if (!include.has(s.key) || s.key === 'cover') continue;
+          if (s.key === 'bank_reconciliation') { for (const b of await this.db.rows<any>(`SELECT code FROM accounts WHERE active AND sub_type = 'bank' ORDER BY code`)) docs.push(await this.reports.build('bank_reconciliation', { ...base, bank_code: b.code })); continue; }
+          for (const key of s.reports) docs.push(await this.reports.build(key, base));
+        }
+        for (const d of docs) for (const c of d.checks ?? []) checks.push({ ...c, label: `${d.title}: ${c.label}` });
+        const company = (await this.db.one<any>(`SELECT name FROM companies WHERE id = $1`, [companyId]))!.name;
+        const frame: Frame = { company, generatedBy: user.fullName ?? 'TriOp', generatedAt: new Date() };
+        const out: { pdf?: Buffer; xlsx?: Buffer; zip?: Buffer } = {};
+        if (format !== 'xlsx') out.pdf = await this.pdf(docs, frame, per, input.comments, checks, include);
+        if (format !== 'pdf') out.xlsx = await this.xlsx(docs, frame, per, input.comments, checks);
+        if (format === 'both') out.zip = await this.zip([[`${name}.pdf`, out.pdf!], [`${name}.xlsx`, out.xlsx!]]);
+        const stamp = `v${version}`;
+        const save = async (buf: Buffer | undefined, ext: string, col: string) => {
+          if (!buf) return;
+          const up = await this.files.upload(user, { originalname: `${name}_${stamp}.${ext}`, buffer: buf, size: buf.length }, 'management_pack');
+          await this.files.attach(up.ref, 'accounting_pack', id, user);
+          await this.db.query(`UPDATE report_packs SET ${col} = $2 WHERE id = $1`, [id, up.id]);
+        };
+        await save(out.pdf, 'pdf', 'pdf_file_id'); await save(out.xlsx, 'xlsx', 'xlsx_file_id'); await save(out.zip, 'zip', 'zip_file_id');
+        // a copy in Documents, restricted to the person who asked for it, with the version number in its title
+        let libId: string | null = null;
+        const main = out.pdf ?? out.xlsx ?? out.zip!; const ext = out.pdf ? 'pdf' : out.xlsx ? 'xlsx' : 'zip';
+        try {
+          const copy = await this.files.upload(user, { originalname: `${name}_${stamp}.${ext}`, buffer: main, size: main.length }, 'library');
+          const doc: any = await this.documents.create({ title: `Management Accounts ${per.label} (${stamp})`, description: `Management pack for ${per.from} to ${per.to}`, category: 'Management accounts', access: 'restricted', file_ref: copy.ref, department_ids: [], user_ids: [user.id] } as any, user);
+          libId = doc?.id ?? null;
+        } catch { libId = null; }
+        await this.db.query(`UPDATE report_packs SET status = 'ready', checks = $2, library_doc_id = $3 WHERE id = $1`, [id, JSON.stringify(checks), libId]);
+        await this.audit.record({ action: 'pack.generated', entity: 'report_pack', entityId: id, meta: { period: per.label, version, reports: docs.length, failed_checks: checks.filter((c) => !c.ok).length, by: user.id } });
+        await this.notifications.notify([user.id], { type: 'pack.ready', title: `Management pack ${per.label} (${stamp}) is ready`, body: checks.some((c) => !c.ok) ? `${checks.filter((c) => !c.ok).length} accuracy check(s) did not pass.` : 'All accuracy checks passed.', link: { pack_id: id } });
+      });
+    } catch (e: any) {
+      await this.db.runInTenant(companyId, user.id, async () => {
+        await this.db.query(`UPDATE report_packs SET status = 'failed', error = $2 WHERE id = $1`, [id, String(e?.message ?? e).slice(0, 500)]);
+        await this.notifications.notify([user.id], { type: 'pack.failed', title: `Management pack ${per.label} could not be built`, body: String(e?.message ?? e).slice(0, 200), link: { pack_id: id } });
+      }).catch(() => undefined);
+    }
   }
 
   private async pdf(docs: ReportDoc[], frame: Frame, per: { from: string; to: string; label: string }, comments: string | undefined, checks: any[], include: Set<string>): Promise<Buffer> {
@@ -129,7 +156,7 @@ export class PackService implements OnModuleInit {
   async get(id: string) { const p = await this.db.one<any>(`SELECT p.*, u.full_name AS created_by_name FROM report_packs p LEFT JOIN users u ON u.id = p.created_by WHERE p.id = $1`, [id]); if (!p) throw new NotFoundException('Pack not found'); return this.shape(p); }
   private shape(p: any) {
     const link = (id: string | null) => (id ? `/files/${id}/download` : null);
-    return { id: p.id, version: p.version, name: p.name, period: p.period_label, from: String(p.from_date).slice(0, 10), to: String(p.to_date).slice(0, 10), created_at: p.created_at, created_by_name: p.created_by_name, checks: p.checks, failed_checks: (p.checks as any[]).filter((c) => !c.ok).length, pdf_url: link(p.pdf_file_id), xlsx_url: link(p.xlsx_file_id), zip_url: link(p.zip_file_id), file_name: `${p.name}_v${p.version}` };
+    return { id: p.id, status: p.status, error: p.error, library_doc_id: p.library_doc_id, version: p.version, name: p.name, period: p.period_label, from: String(p.from_date).slice(0, 10), to: String(p.to_date).slice(0, 10), created_at: p.created_at, created_by_name: p.created_by_name, checks: p.checks, failed_checks: (p.checks as any[]).filter((c) => !c.ok).length, pdf_url: link(p.pdf_file_id), xlsx_url: link(p.xlsx_file_id), zip_url: link(p.zip_file_id), file_name: `${p.name}_v${p.version}` };
   }
 }
 void fileName; void renderPdf;

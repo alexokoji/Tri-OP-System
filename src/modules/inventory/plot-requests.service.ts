@@ -82,7 +82,7 @@ export class PlotRequestsService implements OnModuleInit {
   }
 
   /** Raises a request and sends it for approval. Validates everything that can already be known, so approvers only see requests that can be applied. */
-  async create(saleId: string, dto: { type: RequestType; reason: string; to_client_id?: string; plan_ref?: string; refund_kobo?: number; release_plot?: boolean }, user: Pick<AuthUser, 'id'>) {
+  async create(saleId: string, dto: { type: RequestType; reason: string; to_client_id?: string; plan_ref?: string; refund_kobo?: number; charges_kobo?: number; refund_from_code?: string; release_plot?: boolean }, user: Pick<AuthUser, 'id'>) {
     const sale = await this.db.one(
       `SELECT s.*, c.name AS client_name, p.plot_number, p.estate_id, e.name AS estate_name FROM sales s JOIN clients c ON c.id = s.client_id
          JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id WHERE s.id = $1 FOR UPDATE OF s`, [saleId]);
@@ -105,16 +105,20 @@ export class PlotRequestsService implements OnModuleInit {
       if (sale.price_kobo - sale.paid_kobo <= 0) throw new ConflictException('This sale is fully paid, so there is nothing to restructure');
       title = `Restructure ${sale.sale_no} to ${plan.name}`;
     } else {
-      refund = dto.refund_kobo ?? 0;
+      const charges = dto.charges_kobo ?? 0;
+      if (charges > sale.paid_kobo) throw new UnprocessableEntityException('The charges cannot be more than the client has paid');
+      refund = dto.refund_kobo ?? sale.paid_kobo - charges;                       // the refund is what was paid, less the charges the contract allows
       if (refund > sale.paid_kobo) throw new UnprocessableEntityException('The refund cannot be more than the client has paid');
+      if (refund + charges > sale.paid_kobo) throw new UnprocessableEntityException('The refund and the charges together cannot be more than the client has paid');
+      if (dto.refund_from_code) { const b = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [dto.refund_from_code]); if (!b || b.sub_type !== 'bank') throw new UnprocessableEntityException('Choose a bank account for the refund'); }
       title = `Revoke ${sale.sale_no}`;
     }
 
     const requestNo = await this.numbering.next('sale_request', 'PRQ');
     const row = await this.db.one(
-      `INSERT INTO sale_requests (company_id, request_no, sale_id, type, reason, to_client_id, new_plan_ref, new_plan_name, refund_kobo, release_plot, requested_by, letter_type)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [this.db.companyId, requestNo, saleId, dto.type, dto.reason, toClient?.id ?? null, plan?.plan_ref ?? null, plan?.name ?? null, refund, dto.release_plot ?? true, user.id, LETTER[dto.type]]);
+      `INSERT INTO sale_requests (company_id, request_no, sale_id, type, reason, to_client_id, new_plan_ref, new_plan_name, refund_kobo, release_plot, requested_by, letter_type, charges_kobo, refund_from_code)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [this.db.companyId, requestNo, saleId, dto.type, dto.reason, toClient?.id ?? null, plan?.plan_ref ?? null, plan?.name ?? null, refund, dto.release_plot ?? true, user.id, LETTER[dto.type], dto.type === 'revocation' ? (dto.charges_kobo ?? 0) : 0, dto.refund_from_code ?? null]);
     await this.ensureChains(dto.type);
     const ap = await this.approvals.submit({
       docType: dto.type, docId: saleId, title, amountKobo: refund,
@@ -203,11 +207,11 @@ export class PlotRequestsService implements OnModuleInit {
   private async applyRevocation(r: any, sale: any) {
     const refund = r.refund_kobo as number;
     if (refund > sale.paid_kobo) throw new UnprocessableEntityException('The refund is more than the client has paid');
-    const outstanding = sale.price_kobo - sale.paid_kobo;
-    // the unpaid part of the receivable is written off; the refund leaves the bank. What the client paid beyond the refund stays as income.
+    const outstanding = sale.price_kobo - sale.paid_kobo; const charges = Number(r.charges_kobo ?? 0); const bank = r.refund_from_code ?? '1010';
+    // the unpaid part of the receivable is written off; the refund leaves the bank; the contract's charges are kept as other income. What the client paid beyond that stays as income.
     if (!sale.recognised_at) {
       // never recognised: the client's money is a deposit, so the refund leaves the deposit account and what is kept becomes income
-      await this.receivables.revokeUnrecognised(sale, refund, r.id);
+      await this.receivables.revokeUnrecognised(sale, refund, r.id, { charges, bank });
     } else {
       if (outstanding > 0) {
         await this.ledger.post({ date: today(), memo: `Revocation ${sale.sale_no}: reverse outstanding receivable`, sourceType: 'sale_revocation', sourceId: r.id,
@@ -215,7 +219,15 @@ export class PlotRequestsService implements OnModuleInit {
       }
       if (refund > 0) {
         await this.ledger.post({ date: today(), memo: `Refund ${sale.sale_no}`, sourceType: 'sale_refund', sourceId: r.id,
-          lines: [{ account_code: '4010', debit_kobo: refund }, { account_code: '1010', credit_kobo: refund }] });
+          lines: [{ account_code: '4010', debit_kobo: refund }, { account_code: bank, credit_kobo: refund }] });
+      }
+      if (charges > 0) {
+        await this.ledger.post({ date: today(), memo: `Cancellation charges ${sale.sale_no}`, sourceType: 'sale_charges', sourceId: r.id, lines: [{ account_code: '4010', debit_kobo: charges }, { account_code: '4030', credit_kobo: charges }] });
+      }
+      // the plot goes back into inventory at the cost that was taken out when it was sold
+      if (Number(sale.cost_posted_kobo) > 0) {
+        await this.ledger.post({ date: today(), memo: `Plot ${sale.plot_number} back in inventory (${sale.sale_no} revoked)`, sourceType: 'sale_cost_return', sourceId: r.id, lines: [{ account_code: '1200', debit_kobo: Number(sale.cost_posted_kobo), estate_id: sale.estate_id }, { account_code: '5010', credit_kobo: Number(sale.cost_posted_kobo), estate_id: sale.estate_id }] });
+        await this.db.query(`UPDATE sales SET cost_posted_kobo = 0 WHERE id = $1`, [sale.id]);
       }
     }
     await this.db.query(`UPDATE sales SET status = 'revoked' WHERE id = $1`, [sale.id]);
@@ -233,7 +245,7 @@ export class PlotRequestsService implements OnModuleInit {
       sale_ref: sale.sale_no, request_ref: r.request_no, plot: this.plotRef(sale), client: await this.partyOf(sale.client_id),
       paid_kobo: sale.paid_kobo, refund_kobo: refund, outstanding_written_off_kobo: outstanding, reason: r.reason, plot_released: released,
     }, `plot.revoked:${r.id}`);
-    return { refund_kobo: refund, outstanding_written_off_kobo: outstanding, plot_released: released };
+    return { refund_kobo: refund, charges_kobo: charges, outstanding_written_off_kobo: outstanding, plot_released: released };
   }
 
   /** Records that the letter for an applied request has been issued through the documents register (its code is kept on the request). */

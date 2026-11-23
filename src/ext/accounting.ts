@@ -16,7 +16,7 @@ export const providers: any[] = lazy(() => {
   const m = (f: string) => require(`../modules/accounting/${f}`);
   return [
     m('setup.service').AccountingSetupService, m('payables.service').PayablesService, m('bank.service').BankService, m('statements.service').StatementsService, m('close.service').CloseService,
-    m('tax.service').TaxService, m('payroll-journal.service').PayrollJournalService, m('assets.service').AssetsService, m('foundation.service').AccountingFoundationService, m('expenses.service').ExpensesService, m('treasury.service').TreasuryService, m('inventory-cost.service').InventoryCostService, m('liabilities.service').LiabilitiesService, m('reports.service').ReportsService, m('pack.service').PackService, require('../seed/accounting.seed').AccountingSeedService,
+    m('tax.service').TaxService, m('payroll-journal.service').PayrollJournalService, m('assets.service').AssetsService, m('foundation.service').AccountingFoundationService, m('expenses.service').ExpensesService, m('treasury.service').TreasuryService, m('inventory-cost.service').InventoryCostService, m('liabilities.service').LiabilitiesService, m('reports.service').ReportsService, m('client-docs.service').ClientDocsService, m('pack.service').PackService, require('../seed/accounting.seed').AccountingSeedService,
     // Listed ahead of the tenant interceptor, so the demo seed runs before a request's transaction opens
     { provide: APP_INTERCEPTOR, useClass: m('demo.interceptor').AccountingDemoInterceptor },
   ];
