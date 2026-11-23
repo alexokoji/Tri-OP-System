@@ -71,8 +71,8 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
   describe('period close', () => {
     let p1: any, p2: any;
     beforeAll(async () => {
-      await post('2025-01-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2010', credit_kobo: 1000 }], 'old-1');
-      await post('2025-02-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2010', credit_kobo: 1000 }], 'old-2');
+      await post('2025-01-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2020', credit_kobo: 1000 }], 'old-1');
+      await post('2025-02-15', [{ account_code: '6200', debit_kobo: 1000 }, { account_code: '2020', credit_kobo: 1000 }], 'old-2');
     });
     const periods = async () => (await c.get(F1, '/accounting/period-close')).body.data;
 
@@ -80,7 +80,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       p1 = (await periods()).find((p: any) => p.month === '2025-01'); p2 = (await periods()).find((p: any) => p.month === '2025-02');
       expect(p1).toMatchObject({ status: 'open', reopen_count: 0, pending_request: null });
       const cl = (await c.get(F1, `/accounting/period-close/${p1.id}/checklist`)).body;
-      expect(cl.items.map((i: any) => i.key)).toEqual(['payments', 'journals', 'bills', 'bank', 'depreciation', 'payroll', 'trial_balance', 'accruals', 'receivables', 'tax']);
+      expect(cl.items.map((i: any) => i.key)).toEqual(['payments', 'journals', 'bills', 'bank', 'depreciation', 'payroll', 'trial_balance', 'missing_proof', 'advances', 'plots_costed', 'controls', 'accruals', 'receivables', 'tax', 'pack']);
       expect(cl.items.filter((i: any) => i.kind === 'auto').every((i: any) => i.ok)).toBe(true);
       expect(cl.ready).toBe(false);
       expect((await c.get(SALES, `/accounting/period-close/${p1.id}/checklist`)).status).toBe(403);
@@ -88,7 +88,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
 
     it('turns an automatic check red when the books have an open item in the month', async () => {
       // a manual journal and a vendor bill waiting for approval, dated in the month
-      const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: '2025-02-20', memo: 'Accrual', lines: [{ account_code: '6200', debit_kobo: 500 }, { account_code: '2010', credit_kobo: 500 }] });
+      const mj = await c.post(F1, '/accounting/manual-journals', { entry_date: '2025-02-20', memo: 'Accrual', lines: [{ account_code: '6200', debit_kobo: 500 }, { account_code: '2020', credit_kobo: 500 }] });
       expect(mj.status).toBe(201);
       const v = (await c.get(F1, '/accounting/vendors')).body.data.find((x: any) => x.status === 'approved');
       const bill = await c.post(F1, '/accounting/bills', { vendor_id: v.id, description: 'Old bill', bill_date: '2025-02-10', lines: [{ description: 'x', unit_cost_kobo: 1000 }] });
@@ -114,6 +114,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(s1.body.items.find((i: any) => i.key === 'accruals')).toMatchObject({ ok: true, signed_by_name: 'Funke Finance', note: 'Reviewed' });
       expect((await c.post(F1, `/accounting/periods/${p1.id}/close`)).status).toBe(409);
       await c.post(F1, `/accounting/period-close/${p1.id}/checklist/receivables`, {});
+      await c.post(F1, `/accounting/period-close/${p1.id}/checklist/pack`, {});
       await c.post(F1, `/accounting/period-close/${p1.id}/checklist/tax`, {});
       await c.post(F1, `/accounting/period-close/${p1.id}/checklist/tax`, { signed: false });
       expect((await c.post(F1, `/accounting/periods/${p1.id}/close`)).status).toBe(409);                                  // an un-signed item blocks the close
@@ -128,7 +129,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     });
 
     it('refuses postings into a closed month', async () => {
-      await expect(post('2025-01-20', [{ account_code: '6200', debit_kobo: 100 }, { account_code: '2010', credit_kobo: 100 }], 'late-1')).rejects.toThrow(/closed/);
+      await expect(post('2025-01-20', [{ account_code: '6200', debit_kobo: 100 }, { account_code: '2020', credit_kobo: 100 }], 'late-1')).rejects.toThrow(/closed/);
     });
 
     it('lets a non-executive request a reopen, sends it to the executives, and reopens once approved', async () => {
@@ -154,6 +155,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
 
     it('records a rejected request, and an executive can still reopen directly with the reason logged', async () => {
       await c.post(F1, `/accounting/period-close/${p1.id}/checklist/tax`, {});            // already signed; harmless
+      await c.post(F1, `/accounting/period-close/${p1.id}/checklist/pack`, {});
       expect((await c.post(F1, `/accounting/periods/${p1.id}/close`)).status).toBe(201);
       const r = await c.post(F1, `/accounting/periods/${p1.id}/reopen-requests`, { reason: 'Second thoughts about a date' });
       expect((await c.post(COO, `/approvals/${r.body.approval_request_id}/reject`, {})).status).toBe(400);

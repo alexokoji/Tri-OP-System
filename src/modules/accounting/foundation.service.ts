@@ -219,6 +219,40 @@ export class AccountingFoundationService {
     return { as_at: asAt, groups, total_kobo: groups.reduce((s, x) => s + x.total_kobo, 0) };
   }
 
+  // ───────── year-end close (15.3) ─────────
+
+  /** Which financial years have been closed into retained earnings. */
+  async closedYears() {
+    return (await this.db.rows<any>(`SELECT source_id, journal_no, entry_date::text AS entry_date FROM journals WHERE source_type = 'year_end_close' ORDER BY entry_date`)).map((r) => ({ fy: Number(String(r.source_id).replace('FY', '')), journal_no: r.journal_no, date: r.entry_date }));
+  }
+
+  /**
+   * Moves a finished year's profit into 3020 Retained Earnings: every income and expense account is brought to zero by one journal dated the last day of the year, and
+   * the difference goes to retained earnings. The year's income statement leaves this journal out. Next year's income and expense accounts start at zero.
+   */
+  async closeYear(fyYear: number, userId: string) {
+    const fy = (await this.years()).find((y) => y.fy === fyYear);
+    if (!fy) throw new NotFoundException('That financial year has no postings');
+    if (fy.to >= today()) throw new ConflictException(`${fy.label} has not ended yet. The year can be closed after ${fy.to}.`);
+    if ((await this.closedYears()).some((y) => y.fy === fy.fy)) throw new ConflictException(`${fy.label} is already closed`);
+    const pending = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM manual_journals WHERE status = 'pending' AND entry_date BETWEEN $1 AND $2`, [fy.from, fy.to]))!.n;
+    if (pending) throw new ConflictException(`${pending} manual journal${pending === 1 ? ' is' : 's are'} still waiting for approval in ${fy.label}`);
+    const rows = await this.db.rows<any>(
+      `SELECT a.code, a.type, coalesce(sum(l.debit_kobo - l.credit_kobo), 0)::bigint AS net FROM accounts a JOIN journal_lines l ON l.account_id = a.id JOIN journals j ON j.id = l.journal_id
+        WHERE a.type IN ('income','expense') AND j.entry_date BETWEEN $1 AND $2 GROUP BY a.id HAVING coalesce(sum(l.debit_kobo - l.credit_kobo), 0) <> 0 ORDER BY a.code`, [fy.from, fy.to]);
+    if (!rows.length) throw new ConflictException(`There is no income or expense in ${fy.label} to close`);
+    const lines: any[] = []; let profit = 0;
+    for (const r of rows) {
+      const net = Number(r.net);                      // debit - credit: an expense is positive, income is negative
+      lines.push(net > 0 ? { account_code: r.code, credit_kobo: net, memo: `Close ${fy.label}` } : { account_code: r.code, debit_kobo: -net, memo: `Close ${fy.label}` });
+      profit -= net;
+    }
+    lines.push(profit >= 0 ? { account_code: '3020', credit_kobo: profit, memo: `Profit of ${fy.label}` } : { account_code: '3020', debit_kobo: -profit, memo: `Loss of ${fy.label}` });
+    const r = await this.ledger.post({ date: fy.to, memo: `Year-end close ${fy.label}: profit moved to retained earnings`, sourceType: 'year_end_close', sourceId: `FY${fy.fy}`, lines });
+    await this.audit.record({ action: 'year.closed', entity: 'journal', entityId: r.journal.id, meta: { fy: fy.label, profit_kobo: profit, accounts: rows.length, by: userId } });
+    return { fy: fy.fy, label: fy.label, profit_kobo: profit, journal: r.journal, accounts_closed: rows.length };
+  }
+
   // ───────── the three statements in the specified layout ─────────
 
   async trialBalance(asOf: string, o: { hide_zero?: boolean; estate_id?: string; department_id?: string } = {}) {
@@ -242,7 +276,7 @@ export class AccountingFoundationService {
       if (o.department_id) { p.push(o.department_id); tag.push(`l.department_id = $${p.length}`); }
       return this.db.rows<any>(
         `SELECT a.code, a.name, a.type, a.sub_type, coalesce(sum(l.credit_kobo - l.debit_kobo),0)::bigint AS net_kobo FROM accounts a JOIN journal_lines l ON l.account_id = a.id JOIN journals j ON j.id = l.journal_id
-          WHERE a.type IN ('income','expense') AND j.entry_date BETWEEN $1 AND $2 ${tag.length ? 'AND ' + tag.join(' AND ') : ''} GROUP BY a.id ORDER BY a.code`, p);
+          WHERE a.type IN ('income','expense') AND j.source_type <> 'year_end_close' AND j.entry_date BETWEEN $1 AND $2 ${tag.length ? 'AND ' + tag.join(' AND ') : ''} GROUP BY a.id ORDER BY a.code`, p);
     };
     const cur = await load(from, to); const cmp = o.compare_from && o.compare_to ? await load(o.compare_from, o.compare_to) : null;
     const amount = (r: any) => (r.type === 'income' ? Number(r.net_kobo) : -Number(r.net_kobo));

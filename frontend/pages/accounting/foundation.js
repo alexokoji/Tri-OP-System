@@ -104,13 +104,14 @@ function repColl(sub) {
   return accSpecColl(`tb:${r.to}:${r.hideZero}`, '/accounting/reports/trial-balance', { as_at: r.to, hide_zero: r.hideZero });
 }
 function accReports(sub) {
-  if (!['pnl', 'bs', 'tb'].includes(sub) || (UI.stmtGroup && SESS.groupWide)) return accStatements(sub);
+  if (!['pnl', 'bs', 'tb'].includes(sub)) return rdReport(sub);
+  if (UI.stmtGroup && SESS.groupWide) return accStatements(sub);
   const r = repState(); const k = repColl(sub); const R = DB.get(k, k); const co = esc(company().name);
-  const bar = `<div class="fx-seg">${seg(REP_TABS, sub, { base: 'accounting/statements' })}</div><div class="row wrap fx-bar">
+  const bar = `<div class="row wrap fx-bar">${rdPicker(sub)}
     ${sub === 'pnl' ? `<label class="chip">From <input type="date" value="${r.from}" data-on="rep.from"></label>` : ''}<label class="chip">${sub === 'pnl' ? 'To' : 'As at'} <input type="date" value="${r.to}" data-on="rep.to"></label>
     ${sub !== 'tb' ? `<label class="chip"><input type="checkbox" data-on="rep.cmp" ${r.cmp ? 'checked' : ''}> Compare</label>` : `<label class="chip"><input type="checkbox" data-on="rep.zero" ${r.hideZero ? 'checked' : ''}> Hide zero balances</label>`}
     ${r.cmp && sub !== 'tb' ? `${sub === 'pnl' ? `<label class="chip">With <input type="date" value="${r.cfrom}" data-on="rep.cfrom"></label>` : ''}<label class="chip">${sub === 'pnl' ? 'to' : 'Compared with'} <input type="date" value="${r.cto}" data-on="rep.cto"></label>` : ''}
-    <span class="sp"></span><button class="btn sm" data-act="rep.print">${icon('download', 'sm')} Print / save as PDF</button></div>`;
+    <span class="sp"></span><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="pdf">${icon('download', 'sm')} PDF</button><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="xlsx">${icon('download', 'sm')} Excel</button><button class="btn sm" data-act="rep.print">Print</button></div>`;
   if (!R) return bar + emptyState('The report could not be loaded.', 'list');
   const d = R.d; const head = t => `<div class="fx-cap"><b>${co}</b><div>${t}</div><div class="small muted">All amounts in Nigerian Naira (₦)</div></div>`;
   if (sub === 'tb') {

@@ -440,3 +440,4 @@ svg.line{width:100%;height:150px}
 .mk{position:absolute;transform:translate(-50%,-50%);min-width:30px;height:22px;border-radius:11px;font-size:10.5px;line-height:1;padding:0 6px;border:1.5px solid var(--surface);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.3);color:var(--ink);background:var(--surface)}
 .mk.available{background:var(--tea);border-color:var(--forest);color:var(--ever)}.mk.reserved{background:var(--warn-bg);border-color:var(--harvest)}.mk.allocated{background:var(--strong);color:#fff}.mk.paid{background:var(--forest);color:#fff}.mk.documented{background:var(--lawn);color:#fff}.mk.withheld{background:var(--fill)}.mk.revoked{background:var(--surface);color:var(--err)}
 
+.fx-seg{max-width:100%;overflow-x:auto;scrollbar-width:thin}

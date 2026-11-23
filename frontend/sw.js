@@ -3,7 +3,7 @@
    Only files under this folder (the interface itself) are handled. API calls, which live elsewhere on the server, always go to the network
    and are never cached, so no business data is stored by the worker. Files are fetched from the network first so a new release is picked up
    at once, with the last copy used when offline. */
-const CACHE = 'triop-shell-v51';
+const CACHE = 'triop-shell-v53';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'assets/css/app.css', 'assets/css/figma.css', 'assets/css/figma-dash.css', 'assets/css/figma-admin.css', 'assets/css/figma-sales.css', 'assets/css/figma-finance.css', 'assets/css/figma-work.css', 'assets/css/figma-people.css', 'assets/css/theme.css', 'assets/css/brand.css', 'assets/fonts/manrope-latin-wght-normal.woff2', 'assets/img/login-hero.jpg', 'assets/img/logo-full.png', 'assets/img/logo-mark.png', 'assets/icons/favicon-32.png', 'assets/icons/favicon-64.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

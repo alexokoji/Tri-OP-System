@@ -9,11 +9,15 @@ import { AssetsService } from './assets.service';
 import { BankService } from './bank.service';
 import { PayrollJournalService } from './payroll-journal.service';
 import { AccountingSetupService } from './setup.service';
+import { ExpensesService } from './expenses.service';
+import { ReportsService } from './reports.service';
+import { TreasuryService } from './treasury.service';
 
 export const MANUAL_ITEMS: { key: string; label: string }[] = [
   { key: 'accruals', label: 'Accruals and prepayments reviewed' },
   { key: 'receivables', label: 'Receivables and collections reviewed' },
   { key: 'tax', label: 'VAT and WHT for the month computed and on the remittance list' },
+  { key: 'pack', label: 'Management pack downloaded and approved' },
 ];
 
 export interface ChecklistItem { key: string; label: string; kind: 'auto' | 'manual'; ok: boolean; open: number; detail: string; signed_by?: string | null; signed_by_name?: string | null; signed_at?: string | null; note?: string | null }
@@ -24,6 +28,7 @@ export class CloseService implements OnModuleInit {
   constructor(
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService, private notifications: NotificationsService,
     private bank: BankService, private assets: AssetsService, private payroll: PayrollJournalService, private setup: AccountingSetupService,
+    private treasury: TreasuryService, private expenses: ExpensesService, private reports: ReportsService,
   ) {}
 
   onModuleInit() {
@@ -73,6 +78,10 @@ export class CloseService implements OnModuleInit {
     const deprDue = await this.assets.unposted(month);
     const payrollPending = await this.payroll.pendingFor(month);
     const tb = await this.ledger.trialBalance(p.end_date);
+    const missing = (await this.treasury.missingProof(p.start_date, p.end_date)).data.length;
+    const overdueAdvances = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM expense_requisitions r WHERE r.kind = 'cash_advance' AND r.status = 'paid' AND r.paid_at::date <= $1 AND (current_date - r.paid_at::date) > $2`, [p.end_date, (await this.expenses.rules()).advance_retire_days]))!.n;
+    const uncosted = (await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM sales s JOIN plots pl ON pl.id = s.plot_id WHERE s.recognised_at::date BETWEEN $1 AND $2 AND s.status IN ('active','completed') AND pl.cost_kobo IS NULL`, [p.start_date, p.end_date]))!.n;
+    const failedControls = (await this.reports.controlChecks(p.end_date)).filter((c) => !c.ok);
     const auto = (key: string, label: string, open: number, okText: string, openText: string): ChecklistItem => ({ key, label, kind: 'auto', ok: open === 0, open, detail: open === 0 ? okText : openText });
     const items: ChecklistItem[] = [
       auto('payments', 'All client payments for the month are confirmed or rejected', pendingPayments, 'None waiting', `${pendingPayments} waiting for confirmation`),
@@ -82,6 +91,10 @@ export class CloseService implements OnModuleInit {
       auto('depreciation', 'Depreciation posted', deprDue, 'Posted (or no assets)', `${deprDue} asset${deprDue === 1 ? '' : 's'} not yet depreciated`),
       auto('payroll', 'No payroll journal awaiting approval', payrollPending, 'None waiting', 'A payroll journal is waiting for approval'),
       auto('trial_balance', 'The trial balance is balanced', tb.balanced ? 0 : 1, 'Balanced', 'Debits and credits differ'),
+      auto('missing_proof', 'The missing proof report is empty: every payment has its receipt, invoice or teller', missing, 'Nothing missing', `${missing} item${missing === 1 ? '' : 's'} still need proof`),
+      auto('advances', 'Requisition advances are retired', overdueAdvances, 'None overdue', `${overdueAdvances} advance${overdueAdvances === 1 ? '' : 's'} not retired within the allowed days`),
+      auto('plots_costed', 'Plot sales are costed (cost of plots sold posted)', uncosted, 'All sold plots are costed', `${uncosted} sold plot${uncosted === 1 ? '' : 's'} with no cost posted`),
+      auto('controls', 'Control accounts agree with their lists (1100, 2010, 1200, fixed assets)', failedControls.length, 'All four agree', failedControls.map((c) => c.label).join('; ')),
     ];
     const signed = await this.db.rows(`SELECT s.*, u.full_name AS signed_by_name FROM period_signoffs s JOIN users u ON u.id = s.signed_by WHERE s.period_id = $1`, [periodId]);
     for (const m of MANUAL_ITEMS) {
