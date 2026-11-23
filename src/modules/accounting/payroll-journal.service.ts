@@ -47,7 +47,7 @@ export class PayrollJournalService implements OnModuleInit {
     };
   }
 
-  async create(input: { month: string; gross_kobo: number; paye_kobo: number; pension_kobo: number; other_deductions_kobo: number; bank_account_id: string; entry_date?: string; note?: string }, user: AuthUser) {
+  async create(input: { month: string; gross_kobo: number; paye_kobo: number; pension_kobo: number; employer_pension_kobo?: number; other_deductions_kobo: number; bank_account_id: string; entry_date?: string; note?: string }, user: AuthUser) {
     await this.setup.ensure();
     if (input.month > today().slice(0, 7)) throw new UnprocessableEntityException('Payroll cannot be posted for a month that has not started');
     const deductions = input.paye_kobo + input.pension_kobo + input.other_deductions_kobo;
@@ -63,9 +63,9 @@ export class PayrollJournalService implements OnModuleInit {
     const no = await this.numbering.next('payroll_journal', 'PRJ', { date });
     const net = input.gross_kobo - deductions;
     const row = await this.db.one(
-      `INSERT INTO payroll_journals (company_id, payroll_no, month, entry_date, gross_kobo, paye_kobo, pension_kobo, other_deductions_kobo, net_kobo, bank_account_id, note, export_snapshot, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-      [this.db.companyId, no, input.month, date, input.gross_kobo, input.paye_kobo, input.pension_kobo, input.other_deductions_kobo, net, input.bank_account_id, input.note ?? null, JSON.stringify(snapshot), user.id]);
+      `INSERT INTO payroll_journals (company_id, payroll_no, month, entry_date, gross_kobo, paye_kobo, pension_kobo, employer_pension_kobo, other_deductions_kobo, net_kobo, bank_account_id, note, export_snapshot, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [this.db.companyId, no, input.month, date, input.gross_kobo, input.paye_kobo, input.pension_kobo, input.employer_pension_kobo ?? 0, input.other_deductions_kobo, net, input.bank_account_id, input.note ?? null, JSON.stringify(snapshot), user.id]);
     const req = await this.approvals.submit({ docType: 'payroll_journal', docId: row!.id, title: `Payroll ${input.month} (${no})`, amountKobo: input.gross_kobo, payload: { month: input.month, net_kobo: net } }, user);
     await this.audit.record({ action: 'payroll_journal.created', entity: 'payroll_journal', entityId: row!.id, after: { payroll_no: no, month: input.month, gross_kobo: input.gross_kobo, net_kobo: net } });
     return { ...row, approval_request_id: req.id };
@@ -75,14 +75,33 @@ export class PayrollJournalService implements OnModuleInit {
   private async post(id: string) {
     const p = await this.db.one(`SELECT * FROM payroll_journals WHERE id = $1 FOR UPDATE`, [id]);
     if (!p || p.status !== 'pending') return;
-    const bank = await this.db.one(`SELECT ledger_account_code FROM bank_accounts WHERE id = $1`, [p.bank_account_id]);
-    const deductions = p.paye_kobo + p.pension_kobo + p.other_deductions_kobo;
+    // Salaries are the expense, and so is the employer's pension. What is owed onwards: net pay to staff, PAYE (and other deductions) to the tax authority, pension to the fund.
+    const employer = Number(p.employer_pension_kobo);
     const lines: any[] = [{ account_code: ACC.SALARIES, debit_kobo: p.gross_kobo, memo: `Payroll ${p.month}` }];
-    if (deductions) lines.push({ account_code: ACC.PAYROLL_DEDUCTIONS, credit_kobo: deductions, memo: `PAYE ${p.paye_kobo} · pension ${p.pension_kobo} · other ${p.other_deductions_kobo}` });
-    if (p.net_kobo) lines.push({ account_code: bank!.ledger_account_code, credit_kobo: p.net_kobo, memo: 'Net pay' });
+    if (employer) lines.push({ account_code: '6020', debit_kobo: employer, memo: `Employer pension ${p.month}` });
+    if (p.net_kobo) lines.push({ account_code: '2060', credit_kobo: p.net_kobo, memo: 'Net pay owed to staff' });
+    if (p.paye_kobo + p.other_deductions_kobo) lines.push({ account_code: ACC.PAYROLL_DEDUCTIONS, credit_kobo: p.paye_kobo + p.other_deductions_kobo, memo: `PAYE ${p.paye_kobo} · other ${p.other_deductions_kobo}` });
+    if (p.pension_kobo + employer) lines.push({ account_code: '2130', credit_kobo: p.pension_kobo + employer, memo: `Pension: employee ${p.pension_kobo} · employer ${employer}` });
     const { journal } = await this.ledger.post({ date: p.entry_date, memo: `Payroll ${p.month} (${p.payroll_no})`, sourceType: 'payroll_journal', sourceId: id, lines });
     await this.db.query(`UPDATE payroll_journals SET status = 'posted', journal_id = $2 WHERE id = $1`, [id, journal.id]);
     await this.audit.record({ action: 'payroll_journal.posted', entity: 'payroll_journal', entityId: id, meta: { journal_no: journal.journal_no, gross_kobo: p.gross_kobo } });
+  }
+
+  /** Pays the net salaries: clears 2060 against the bank the run was raised for (or another bank account chosen now). */
+  async pay(id: string, input: { paid_from_code?: string }, user: AuthUser) {
+    const p = await this.db.one<any>(`SELECT * FROM payroll_journals WHERE id = $1 FOR UPDATE`, [id]);
+    if (!p) throw new NotFoundException('Payroll journal not found');
+    if (p.status !== 'posted') throw new ConflictException(p.status === 'paid' ? 'These salaries are already paid' : `Only a posted payroll can be paid (this one is ${p.status})`);
+    let code = input.paid_from_code;
+    if (!code) code = (await this.db.one<any>(`SELECT ledger_account_code FROM bank_accounts WHERE id = $1`, [p.bank_account_id]))?.ledger_account_code;
+    const a = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [code]);
+    if (!a || a.sub_type !== 'bank') throw new UnprocessableEntityException('Choose the bank account the salaries are paid from');
+    if (Number(p.net_kobo) > 0) {
+      await this.ledger.post({ memo: `Salaries paid: ${p.month} (${p.payroll_no})`, sourceType: 'payroll_payment', sourceId: id, lines: [{ account_code: '2060', debit_kobo: Number(p.net_kobo), memo: p.payroll_no }, { account_code: code!, credit_kobo: Number(p.net_kobo), memo: p.payroll_no }] });
+    }
+    await this.db.query(`UPDATE payroll_journals SET status = 'paid', paid_at = now(), paid_by = $2, paid_from_code = $3 WHERE id = $1`, [id, user.id, code]);
+    await this.audit.record({ action: 'payroll_journal.paid', entity: 'payroll_journal', entityId: id, meta: { net_kobo: Number(p.net_kobo), from: code, by: user.id } });
+    return this.get(id);
   }
 
   async list(q: { status?: string } = {}) {

@@ -86,6 +86,17 @@ export class ReceivablesService {
     return { already: false, sale_id: saleId, price_kobo: price, deposits_applied_kobo: held, receivable_kobo: price - held, cost_kobo: cost, commission_kobo: commission };
   }
 
+  /** A plot's cost can be known after it was sold (the estate's cost is spread later): the cost of sale is posted then. */
+  async postSaleCostIfDue(saleId: string) {
+    const s = await this.db.one<any>(`SELECT s.id, s.sale_no, s.recognised_at, s.cost_posted_kobo, s.status, p.cost_kobo, p.estate_id, p.plot_number FROM sales s JOIN plots p ON p.id = s.plot_id WHERE s.id = $1 FOR UPDATE OF s`, [saleId]);
+    if (!s || !s.recognised_at || Number(s.cost_posted_kobo) > 0 || !Number(s.cost_kobo) || !['active', 'completed'].includes(s.status)) return false;
+    const cost = Number(s.cost_kobo);
+    await this.ledger.post({ memo: `Cost of plot ${s.plot_number} sold (${s.sale_no})`, sourceType: 'sale_cost', sourceId: s.id,
+      lines: [{ account_code: COST_OF_PLOTS, debit_kobo: cost, memo: s.sale_no, estate_id: s.estate_id }, { account_code: INVENTORY, credit_kobo: cost, memo: `Plot ${s.plot_number}`, estate_id: s.estate_id }] });
+    await this.db.query(`UPDATE sales SET cost_posted_kobo = $2 WHERE id = $1`, [s.id, cost]);
+    return true;
+  }
+
   private async accrueCommission(saleId: string, saleNo: string, amount: number, date: string) {
     await this.ledger.post({ date, memo: `Realtor commission on ${saleNo}`, sourceType: 'sale_commission', sourceId: saleId,
       lines: [{ account_code: COMMISSION_EXP, debit_kobo: amount, memo: saleNo }, { account_code: COMMISSION_PAY, credit_kobo: amount, memo: saleNo }] });

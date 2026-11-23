@@ -203,6 +203,22 @@ export class AccountingFoundationService {
     return { journal: r.journal, difference_to_3900_kobo: diff, ...(await this.openingStatus()) };
   }
 
+  /** Every asset account with its balance on a date, grouped the way the balance sheet groups them (specification 12.1). */
+  async assetsOverview(asAt: string) {
+    const rows = (await this.balances(asAt)).filter((r) => r.type === 'asset');
+    const val = (r: Row) => AccountingFoundationService.shown(r);
+    const g = (key: string, label: string, accounts: Row[], note: string) => { const list = accounts.map((r) => ({ code: r.code, name: r.name, balance_kobo: val(r) })).filter((r) => r.balance_kobo !== 0); return { key, label, note, accounts: list, total_kobo: list.reduce((s, r) => s + r.balance_kobo, 0) }; };
+    const fixed = rows.filter((r) => ['fixed_asset'].includes(r.sub_type ?? '')), accum = rows.filter((r) => r.sub_type === 'accumulated_depreciation');
+    const groups = [
+      (() => { const list = [...fixed.map((r) => ({ code: r.code, name: r.name, balance_kobo: val(r) })), ...accum.map((r) => ({ code: r.code, name: r.name, balance_kobo: val(r) }))].filter((r) => r.balance_kobo !== 0); return { key: 'non_current', label: 'Non-current assets', note: 'Vehicles, office equipment, less accumulated depreciation', accounts: list, total_kobo: list.reduce((s, r) => s + r.balance_kobo, 0) }; })(),
+      g('inventory', 'Inventory', rows.filter((r) => r.sub_type === 'inventory'), 'Plots held for sale, estate development in progress'),
+      g('receivables', 'Trade receivables', rows.filter((r) => r.sub_type === 'receivable'), 'Client balances'),
+      g('prepayments', 'Prepayments', rows.filter((r) => ['prepayment', 'tax', 'other_current_asset'].includes(r.sub_type ?? '')), 'Rent and insurance paid in advance, input VAT'),
+      g('cash', 'Cash and bank', rows.filter((r) => ['bank', 'cash'].includes(r.sub_type ?? '')), 'Operations banks, development banks, petty cash'),
+    ];
+    return { as_at: asAt, groups, total_kobo: groups.reduce((s, x) => s + x.total_kobo, 0) };
+  }
+
   // ───────── the three statements in the specified layout ─────────
 
   async trialBalance(asOf: string, o: { hide_zero?: boolean; estate_id?: string; department_id?: string } = {}) {

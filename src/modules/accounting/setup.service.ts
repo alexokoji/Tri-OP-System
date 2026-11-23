@@ -42,6 +42,11 @@ export class AccountingSetupService {
     for (const [code, name, type, sub, control, group] of DEFAULT_ACCOUNTS) {
       await this.db.query(`INSERT INTO accounts (company_id, code, name, type, sub_type, is_control, bank_group) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, [cid, code, name, type, sub, !!control, group ?? null]);
     }
+    if (!(await this.db.one(`SELECT 1 FROM tax_codes LIMIT 1`))) {
+      for (const [name, kind, rate, acct] of [['VAT Standard', 'vat', 7.5, '2100'], ['VAT Exempt', 'vat', 0, '2100'], ['VAT Zero-rated', 'vat', 0, '2100'], ['WHT Standard', 'wht', 5, '2110']] as const) {
+        await this.db.query(`INSERT INTO tax_codes (company_id, name, kind, rate_pct, account_code, start_date) VALUES ($1,$2,$3,$4,$5,DATE '2020-01-01')`, [cid, name, kind, rate, acct]);
+      }
+    }
     for (const c of ACC_CHAINS) {
       const has = await this.db.one(`SELECT 1 FROM approval_chains WHERE doc_type = $1`, [c.doc_type]);
       if (has) continue;
@@ -57,8 +62,11 @@ export class AccountingSetupService {
   }
 
   /** VAT and WHT rates in percent, from the company's settings (vat_rate, wht_rate). Nigeria's statutory 7.5% and 5% apply until set. */
-  async rates(): Promise<TaxRates> {
+  async rates(date?: string): Promise<TaxRates> {
     const s = await this.settings();
-    return { vat_rate: asPercent(s.vat_rate, 7.5), wht_rate: asPercent(s.wht_rate, 5) };
+    const on = date ?? new Date().toISOString().slice(0, 10);
+    const code = async (name: string) => (await this.db.one<{ rate_pct: string }>(`SELECT rate_pct FROM tax_codes WHERE name = $1 AND start_date <= $2 AND (end_date IS NULL OR end_date >= $2) ORDER BY start_date DESC LIMIT 1`, [name, on]))?.rate_pct;
+    const vat = await code('VAT Standard'), wht = await code('WHT Standard');          // the tax codes table first; the company settings only when there is no code
+    return { vat_rate: vat != null ? Number(vat) : asPercent(s.vat_rate, 7.5), wht_rate: wht != null ? Number(wht) : asPercent(s.wht_rate, 5) };
   }
 }

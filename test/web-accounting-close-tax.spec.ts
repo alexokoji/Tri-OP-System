@@ -184,9 +184,9 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
 
     it('takes the rates from the company settings', async () => {
       await c.patch(ADMIN, '/admin/company/settings', {});
-      await c.db.system(`UPDATE companies SET settings = settings || '{"vat_rate": 10}'::jsonb WHERE id = $1`, [co]);
+      await c.db.system(`UPDATE tax_codes SET rate_pct = 10 WHERE company_id = $1 AND name = 'VAT Standard'`, [co]);
       expect((await c.get(F1, '/accounting/tax/settings')).body.vat_rate).toBe(10);
-      await c.db.system(`UPDATE companies SET settings = settings || '{"vat_rate": 7.5}'::jsonb WHERE id = $1`, [co]);
+      await c.db.system(`UPDATE tax_codes SET rate_pct = 7.5 WHERE company_id = $1 AND name = 'VAT Standard'`, [co]);
     });
 
     it('computes output VAT from invoices, puts WHT and VAT on the remittance list, and records remittances with a ledger posting', async () => {
@@ -265,7 +265,12 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       const posted = (await c.get(F1, '/accounting/payroll-journals')).body.data.find((p: any) => p.id === pj.id);
       expect(posted).toMatchObject({ status: 'posted', journal_no: expect.any(String) });
       const j = (await c.get(F1, '/accounting/journals?source_type=payroll_journal')).body.data[0];
-      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1011', 0, 1_680_000_00], ['2120', 0, 320_000_00], ['6010', 2_000_000_00, 0]]);
+      expect(j.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['2060', 0, 1_680_000_00], ['2120', 0, 160_000_00], ['2130', 0, 160_000_00], ['6010', 2_000_000_00, 0]]);      // net pay is owed to staff until it is paid
+      const paid = await c.post(F1, `/accounting/payroll-journals/${pj.id}/pay`, { paid_from_code: '1011' });
+      expect(paid.status).toBe(201); expect(paid.body.status).toBe('paid');
+      const pay = (await c.get(F1, '/accounting/journals?source_type=payroll_payment')).body.data[0];
+      expect(pay.lines.map((l: any) => [l.code, l.debit_kobo, l.credit_kobo]).sort()).toEqual([['1011', 0, 1_680_000_00], ['2060', 1_680_000_00, 0]]);
+      expect((await c.post(F1, `/accounting/payroll-journals/${pj.id}/pay`, {})).status).toBe(409);
       expect(posted.export_snapshot.headcount).toBeGreaterThan(0);
     });
 
@@ -287,7 +292,7 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       const list = (await c.get(F1, '/accounting/assets')).body.data;
       expect(list.length).toBeGreaterThanOrEqual(6);
       const hilux = list.find((a: any) => a.name.startsWith('Toyota'));
-      expect(hilux).toMatchObject({ asset_tag: expect.stringMatching(/^AST-/), category: 'Vehicle', location: 'Head office, Lagos', monthly_depreciation_kobo: Math.round(4_000_000_00 / 60), nbv_kobo: hilux.cost_kobo - hilux.accumulated_kobo });
+      expect(hilux).toMatchObject({ asset_tag: expect.stringMatching(/^FA-/), category: 'Vehicle', location: 'Head office, Lagos', monthly_depreciation_kobo: Math.round(4_000_000_00 / 60), nbv_kobo: hilux.cost_kobo - hilux.accumulated_kobo });
       expect(hilux.accumulated_kobo).toBeGreaterThan(700_000_00);                            // opening depreciation plus last month's run
       expect(list.find((a: any) => a.holder_name)).toBeTruthy();
       const sum = (await c.get(F1, '/accounting/assets/summary')).body;

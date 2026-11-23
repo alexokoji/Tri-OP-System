@@ -70,8 +70,10 @@ class ComputeTaxDto extends createZodDto(z.object({ tax_type: z.enum(['VAT', 'WH
 class RemitDto extends createZodDto(z.object({ reference: text(120).min(2, 'Enter the payment reference'), remitted_on: date, bank_account_id: z.string().uuid() })) {}
 
 class PayrollJournalDto extends createZodDto(z.object({
-  month, gross_kobo: kobo, paye_kobo: koboOrZero.default(0), pension_kobo: koboOrZero.default(0), other_deductions_kobo: koboOrZero.default(0), bank_account_id: z.string().uuid(), entry_date: date.optional(), note: optText(500),
+  month, gross_kobo: kobo, paye_kobo: koboOrZero.default(0), pension_kobo: koboOrZero.default(0), employer_pension_kobo: koboOrZero.default(0), other_deductions_kobo: koboOrZero.default(0), bank_account_id: z.string().uuid(), entry_date: date.optional(), note: optText(500),
 })) {}
+
+class PayrollPayDto extends createZodDto(z.object({ paid_from_code: z.string().regex(/^\d{4}$/).optional() })) {}
 
 class AssetDto extends createZodDto(z.object({
   name: text(160).min(2), category: z.enum(ASSET_CATEGORIES as [string, ...string[]]).default('Equipment'), description: optText(500), serial_no: optText(80), supplier: optText(160), location: optText(160),
@@ -235,6 +237,8 @@ export class AccountingController {
   async payrollJournals(@Query('status') status?: string) { return { data: await this.payroll.list({ status }) }; }
   @Post('payroll-journals') @Can('accounting', 'post')
   createPayrollJournal(@Body() dto: PayrollJournalDto, @CurrentUser() u: AuthUser) { return this.payroll.create(dto as any, u); }
+  @Post('payroll-journals/:id/pay') @Can('accounting', 'post')
+  payPayroll(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PayrollPayDto, @CurrentUser() u: AuthUser) { return this.payroll.pay(id, dto, u); }
 
   // ───────── Fixed assets ─────────
   @Get('assets') @Can('assets', 'view')

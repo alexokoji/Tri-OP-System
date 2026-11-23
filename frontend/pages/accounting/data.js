@@ -100,7 +100,7 @@ COLL.taxes = async () => !perm('accounting', 'view') ? [] : (await API.list('/ac
 
 /* ---- payroll journal (ACC-07) ---- */
 COLL.payrollJournals = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/payroll-journals')).map(p => ({
-  id: p.id, no: p.payroll_no, month: p.month, date: day(p.entry_date), gross: naira(p.gross_kobo), paye: naira(p.paye_kobo), pension: naira(p.pension_kobo), other: naira(p.other_deductions_kobo), net: naira(p.net_kobo),
+  id: p.id, no: p.payroll_no, month: p.month, date: day(p.entry_date), gross: naira(p.gross_kobo), paye: naira(p.paye_kobo), pension: naira(p.pension_kobo), employerPension: naira(p.employer_pension_kobo || 0), other: naira(p.other_deductions_kobo), net: naira(p.net_kobo),
   status: p.status, journalNo: p.journal_no || '', approvalId: p.approval_id || '', by: p.created_by, byName: p.created_by_name || '', bankName: p.bank_account_name || '', note: p.note || '', snapshot: p.export_snapshot || {}, ts: ms(p.created_at),
 }));
 
@@ -123,8 +123,8 @@ NEEDS.accounting = (parts) => {
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
     journals: ['approvals'], payables: ['vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns'].concat(tbNeeds()),
-    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : []), equity: [accChartColl(accFy()), accEquityColl()], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'],
-    assets: ['assets', 'assetSummary', 'bankAccts'], payroll: ['payrollJournals', 'bankAccts', 'approvals'],
+    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : []), equity: [accChartColl(accFy()), accEquityColl()], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'].concat(alNeeds('tax')),
+    assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);
 };
 
