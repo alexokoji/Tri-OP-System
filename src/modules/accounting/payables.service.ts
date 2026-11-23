@@ -201,8 +201,8 @@ export class PayablesService implements OnModuleInit {
 
   private async assertInvoiceNoFree(vendorId: string, no: string | null | undefined, exceptBillId?: string) {
     if (!no) return;
-    const dup = await this.db.one(`SELECT bill_no FROM bills WHERE vendor_id = $1 AND lower(vendor_invoice_no) = lower($2) AND status <> 'void' AND ($3::uuid IS NULL OR id <> $3)`, [vendorId, no, exceptBillId ?? null]);
-    if (dup) throw new ConflictException(`This vendor invoice number was already entered on ${dup.bill_no}`);
+    const dup = await this.db.one(`SELECT bill_no FROM bills WHERE vendor_id = $1 AND lower(btrim(vendor_invoice_no)) = lower(btrim($2)) AND status NOT IN ('void', 'rejected') AND ($3::uuid IS NULL OR id <> $3)`, [vendorId, no, exceptBillId ?? null]);
+    if (dup) throw new ConflictException(`This vendor invoice number was already entered on ${dup.bill_no}. The same supplier invoice cannot be entered twice.`);
   }
 
   async createBill(input: BillInput, user: AuthUser) {

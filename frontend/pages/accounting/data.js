@@ -123,7 +123,7 @@ NEEDS.accounting = (parts) => {
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
     journals: ['approvals'], payables: ['vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns'],
-    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : []), equity: [accChartColl(accFy()), accEquityColl()], periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'],
+    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : []), equity: [accChartColl(accFy()), accEquityColl()], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'],
     assets: ['assets', 'assetSummary', 'bankAccts'], payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);
 };

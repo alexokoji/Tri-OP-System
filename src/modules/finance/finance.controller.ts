@@ -19,12 +19,14 @@ class OfflinePaymentDto extends createZodDto(z.object({
 class RequisitionDto extends createZodDto(z.object({
   title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(), category: z.string().trim().min(2).max(60).optional(),
   quote_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref').optional(),
+  kind: z.enum(['cash_advance', 'supplier_payment', 'purchase']).optional(), estate_id: z.string().uuid().nullish(),
   items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
 })) {}
 class ManualJournalDto extends createZodDto(z.object({
   entry_date: date, memo: z.string().min(3),
   lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish() })).min(2),
 })) {}
+class PayReqDto extends createZodDto(z.object({ paid_from_code: z.string().regex(/^\d{4}$/).optional() })) {}
 class ReasonDto extends createZodDto(z.object({ reason: z.string().min(5, 'A reason is required') })) {}
 class QuoteDto extends createZodDto(z.object({ file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref') })) {}
 
@@ -110,7 +112,7 @@ export class FinanceController {
   addQuote(@Param('id', ParseUUIDPipe) id: string, @Body() dto: QuoteDto, @CurrentUser() u: AuthUser) { return this.fin.addRequisitionQuote(id, dto.file, u); }
 
   @Post('requisitions/:id/pay') @Can('requisitions', 'pay')
-  pay(@Param('id') id: string) { return this.fin.payRequisition(id); }
+  pay(@Param('id') id: string, @Body() dto: PayReqDto) { return this.fin.payRequisition(id, dto?.paid_from_code); }
 
   // Accounting
   @Get('accounting/accounts') @Can('accounting', 'view')

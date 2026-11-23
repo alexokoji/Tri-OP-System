@@ -79,7 +79,7 @@ const APPR = {
   },
   reopen: { ok(a) { DB.set('periods', a.ref, { status: 'open', reopened: (DB.get('periods', a.ref).reopened || []).concat([{ ts: Date.now(), by: a.steps.map(s => s.by).filter(Boolean).join(','), reason: a.meta.reason }]) }, { action: 'reopen' }); }, no() { } }
 };
-const EXP_ACCT = { 'Marketing': '5300', 'Rent & utilities': '5400', 'Office & admin': '5500', 'Travel & logistics': '5600', 'Professional fees': '5700', 'Training': '5800', 'Site works': '5000', 'Salaries': '5200', 'Other': '5500' };
+const EXP_ACCT = { 'Marketing': '6100', 'Rent & utilities': '6200', 'Office & admin': '6500', 'Travel & logistics': '6300', 'Professional fees': '6400', 'Training': '6200', 'Site works': '1210', 'Salaries': '6010', 'Other': '6200' };
 const EXP_CATS = Object.keys(EXP_ACCT);
 function requestLeave(v) {
   const l = DB.add('leaves', { userId: SESS.uid, type: v.type, from: v.from, to: v.to, days: leaveDays(v.from, v.to), reason: v.reason || '', status: 'pending' });

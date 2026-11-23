@@ -88,12 +88,12 @@ function bfRead(e) {
 const bfRepaint = () => { const e = OV.stack[OV.stack.length - 1]; paintOverlay(e, { title: BF.editId ? 'Revise bill' : 'New vendor bill', body: bfBody(), foot: bfFoot() }); };
 function openBillForm(init) {
   const vs = DB.q('vendors').filter(v => v.status === 'approved'); if (!vs.length) return toast('There is no approved vendor yet. Add a vendor and have it approved first.', 'warn');
-  BF = { vendorId: vs[0].id, vinv: '', desc: '', date: today(), due: '', vat: true, lines: [{ desc: '', qty: 1, cost: '', acct: '5200' }], ...init };
+  BF = { vendorId: vs[0].id, vinv: '', desc: '', date: today(), due: '', vat: true, lines: [{ desc: '', qty: 1, cost: '', acct: '6200' }], ...init };
   const id = openModal({ title: BF.editId ? 'Revise bill' : 'New vendor bill', xl: true, live: false, body: bfBody(), foot: bfFoot() });
   const root = OV.stack.find(e => e.id === id).root; root.addEventListener('input', bfRead); root.addEventListener('change', bfRead);
 }
 ACT['bill.new'] = () => openBillForm();
-ACT['bf.add'] = () => { BF.lines.push({ desc: '', qty: 1, cost: '', acct: '5200' }); bfRepaint(); };
+ACT['bf.add'] = () => { BF.lines.push({ desc: '', qty: 1, cost: '', acct: '6200' }); bfRepaint(); };
 ACT['bf.del'] = el => { if (BF.lines.length > 1) BF.lines.splice(+el.dataset.i, 1); bfRepaint(); };
 ACT['bf.submit'] = () => {
   const lines = BF.lines.filter(l => l.desc.trim() || Number(l.cost)); if (!BF.desc.trim()) return toast('Say what the bill is for.', 'warn'); if (!lines.length) return toast('Add at least one line.', 'warn');

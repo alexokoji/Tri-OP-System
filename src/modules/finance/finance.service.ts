@@ -230,15 +230,18 @@ export class FinanceService implements OnModuleInit {
 
   // ───────── Requisitions & manual journals ─────────
 
-  async createRequisition(input: { title: string; justification?: string; items: any[]; amount_kobo: number; expense_account_code?: string; category?: string; quote_file?: string }, user: { id: string; departmentId: string | null }) {
+  async createRequisition(input: { title: string; justification?: string; items: any[]; amount_kobo: number; expense_account_code?: string; category?: string; quote_file?: string; kind?: string; estate_id?: string | null }, user: { id: string; departmentId: string | null }) {
+    const kind = input.kind ?? 'supplier_payment';
+    if (kind === 'cash_advance') await this.assertNoOpenAdvance(user.id);
+    if (input.estate_id && !(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [input.estate_id]))) throw new UnprocessableEntityException('That estate does not exist');
     if (input.quote_file) await this.files.assertUsable(input.quote_file, user);          // before a number is used
     const reqNo = await this.numbering.next('requisition', 'REQ');
     const category = (input.category ?? /^Category: (.+)$/m.exec(input.justification ?? '')?.[1] ?? '').trim() || null;
     const budgetCheck = await this.budgets.checkRequisition(user.departmentId, category, input.amount_kobo);          // before this one is counted: a warning, never a block
     const row = await this.db.one(
-      `INSERT INTO expense_requisitions (company_id, req_no, department_id, requested_by, title, justification, items, amount_kobo, expense_account_code, category)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '6200', category]);
+      `INSERT INTO expense_requisitions (company_id, req_no, department_id, requested_by, title, justification, items, amount_kobo, expense_account_code, category, kind, estate_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [this.db.companyId, reqNo, user.departmentId, user.id, input.title, input.justification ?? null, JSON.stringify(input.items), input.amount_kobo, input.expense_account_code ?? '6200', category, kind, input.estate_id ?? null]);
     if (input.quote_file) await this.attachQuote(row.id, input.quote_file, user);
     const approval = await this.approvals.submit({ docType: 'expense_requisition', docId: row.id, title: `${reqNo}: ${input.title}`, amountKobo: input.amount_kobo }, user);
     return { ...(await this.requisitionRow(row.id)), approval_request_id: approval.id, budget_check: budgetCheck };
@@ -311,12 +314,31 @@ export class FinanceService implements OnModuleInit {
     return reqs.some((q: any) => q.steps.some((s: any) => (s.role && user.roles.includes(s.role)) || (s.line_manager && mgr === user.id)));
   }
 
-  async payRequisition(id: string) {
+  /** Someone with an advance still open after the allowed days cannot raise another until it is retired (specification 8.1). */
+  private async assertNoOpenAdvance(userId: string) {
+    const s = (await this.db.one<{ settings: any }>(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings ?? {};
+    const days = Number(s.advance_retire_days ?? 14);
+    const old = await this.db.one<any>(`SELECT req_no FROM expense_requisitions WHERE requested_by = $1 AND kind = 'cash_advance' AND status = 'paid' AND paid_at < now() - ($2::int * interval '1 day') ORDER BY paid_at LIMIT 1`, [userId, days]);
+    if (old) throw new ConflictException(`Advance ${old.req_no} was paid more than ${days} days ago and has not been retired. Retire it before asking for another.`);
+  }
+
+  async payRequisition(id: string, paidFromCode?: string) {
     const r = await this.db.one(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
     if (!r) throw new NotFoundException('Requisition not found');
     if (r.status !== 'approved') throw new ConflictException(`Only approved requisitions can be paid (this one is ${r.status})`);
-    await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: r.expense_account_code });
-    await this.db.query(`UPDATE expense_requisitions SET status = 'paid', paid_at = now() WHERE id = $1`, [id]);
+    let from = paidFromCode ?? null;
+    if (from) {
+      const a = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [from]);
+      if (!a || a.sub_type !== 'bank') throw new UnprocessableEntityException(`${from} is not a bank account in the chart`);
+    }
+    if (r.kind === 'cash_advance') {
+      // The advance is an asset: the staff member owes the company receipts or cash back (specification 8.1)
+      await this.ledger.post({ memo: `Advance ${r.req_no}: ${r.title}`, sourceType: 'requisition', sourceId: r.id,
+        lines: [{ account_code: '1110', debit_kobo: Number(r.amount_kobo), memo: r.req_no, estate_id: r.estate_id }, { account_code: from ?? '1010', credit_kobo: Number(r.amount_kobo), memo: r.req_no }] });
+    } else {
+      await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: r.expense_account_code, creditAccount: from ?? undefined });
+    }
+    await this.db.query(`UPDATE expense_requisitions SET status = 'paid', paid_at = now(), paid_from_code = $2 WHERE id = $1`, [id, from ?? '1010']);
     const who = await this.db.one(`SELECT coalesce($2::uuid, department_id) AS department_id FROM users WHERE id = $1`, [r.requested_by, r.department_id]);
     await this.budgets.afterSpend(who?.department_id ?? null, r.category ?? (r.expense_account_code === '6100' ? 'Marketing' : r.expense_account_code === '6010' ? 'Salaries' : 'Other'), r.amount_kobo);
     await this.audit.record({ action: 'requisition.paid', entity: 'requisition', entityId: id, meta: { amount_kobo: r.amount_kobo } });

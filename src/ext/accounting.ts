@@ -11,12 +11,12 @@ function lazy(load: () => any[]): any[] {
 }
 
 /** Extra controllers and providers for the accounting area. Each is added to the application in app.module.ts. */
-export const controllers: any[] = lazy(() => [require('../modules/accounting/foundation.controller').AccountingFoundationController, require('../modules/accounting/accounting.controller').AccountingController]);
+export const controllers: any[] = lazy(() => [require('../modules/accounting/foundation.controller').AccountingFoundationController, require('../modules/accounting/expenses.controller').ExpensesController, require('../modules/accounting/accounting.controller').AccountingController]);
 export const providers: any[] = lazy(() => {
   const m = (f: string) => require(`../modules/accounting/${f}`);
   return [
     m('setup.service').AccountingSetupService, m('payables.service').PayablesService, m('bank.service').BankService, m('statements.service').StatementsService, m('close.service').CloseService,
-    m('tax.service').TaxService, m('payroll-journal.service').PayrollJournalService, m('assets.service').AssetsService, m('foundation.service').AccountingFoundationService, require('../seed/accounting.seed').AccountingSeedService,
+    m('tax.service').TaxService, m('payroll-journal.service').PayrollJournalService, m('assets.service').AssetsService, m('foundation.service').AccountingFoundationService, m('expenses.service').ExpensesService, require('../seed/accounting.seed').AccountingSeedService,
     // Listed ahead of the tenant interceptor, so the demo seed runs before a request's transaction opens
     { provide: APP_INTERCEPTOR, useClass: m('demo.interceptor').AccountingDemoInterceptor },
   ];

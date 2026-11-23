@@ -6,11 +6,13 @@ import { DEFAULT_ACCOUNTS } from '../../platform/rbac/catalog';
 export const ACC = { AP: '2010', VAT_PAYABLE: '2100', VAT_INPUT: '1320', WHT_PAYABLE: '2110', PAYROLL_DEDUCTIONS: '2120', SALARIES: '6010', ASSET_COST: '1520', ACCUM_DEPN: '1590', DEPN_EXPENSE: '6700', DISPOSAL: '4090', EQUITY: '3010', INCOME_OTHER: '4030', BANK_CHARGES: '6800', INTEREST_INCOME: '4040' };
 
 const NGN = 100;
-export const ACC_CHAINS: { doc_type: string; min: number; max: number | null; steps: { name: string; role: string }[] }[] = [
+export const ACC_CHAINS: { doc_type: string; min: number; max: number | null; steps: { name: string; role?: string; line_manager?: boolean }[] }[] = [
   { doc_type: 'vendor', min: 0, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }] },
   { doc_type: 'vendor_bill', min: 0, max: 1_000_000 * NGN, steps: [{ name: 'Finance review', role: 'finance_officer' }] },
   { doc_type: 'vendor_bill', min: 1_000_000 * NGN, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'payroll_journal', min: 0, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
+  { doc_type: 'expense_claim', min: 0, max: null, steps: [{ name: 'Head of department', line_manager: true, role: 'finance_officer' }, { name: 'Accountant', role: 'finance_officer' }] },
+  { doc_type: 'petty_cash_topup', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'period_reopen', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
 ];
 

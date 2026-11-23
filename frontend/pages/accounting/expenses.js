@@ -1,0 +1,194 @@
+'use strict';
+/* Expenses (specification section 8): requisitions with cash advances, expense claims, petty cash, the receipt inbox and the missing receipts report.
+   One set of pages serves two places: the Expenses tab in Accounting (everything) and the Claims tab in Finance (what any staff member can do). */
+
+const XP_LABELS = [['receipt', 'Receipt'], ['invoice', 'Invoice'], ['quotation', 'Quotation'], ['teller', 'Teller'], ['transfer_confirmation', 'Transfer confirmation'], ['photo', 'Photo'], ['other', 'Other']];
+const XP_KIND = { supplier_payment: 'Payment to supplier', cash_advance: 'Cash advance to staff', purchase: 'Purchase of items' };
+const XP_ST = { pending: 'Awaiting approval', approved: 'Approved', rejected: 'Rejected', returned: 'Returned', paid: 'Paid', retired: 'Closed' };
+const xpFull = () => perm('accounting', 'view');
+const xpSubs = () => xpFull() ? [{ k: 'requisitions', l: 'Requisitions' }, { k: 'claims', l: 'Expense claims' }, { k: 'petty', l: 'Petty cash' }, { k: 'receipts', l: 'Receipt inbox' }, { k: 'missing', l: 'Missing receipts' }] : [{ k: 'claims', l: 'My claims' }, { k: 'receipts', l: 'Receipt inbox' }];
+
+/* ---------- collections ---------- */
+const xpMoney = k => money(naira(k));
+COLL.xpSummary = async () => !perm('requisitions', 'view') ? [] : [{ id: 'xps', ...(await API.get('/accounting/expenses/summary')) }];
+COLL.xpAccounts = async () => !perm('requisitions', 'view') ? [] : (await API.get('/accounting/expenses/accounts')).data.map(a => ({ id: a.code, code: a.code, name: a.name }));
+COLL.xpClaims = async () => !perm('requisitions', 'view') ? [] : (await API.get('/accounting/expenses/claims')).data.map(c => ({
+  id: c.id, no: c.claim_no, staffId: c.staff_id, staff: c.staff_name, dept: c.department_name || '', total: naira(c.total_kobo), status: c.status, lines: c.line_count, approvalId: c.approval_id || '', date: day(c.created_at), paidAt: ms(c.paid_at), note: c.note || '', created: ms(c.created_at) }));
+COLL.xpReceipts = async () => !perm('requisitions', 'view') ? [] : (await API.get('/accounting/expenses/receipts')).data.map(r => ({
+  id: r.id, fileId: r.file_id, name: r.name, label: r.label, merchant: r.merchant || '', amount: r.amount_kobo ? naira(r.amount_kobo) : 0, spentOn: r.spent_on ? day(r.spent_on) : '', note: r.note || '', status: r.status, docType: r.doc_type || '', docId: r.doc_id || '', by: r.uploaded_by_name, url: r.download_url, created: ms(r.created_at) }));
+COLL.xpAdvances = async () => !perm('requisitions', 'view') ? [] : (await API.get('/accounting/expenses/unretired-advances')).data.map(a => ({
+  id: a.id, no: a.req_no, title: a.title, staff: a.staff, staffId: a.requested_by, dept: a.department || '', estate: a.estate || '', amount: naira(a.amount_kobo), days: a.days_open, overdue: !!a.overdue, paidAt: ms(a.paid_at) }));
+COLL.xpBoxes = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/expenses/petty-cash')).data;
+COLL.xpVouchers = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/expenses/petty-cash/vouchers')).data.map(v => ({
+  id: v.id, no: v.voucher_no, box: v.box_name, date: day(v.spent_on), payee: v.payee, acct: v.account_code + ' · ' + v.account_name, amount: naira(v.amount_kobo), receipt: !!v.has_receipt, estate: v.estate || '', topup: v.topup_no || '', topupStatus: v.topup_status || '', desc: v.description || '' }));
+COLL.xpTopups = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/expenses/petty-cash/topups')).data.map(t => ({
+  id: t.id, no: t.topup_no, box: t.box_name, amount: naira(t.amount_kobo), status: t.status, vouchers: t.vouchers, by: t.requested_by_name, approvalId: t.approval_id || '', date: day(t.created_at) }));
+COLL.xpMissing = async () => !perm('accounting', 'view') ? [] : [{ id: 'xpm', ...(await API.get('/accounting/expenses/missing-receipts')) }];
+if (typeof APPROVAL_LABEL !== 'undefined') Object.assign(APPROVAL_LABEL, { expense_claim: 'Expense claim', petty_cash_topup: 'Petty cash top-up' });
+if (typeof APPR_COLL !== 'undefined') Object.assign(APPR_COLL, { expense_claim: 'xpClaims', petty_cash_topup: 'xpTopups' });
+
+const xpSubNeeds = sub => ({ requisitions: ['expenses', 'approvals', 'expLimits', 'xpAdvances'], claims: ['xpClaims', 'approvals', 'xpAccounts'], petty: ['xpBoxes', 'xpVouchers', 'xpTopups', 'xpAccounts', 'approvals'], receipts: ['xpReceipts', 'xpClaims'], missing: ['xpMissing'] }[sub] || []);
+const xpNeeds = sub => ['xpSummary', 'estates'].concat(xpSubNeeds(sub || xpSubs()[0].k));
+const xpBanks = () => (DB.q(accChartColl(accFy())) || []).filter(a => a.sub_type === 'bank');
+const xpFile = async f => (await API.upload(f)).ref;
+
+/* ---------- the page ---------- */
+function xpPage(base, sub) {
+  const subs = xpSubs(); if (!subs.some(s => s.k === sub)) sub = subs[0].k;
+  const S = DB.get('xpSummary', 'xps');
+  const tiles = S ? `<div class="grid g4 fx-tiles">${[
+    tile({ cls: 'lime', ic: 'clock', title: 'Claims awaiting approval', value: S.claims_pending, sub: moneyShort(naira(S.claims_pending_kobo)), href: '#/' + base + '/claims' }),
+    tile({ ic: 'wallet', title: 'Claims to pay', value: S.claims_to_pay, sub: moneyShort(naira(S.claims_to_pay_kobo)) + ' approved, not yet paid', href: '#/' + base + '/claims' }),
+    tile({ ic: 'warn', title: 'Open advances', value: S.advances_open, sub: moneyShort(naira(S.advances_open_kobo)) + (S.advances_overdue ? ' · ' + S.advances_overdue + ' overdue' : ' not yet retired'), href: '#/' + base + (xpFull() ? '/requisitions' : '/claims') }),
+    tile({ cls: 'dark', ic: 'clip', title: xpFull() ? 'Missing receipts' : 'Receipts to match', value: xpFull() ? S.missing_receipts : S.inbox_unmatched, sub: xpFull() ? S.inbox_unmatched + ' unmatched in the inbox' : 'Waiting in your inbox', href: '#/' + base + (xpFull() ? '/missing' : '/receipts') })].join('')}</div>` : '';
+  const body = { requisitions: xpRequisitions, claims: xpClaims, petty: xpPetty, receipts: xpReceipts, missing: xpMissing }[sub]();
+  return tiles + `<div class="fx-seg">${seg(subs, sub, { base })}</div>` + body;
+}
+
+/* ---------- requisitions and cash advances ---------- */
+function xpRequisitions() {
+  const adv = DB.q('xpAdvances');
+  const panel = adv.length ? fxTable({
+    id: 'xpadv', title: 'Cash advances not yet retired', rows: () => DB.q('xpAdvances'), ph: 'Search advances', sort: { k: 'days', dir: -1 }, ps: 8, onRow: a => openExpense(a.id),
+    cols: [{ k: 'no', l: 'No.' }, { k: 'staff', l: 'Staff', r: a => `<div class="cellmain"><b>${esc(a.staff)}</b><span>${esc(a.dept)}</span></div>`, x: a => a.staff }, { k: 'title', l: 'For', r: a => esc(a.title) + (a.estate ? ` <span class="tag">${esc(a.estate)}</span>` : ''), x: a => a.title },
+      { k: 'amount', l: 'Advance', num: true, r: a => money(a.amount) }, { k: 'days', l: 'Open', num: true, r: a => a.overdue ? `<span class="red">${a.days} days · overdue</span>` : a.days + ' days', x: a => a.days }],
+  }, { ic: 'warn', pill: fxCount(adv.length, 'advance', 'advances') }) : '';
+  return panel + finExpenses();
+}
+
+/* ---------- expense claims ---------- */
+function xpClaims() {
+  return fxTable({
+    id: 'xpclaims', title: xpFull() ? 'Expense claims' : 'My expense claims', rows: () => DB.q('xpClaims').map(c => ({ ...c, appr: c.approvalId ? DB.get('approvals', c.approvalId) : null })), ph: 'Search claims', sort: { k: 'date', dir: -1 }, onRow: c => openClaim(c.id),
+    filters: [{ k: 'status', l: 'Status', o: Object.entries(XP_ST), get: c => c.status }],
+    tools: perm('requisitions', 'create') ? `<button class="btn sm primary" data-act="xp.claim.new">${icon('plus', 'sm')} New claim</button>` : '',
+    cols: [{ k: 'no', l: 'Claim' }, ...(xpFull() ? [{ k: 'staff', l: 'Staff', r: c => `<div class="cellmain"><b>${esc(c.staff)}</b><span>${esc(c.dept)}</span></div>`, x: c => c.staff }] : []), { k: 'lines', l: 'Lines', num: true }, { k: 'total', l: 'Total', num: true, r: c => money(c.total), x: c => c.total }, { k: 'date', l: 'Date', r: c => fmtDate(c.date) }, { k: 'status', l: 'Status', r: c => spill(XP_ST[c.status] || c.status, c.status === 'paid' ? 'ok' : ['rejected', 'returned'].includes(c.status) ? 'bad' : 'warn'), x: c => XP_ST[c.status] }],
+  }, { ic: 'receipt', pill: fxCount(DB.q('xpClaims').length, 'claim', 'claims') });
+}
+async function openClaim(id) {
+  let d; try { d = await API.get('/accounting/expenses/claims/' + id); } catch (e) { return toast(e.message, 'bad'); }
+  const a = d.approval_id ? (await DB.ensure(['approvals']), DB.get('approvals', d.approval_id)) : null;
+  openDrawer(() => ({
+    title: esc(d.claim_no) + ' · ' + esc(d.staff_name),
+    body: `<div class="row" style="margin-bottom:12px">${spill(XP_ST[d.status] || d.status, d.status === 'paid' ? 'ok' : ['rejected', 'returned'].includes(d.status) ? 'bad' : 'warn')}</div>${kv([['Staff', esc(d.staff_name)], ['Department', esc(d.department_name || '')], ['Total', `<b>${xpMoney(d.total_kobo)}</b>`], d.note ? ['Note', esc(d.note)] : null, d.paid_at ? ['Paid', fmtDate(day(d.paid_at)) + ' from ' + esc(d.paid_from_code)] : null])}
+      <div class="sec"><h4>Lines</h4><table class="tbl"><thead><tr><th>Date</th><th>Merchant</th><th>Account</th><th>Estate</th><th class="num">Amount</th></tr></thead><tbody>${d.lines.map(l => `<tr><td>${fmtDate(day(l.spent_on))}</td><td>${esc(l.merchant)}${l.description ? '<div class="small muted">' + esc(l.description) + '</div>' : ''}${l.vat_included ? '<div class="small muted">VAT included</div>' : ''}</td><td>${esc(l.account_code)} · ${esc(l.account_name)}</td><td>${esc(l.estate || '')}</td><td class="num">${xpMoney(l.amount_kobo)}${l.has_receipt ? ' ' + icon('clip', 'sm') : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${xpProofHtml(d.attachments)}${a ? `<div class="sec"><h4>Approval</h4>${chainView(a)}</div>` : ''}`,
+    foot: (a && canDecide(a) ? `<button class="btn danger" data-act="appr.reject" data-id="${a.id}">Reject</button><button class="btn" data-act="appr.return" data-id="${a.id}">Return</button><button class="btn primary" data-act="appr.approve" data-id="${a.id}">Approve</button>` : '') +
+      (d.status === 'approved' && perm('requisitions', 'pay') ? `<button class="btn primary" data-act="xp.claim.pay" data-id="${id}">Pay claim</button>` : '') +
+      ((d.staff_id === SESS.uid || xpFull()) && !['rejected'].includes(d.status) ? `<button class="btn" data-act="xp.proof" data-type="claim" data-id="${id}">${icon('upload', 'sm')} Add proof</button>` : '') || '<button class="btn" data-act="ov.close">Close</button>',
+  }), { wide: true });
+}
+const xpProofHtml = list => `<div class="sec"><h4>Proof</h4>${(list || []).length ? list.map(f => `<div class="row" style="justify-content:space-between;gap:8px;padding:6px 0"><span>${icon('clip', 'sm')} ${esc(f.name)} <span class="tag">${esc((XP_LABELS.find(x => x[0] === f.label) || [0, f.label])[1])}</span> <span class="small muted">${esc(f.added_by || '')}</span></span><button class="btn sm" data-act="xp.dl" data-url="${esc(f.download_url)}" data-name="${esc(f.name)}">${icon('download', 'sm')} Open</button></div>`).join('') : '<p class="small muted">No file yet.</p>'}</div>`;
+ACT['xp.dl'] = el => finFile(el.dataset.url, el.dataset.name);
+ACT['xp.claim.pay'] = async el => {
+  await DB.ensure([accChartColl(accFy())]); const banks = xpBanks();
+  openForm({ title: 'Pay claim', submit: 'Pay and post', fields: [{ n: 'bank', l: 'Pay from', t: 'select', req: true, blank: false, o: banks.map(b => [b.code, b.code + ' · ' + b.name]) }],
+    onSubmit: v => { apiAct(() => API.post('/accounting/expenses/claims/' + el.dataset.id + '/pay', { paid_from_code: v.bank }), { reload: ['xpClaims', 'xpSummary', accChartColl(accFy()), accSumColl(accFy()), 'journals'], ok: 'Claim paid and posted' }).then(r => { if (r) closeAllOverlays(); }); } });
+};
+ACT['xp.proof'] = el => openForm({ title: 'Add proof', submit: 'Add', fields: [{ n: 'label', l: 'What is it?', t: 'select', req: true, blank: false, o: XP_LABELS, v: 'receipt' }, { n: 'file', l: 'File', t: 'file', req: true, accept: 'image/*,application/pdf' }],
+  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/attachments', { doc_type: el.dataset.type, doc_id: el.dataset.id, file: await finUpload(v.file, v.file_name), label: v.label }), { ok: 'Proof added. It can never be removed.' }).then(r => { if (r && el.dataset.type === 'claim') { closeAllOverlays(); openClaim(el.dataset.id); } }); } });
+
+/* new claim: several lines, each with its own receipt */
+let CL = null;
+const xpToday = () => new Date().toISOString().slice(0, 10);
+function xpBlankLine() { return { date: xpToday(), merchant: '', acct: '6300', amount: '', vat: false, estate: '', desc: '', file: null, receiptId: '' }; }
+function clBody() {
+  const accts = DB.q('xpAccounts'); const ests = DB.q('estates'); const inbox = DB.q('xpReceipts').filter(r => r.status === 'unmatched' && r.by === userName(SESS.uid));
+  const inp = 'style="border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:100%"';
+  return `<div class="fld"><label>Note</label><input data-cl="note" value="${esc(CL.note)}" placeholder="What was this for?"></div>
+  <table class="tbl" style="margin-top:12px"><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th class="num">Amount (₦)</th><th>Estate</th><th>Receipt</th><th></th></tr></thead><tbody>${CL.lines.map((l, i) => `<tr><td><input type="date" data-cl="date" data-i="${i}" value="${l.date}" ${inp}></td><td><input data-cl="merchant" data-i="${i}" value="${esc(l.merchant)}" ${inp}><input data-cl="desc" data-i="${i}" value="${esc(l.desc)}" placeholder="Description" ${inp}></td>
+    <td><select data-cl="acct" data-i="${i}" ${inp}>${opts(accts.map(a => [a.code, a.code + ' · ' + a.name]), l.acct)}</select><label class="small"><input type="checkbox" data-cl="vat" data-i="${i}" ${l.vat ? 'checked' : ''}> VAT included</label></td>
+    <td><input type="number" min="0" step="0.01" data-cl="amount" data-i="${i}" value="${l.amount}" style="text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:120px"></td>
+    <td><select data-cl="estate" data-i="${i}" ${inp}>${opts(ests.map(e => [e.id, e.name]), l.estate, 'None')}</select></td>
+    <td>${inbox.length ? `<select data-cl="receiptId" data-i="${i}" ${inp}>${opts(inbox.map(r => [r.id, (r.merchant || r.name) + (r.amount ? ' · ' + money(r.amount) : '')]), l.receiptId, 'Choose from inbox')}</select>` : ''}<input type="file" accept="image/*,application/pdf" data-cl="file" data-i="${i}" style="max-width:170px"></td>
+    <td><button class="btn sm ghost" data-act="xp.cl.del" data-i="${i}" aria-label="Remove line">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table>
+  <div class="row" style="margin-top:10px"><button class="btn sm" data-act="xp.cl.add">${icon('plus', 'sm')} Add line</button><span class="sp"></span><span id="cl-total" class="pill">Total: ${money(sum(CL.lines, l => Number(l.amount) || 0))}</span></div>
+  <p class="small muted" style="margin-top:8px">A receipt is needed for any line above ${money(naira((DB.get('xpSummary', 'xps') || { rules: { receipt_required_above_kobo: 500000 } }).rules.receipt_required_above_kobo))}. Your line manager approves first, then the accountant. It is paid in the next payment run.</p>`;
+}
+const clFoot = () => '<button class="btn" data-act="ov.close">Cancel</button><button class="btn primary" data-act="xp.cl.submit">Submit claim</button>';
+const clRepaint = () => { const e = OV.stack[OV.stack.length - 1]; paintOverlay(e, { title: 'New expense claim', body: clBody(), foot: clFoot() }); };
+function clRead(e) {
+  const t = e.target, k = t.dataset && t.dataset.cl; if (!k || !CL) return;
+  if (k === 'note') CL.note = t.value;
+  else { const l = CL.lines[+t.dataset.i]; if (!l) return; if (k === 'file') l.file = t.files[0] || null; else if (k === 'vat') l.vat = t.checked; else l[k === 'receiptId' ? 'receiptId' : k] = t.value; }
+  const el = $('#cl-total'); if (el) el.textContent = 'Total: ' + money(sum(CL.lines, l => Number(l.amount) || 0));
+}
+function openClaimForm(init) {
+  CL = { note: '', lines: [xpBlankLine()], ...init };
+  const id = openModal({ title: 'New expense claim', xl: true, live: false, body: clBody(), foot: clFoot() });
+  const root = OV.stack.find(e => e.id === id).root; root.addEventListener('input', clRead); root.addEventListener('change', clRead);
+}
+ACT['xp.claim.new'] = () => openClaimForm();
+ACT['xp.cl.add'] = () => { CL.lines.push(xpBlankLine()); clRepaint(); };
+ACT['xp.cl.del'] = el => { if (CL.lines.length > 1) CL.lines.splice(+el.dataset.i, 1); clRepaint(); };
+ACT['xp.cl.submit'] = () => {
+  const lines = CL.lines.filter(l => l.merchant.trim() || Number(l.amount)); if (!lines.length) return toast('Add at least one line.', 'warn');
+  if (lines.some(l => !l.merchant.trim() || !(Number(l.amount) > 0) || !l.date)) return toast('Every line needs a date, a merchant and an amount.', 'warn');
+  apiAct(async () => {
+    const out = []; for (const l of lines) out.push({ spent_on: l.date, merchant: l.merchant.trim(), account_code: l.acct, amount_kobo: kobo(l.amount), vat_included: !!l.vat, estate_id: l.estate || undefined, description: l.desc || undefined, receipt: l.file ? await xpFile(l.file) : undefined, receipt_id: l.receiptId || undefined });
+    return API.post('/accounting/expenses/claims', { note: CL.note || undefined, lines: out });
+  }, { reload: ['xpClaims', 'xpReceipts', 'xpSummary', 'approvals'], ok: 'Claim submitted for approval' }).then(r => { if (r) closeAllOverlays(); });
+};
+
+/* ---------- petty cash ---------- */
+function xpPetty() {
+  const boxes = DB.q('xpBoxes');
+  const cards = boxes.length ? boxes.map(b => `<section class="card" style="margin-bottom:14px"><div class="ch"><span class="ci">${icon('wallet')}</span><h3>${esc(b.name)}</h3><span class="sp"></span><span class="tag">${esc(b.account_code)}</span></div>
+    <div class="grid g4 fx-tiles">${tile({ ic: 'wallet', title: 'Float', value: moneyShort(naira(b.float_kobo)), sub: b.custodian ? esc(b.custodian) : 'Fixed amount' })}${tile({ ic: 'trend', title: 'Spent since last top-up', value: moneyShort(naira(b.spent_since_topup_kobo)), sub: b.open_vouchers + ' vouchers not yet requested' })}${tile({ cls: 'lime', ic: 'coins', title: 'Cash that should be in the box', value: moneyShort(naira(b.expected_cash_kobo)), sub: 'Ledger shows ' + xpMoney(b.ledger_balance_kobo) })}${tile({ cls: 'dark', ic: b.last_count && b.last_count.difference_kobo ? 'warn' : 'check', title: 'Last cash count', value: b.last_count ? xpMoney(b.last_count.counted_kobo) : 'None', sub: b.last_count ? (b.last_count.difference_kobo ? (b.last_count.difference_kobo < 0 ? 'Short by ' : 'Over by ') + xpMoney(Math.abs(b.last_count.difference_kobo)) : 'Agreed') + ' · ' + fmtDate(day(b.last_count.counted_at)) : 'Not counted yet' })}</div>
+    ${accCan('post') ? `<div class="row" style="margin-top:10px;gap:8px"><button class="btn sm primary" data-act="xp.v.new" data-id="${b.id}">${icon('plus', 'sm')} Voucher</button><button class="btn sm" data-act="xp.count" data-id="${b.id}">Record cash count</button><button class="btn sm" data-act="xp.topup" data-id="${b.id}" ${b.pending_topup_id || !b.open_vouchers ? 'disabled' : ''}>${b.pending_topup_id ? 'Top-up waiting for approval' : 'Request top-up'}</button></div>` : ''}</section>`).join('')
+    : emptyState('No petty cash box yet. Add one for the cash kept in the office.', 'wallet');
+  return `<div class="row" style="margin-bottom:12px"><span class="sp"></span>${accCan('create') ? `<button class="btn sm primary" data-act="xp.box.new">${icon('plus', 'sm')} Petty cash box</button>` : ''}</div>${cards}` +
+    fxTable({ id: 'xpvouch', title: 'Petty cash vouchers', rows: () => DB.q('xpVouchers'), ph: 'Search vouchers', sort: { k: 'date', dir: -1 }, ps: 10,
+      cols: [{ k: 'no', l: 'Voucher' }, { k: 'date', l: 'Date', r: v => fmtDate(v.date) }, { k: 'payee', l: 'Payee', r: v => esc(v.payee) + (v.desc ? `<div class="small muted">${esc(v.desc)}</div>` : ''), x: v => v.payee }, { k: 'acct', l: 'Account' }, { k: 'amount', l: 'Amount', num: true, r: v => money(v.amount), x: v => v.amount },
+        { k: 'receipt', l: 'Receipt', r: v => v.receipt ? icon('clip', 'sm') : '<span class="small muted">none</span>', x: v => v.receipt ? 'Yes' : 'No' }, { k: 'topup', l: 'Top-up', r: v => v.topup ? esc(v.topup) + ' ' + spill(v.topupStatus === 'approved' ? 'Paid back' : 'Waiting', v.topupStatus === 'approved' ? 'ok' : 'warn') : '<span class="small muted">not yet</span>', x: v => v.topup }] }, { ic: 'receipt', pill: fxCount(DB.q('xpVouchers').length, 'voucher', 'vouchers') }) +
+    fxTable({ id: 'xptop', title: 'Top-ups', rows: () => DB.q('xpTopups'), ph: 'Search top-ups', sort: { k: 'date', dir: -1 }, ps: 6,
+      cols: [{ k: 'no', l: 'Top-up' }, { k: 'box', l: 'Box' }, { k: 'vouchers', l: 'Vouchers', num: true }, { k: 'amount', l: 'Amount', num: true, r: t => money(t.amount), x: t => t.amount }, { k: 'status', l: 'Status', r: t => spill(t.status === 'approved' ? 'Paid into box' : t.status === 'pending' ? 'Awaiting approval' : t.status, t.status === 'approved' ? 'ok' : t.status === 'pending' ? 'warn' : 'bad'), x: t => t.status }] }, { ic: 'coins', pill: fxCount(DB.q('xpTopups').length, 'top-up', 'top-ups') });
+}
+ACT['xp.box.new'] = () => openForm({ title: 'Petty cash box', submit: 'Create', fields: [{ n: 'name', l: 'Name', req: true, v: 'Head Office' }, { n: 'code', l: 'Cash account', t: 'select', req: true, blank: false, o: (DB.q(accChartColl(accFy())) || []).filter(a => a.sub_type === 'cash').map(a => [a.code, a.code + ' · ' + a.name]) }, { n: 'float', l: 'Float (₦)', t: 'money', req: true, min: 1 }],
+  onSubmit: v => { apiAct(() => API.post('/accounting/expenses/petty-cash/boxes', { name: v.name, account_code: v.code, float_kobo: kobo(v.float) }), { reload: ['xpBoxes', 'xpSummary'], ok: 'Petty cash box created' }); } });
+ACT['xp.v.new'] = el => {
+  const accts = DB.q('xpAccounts'); const ests = DB.q('estates'); const b = DB.q('xpBoxes').find(x => x.id === el.dataset.id);
+  openForm({ title: 'Petty cash voucher: ' + b.name, submit: 'Record voucher', fields: [{ n: 'date', l: 'Date', t: 'date', req: true, v: xpToday(), half: true }, { n: 'amount', l: 'Amount (₦)', t: 'money', req: true, min: 1, half: true }, { n: 'payee', l: 'Payee', req: true }, { n: 'acct', l: 'Account', t: 'select', req: true, blank: false, o: accts.map(a => [a.code, a.code + ' · ' + a.name]), half: true }, { n: 'estate', l: 'Estate', t: 'select', o: ests.map(e => [e.id, e.name]), half: true, ph: 'None' }, { n: 'desc', l: 'What for' }, { n: 'proof', l: 'Receipt', t: 'file', accept: 'image/*,application/pdf' }],
+    onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/petty-cash/vouchers', { box_id: b.id, spent_on: v.date, payee: v.payee, account_code: v.acct, amount_kobo: kobo(v.amount), description: v.desc || undefined, estate_id: v.estate || undefined, receipt: v.proof ? await finUpload(v.proof, v.proof_name) : undefined }), { reload: ['xpBoxes', 'xpVouchers', 'xpSummary', accChartColl(accFy()), accSumColl(accFy()), 'journals'], ok: 'Voucher recorded and posted' }); } });
+};
+ACT['xp.count'] = el => { const b = DB.q('xpBoxes').find(x => x.id === el.dataset.id); openForm({ title: 'Cash count: ' + b.name, submit: 'Record count', fields: [{ n: 'h', t: 'html', html: () => `<p class="small muted">The box should hold <b>${xpMoney(b.expected_cash_kobo)}</b>. Count it and enter what is there.</p>` }, { n: 'counted', l: 'Cash counted (₦)', t: 'money', req: true, min: 0 }, { n: 'note', l: 'Note' }],
+  onSubmit: v => { apiAct(() => API.post('/accounting/expenses/petty-cash/counts', { box_id: b.id, counted_kobo: kobo(v.counted), note: v.note || undefined }), { reload: ['xpBoxes'], ok: r => r && r.difference_kobo ? 'Recorded. The count is ' + (r.difference_kobo < 0 ? 'short' : 'over') + ' by ' + xpMoney(Math.abs(r.difference_kobo)) : 'Recorded. The count agrees.' }); } }); };
+ACT['xp.topup'] = el => { const b = DB.q('xpBoxes').find(x => x.id === el.dataset.id); const banks = xpBanks();
+  openForm({ title: 'Top up ' + b.name, submit: 'Request top-up', fields: [{ n: 'h', t: 'html', html: () => `<p class="small muted">This asks for ${b.open_vouchers} vouchers totalling ${xpMoney(b.not_requested_kobo)} to be paid back into the box. Once approved, the bank pays it.</p>` }, { n: 'bank', l: 'Pay from', t: 'select', req: true, blank: false, o: banks.map(x => [x.code, x.code + ' · ' + x.name]) }],
+    onSubmit: v => { apiAct(() => API.post('/accounting/expenses/petty-cash/topups', { box_id: b.id, paid_from_code: v.bank }), { reload: ['xpBoxes', 'xpVouchers', 'xpTopups', 'approvals'], ok: 'Top-up sent for approval' }); } }); };
+
+/* ---------- receipt inbox ---------- */
+function xpReceipts() {
+  return fxTable({
+    id: 'xprcpt', title: 'Receipt inbox', rows: () => DB.q('xpReceipts'), ph: 'Search receipts', sort: { k: 'created', dir: -1 }, filters: [{ k: 'status', l: 'Status', o: [['unmatched', 'Unmatched'], ['matched', 'Matched']], get: r => r.status }],
+    tools: perm('requisitions', 'create') ? `<button class="btn sm primary" data-act="xp.rc.new">${icon('upload', 'sm')} Upload receipt</button>` : '',
+    cols: [{ k: 'name', l: 'File', r: r => `<div class="cellmain"><b>${esc(r.merchant || r.name)}</b><span>${esc(r.name)}</span></div>`, x: r => r.name }, ...(xpFull() ? [{ k: 'by', l: 'Uploaded by' }] : []), { k: 'label', l: 'Type', r: r => esc((XP_LABELS.find(x => x[0] === r.label) || [0, r.label])[1]) }, { k: 'amount', l: 'Amount', num: true, r: r => r.amount ? money(r.amount) : '', x: r => r.amount },
+      { k: 'created', l: 'Uploaded', r: r => fmtDate(day(new Date(r.created).toISOString())), x: r => r.created }, { k: 'status', l: 'Status', r: r => r.status === 'matched' ? spill('Matched to ' + r.docType, 'ok') : spill('Unmatched', 'warn'), x: r => r.status },
+      { k: 'act', l: '', r: r => `<a class="btn sm" data-act="xp.dl" data-url="${esc(r.url)}" data-name="${esc(r.name)}" href="#">Open</a>${r.status === 'unmatched' ? ` <button class="btn sm" data-act="xp.rc.match" data-id="${r.id}">Attach to…</button> <button class="btn sm" data-act="xp.rc.claim" data-id="${r.id}">Make a claim</button>` : ''}` }],
+  }, { ic: 'clip', pill: fxCount(DB.q('xpReceipts').length, 'receipt', 'receipts') });
+}
+ACT['xp.rc.new'] = () => openForm({ title: 'Upload a receipt', submit: 'Upload', fields: [{ n: 'file', l: 'Receipt, invoice or teller (photo or PDF)', t: 'file', req: true, accept: 'image/*,application/pdf' }, { n: 'label', l: 'What is it?', t: 'select', blank: false, o: XP_LABELS, v: 'receipt', half: true }, { n: 'amount', l: 'Amount (₦)', t: 'money', min: 0, half: true }, { n: 'merchant', l: 'Merchant', half: true }, { n: 'on', l: 'Date', t: 'date', half: true }, { n: 'note', l: 'Note' }],
+  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/receipts', { file: await finUpload(v.file, v.file_name), label: v.label, merchant: v.merchant || undefined, amount_kobo: Number(v.amount) > 0 ? kobo(v.amount) : undefined, spent_on: v.on || undefined, note: v.note || undefined }), { reload: ['xpReceipts', 'xpSummary'], ok: 'Receipt is in the inbox' }); } });
+ACT['xp.rc.match'] = el => {
+  const mine = DB.q('expenses').filter(e => !['rejected', 'retired'].includes(e.status)).map(e => ['requisition:' + e.id, 'Requisition ' + e.no + ' · ' + e.desc]); const claims = DB.q('xpClaims').filter(c => c.status !== 'rejected').map(c => ['claim:' + c.id, 'Claim ' + c.no]);
+  openForm({ title: 'Attach receipt to a document', submit: 'Attach', fields: [{ n: 'doc', l: 'Document', t: 'select', req: true, blank: false, o: mine.concat(claims) }],
+    onSubmit: v => { const [t, id] = v.doc.split(':'); apiAct(() => API.post('/accounting/expenses/receipts/' + el.dataset.id + '/match', { doc_type: t, doc_id: id }), { reload: ['xpReceipts', 'xpSummary'], ok: 'Receipt attached' }); } });
+};
+ACT['xp.rc.claim'] = el => { const r = DB.get('xpReceipts', el.dataset.id); const l = xpBlankLine(); Object.assign(l, { merchant: r.merchant || '', amount: r.amount || '', receiptId: r.id, date: r.spentOn || l.date }); openClaimForm({ lines: [l] }); };
+
+/* ---------- missing receipts ---------- */
+function xpMissing() {
+  const M = DB.get('xpMissing', 'xpm'); if (!M) return emptyState('The report could not be loaded.', 'clip');
+  const doc = { claim: 'Claim', voucher: 'Petty cash voucher', requisition: 'Requisition' };
+  return `<div class="alert info" style="margin-bottom:12px">Every expense above ${xpMoney(M.receipt_required_above_kobo)} with no file behind it.</div>` +
+    fxTable({ id: 'xpmissbs', title: 'By staff and month', rows: () => DB.get('xpMissing', 'xpm').by_staff_month.map((r, i) => ({ id: 'm' + i, ...r })), ph: 'Search staff', sort: { k: 'month', dir: -1 }, ps: 8, cols: [{ k: 'month', l: 'Month' }, { k: 'staff', l: 'Staff' }, { k: 'items', l: 'Items', num: true }, { k: 'amount_kobo', l: 'Amount', num: true, r: r => xpMoney(r.amount_kobo), x: r => naira(r.amount_kobo) }] }, { ic: 'clip', pill: fxCount(M.data.length, 'item', 'items') }) +
+    fxTable({ id: 'xpmiss', title: 'Items without a receipt', rows: () => DB.get('xpMissing', 'xpm').data.map((r, i) => ({ id: 'i' + i, ...r })), ph: 'Search items', sort: { k: 'on_date', dir: -1 }, ps: 10, cols: [{ k: 'ref', l: 'Document', r: r => esc(r.ref) + `<div class="small muted">${doc[r.doc_type]}</div>`, x: r => r.ref }, { k: 'on_date', l: 'Date', r: r => fmtDate(r.on_date) }, { k: 'staff', l: 'Staff' }, { k: 'what', l: 'What' }, { k: 'amount_kobo', l: 'Amount', num: true, r: r => xpMoney(r.amount_kobo), x: r => naira(r.amount_kobo) }] }, { ic: 'warn' });
+}
+
+/* ---------- retire an advance (used from the requisition drawer) ---------- */
+ACT['xp.retire'] = async el => {
+  const e = DB.get('expenses', el.dataset.id); await DB.ensure([accChartColl(accFy())]); const banks = xpBanks(); const accts = DB.q('xpAccounts').length ? DB.q('xpAccounts') : (await API.get('/accounting/expenses/accounts')).data;
+  openForm({ title: 'Retire advance ' + e.no, submit: 'Retire and post', fields: [{ n: 'h', t: 'html', html: () => `<p class="small muted">${esc(e.desc)}: <b>${money(e.amount)}</b> was advanced. Upload the receipt first (use Add proof on the requisition), then account for all of it: what was spent, and what came back.</p>` },
+    { n: 'spent', l: 'Spent (₦)', t: 'money', req: true, min: 0, half: true }, { n: 'returned', l: 'Cash returned (₦)', t: 'money', min: 0, half: true, v: 0 }, { n: 'bank', l: 'Returned to', t: 'select', blank: false, o: banks.map(b => [b.code, b.code + ' · ' + b.name]), half: true }, { n: 'acct', l: 'Cost goes to', t: 'select', o: accts.map(a => [a.code, a.code + ' · ' + a.name]), half: true, ph: 'Estate development, or the requisition account' }, { n: 'note', l: 'Note' }],
+    onSubmit: v => { apiAct(() => API.post('/accounting/expenses/requisitions/' + e.id + '/retire', { spent_kobo: kobo(v.spent), returned_kobo: kobo(v.returned || 0), returned_to_code: v.bank || undefined, cost_account_code: v.acct || undefined, note: v.note || undefined }), { reload: ['expenses', 'xpAdvances', 'xpSummary', 'journals', accChartColl(accFy()), accSumColl(accFy())], ok: 'Advance retired and posted' }).then(r => { if (r) closeAllOverlays(); }); } });
+};
