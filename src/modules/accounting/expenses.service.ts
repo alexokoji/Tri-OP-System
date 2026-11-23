@@ -12,8 +12,8 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { LedgerService } from '../finance/ledger.service';
 import { AccountingSetupService, vatInside } from './setup.service';
 
-export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'photo', 'other'] as const;
-export const ATTACH_DOCS = ['requisition', 'claim', 'voucher'] as const;
+export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'pos_slip', 'photo', 'other'] as const;
+export const ATTACH_DOCS = ['requisition', 'claim', 'voucher', 'bank_payment', 'bank_transfer'] as const;
 const ADVANCE = '1110', REIMBURSE = '2050', DEV_WIP = '1210', INPUT_VAT = '1320';
 const FILE = /^file:[0-9a-f-]{36}$/i;
 
@@ -34,6 +34,7 @@ export class ExpensesService implements OnModuleInit {
     this.files.registerOwner('claim', (u, id) => this.canSeeClaim(u, id));
     this.files.registerOwner('voucher', async (u) => this.policy.can(u, 'accounting', 'view'));
     this.files.registerOwner('receipt', (u, id) => this.canOpenReceipt(u, id));
+    for (const t of ['bank_payment', 'bank_transfer']) this.files.registerOwner(t, async (u) => this.policy.can(u, 'accounting', 'view'));
     this.approvals.register('expense_claim', {
       onApproved: async (req) => { await this.postClaim(req.doc_id); },
       onRejected: async (req) => { await this.db.query(`UPDATE expense_claims SET status = 'rejected' WHERE id = $1`, [req.doc_id]); await this.tell(req.doc_id, 'rejected'); },
@@ -104,7 +105,11 @@ export class ExpensesService implements OnModuleInit {
     } else if (docType === 'voucher') {
       if (!this.canUser(user, 'accounting', 'post')) throw new ForbiddenException('Only Finance can add proof to a petty cash voucher');
       if (!(await this.db.one(`SELECT 1 FROM petty_cash_vouchers WHERE id = $1`, [docId]))) throw new NotFoundException('Voucher not found');
-    } else throw new BadRequestException('Proof can be added to a requisition, a claim or a petty cash voucher');
+    } else if (docType === 'bank_payment' || docType === 'bank_transfer') {
+      if (!this.canUser(user, 'accounting', 'post')) throw new ForbiddenException('Only Finance can add proof to a bank payment');
+      const t = docType === 'bank_payment' ? 'bank_payments' : 'bank_transfers';
+      if (!(await this.db.one(`SELECT 1 FROM ${t} WHERE id = $1`, [docId]))) throw new NotFoundException('Not found');
+    } else throw new BadRequestException('Proof can be added to a requisition, a claim, a petty cash voucher or a bank payment');
   }
 
   async addAttachment(input: { doc_type: string; doc_id: string; file: string; label: string; note?: string }, user: AuthUser) {
@@ -119,7 +124,7 @@ export class ExpensesService implements OnModuleInit {
   async listAttachments(docType: string, docId: string, user: AuthUser) {
     if (docType === 'requisition') { if (!(await this.db.one(`SELECT 1 FROM expense_requisitions WHERE id = $1`, [docId]))) throw new NotFoundException('Requisition not found'); }
     else if (docType === 'claim') { if (!(await this.canSeeClaim(user, docId))) throw new NotFoundException('Claim not found'); }
-    else if (docType === 'voucher') { if (!this.canUser(user, 'accounting', 'view')) throw new ForbiddenException('Missing permission accounting.view'); }
+    else if (['voucher', 'bank_payment', 'bank_transfer'].includes(docType)) { if (!this.canUser(user, 'accounting', 'view')) throw new ForbiddenException('Missing permission accounting.view'); }
     return { data: await this.attachments(docType, docId) };
   }
 

@@ -46,7 +46,7 @@ export class ExpensesController {
   // Proof
   @Get('attachments') @Can('requisitions', 'view')
   attachments(@Query('doc_type') t: string, @Query('doc_id') id: string, @CurrentUser() u: AuthUser) { return this.svc.listAttachments(t, id, u); }
-  @Post('attachments') @Can('requisitions', 'create')
+  @Post('attachments') @Can('requisitions', 'view')       // who may add proof to which document is decided per document
   attach(@Body() dto: AttachDto, @CurrentUser() u: AuthUser) { return this.svc.addAttachment(dto, u); }
 
   // Receipt inbox

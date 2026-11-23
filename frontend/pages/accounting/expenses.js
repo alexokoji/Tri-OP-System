@@ -86,7 +86,7 @@ ACT['xp.claim.pay'] = async el => {
     onSubmit: v => { apiAct(() => API.post('/accounting/expenses/claims/' + el.dataset.id + '/pay', { paid_from_code: v.bank }), { reload: ['xpClaims', 'xpSummary', accChartColl(accFy()), accSumColl(accFy()), 'journals'], ok: 'Claim paid and posted' }).then(r => { if (r) closeAllOverlays(); }); } });
 };
 ACT['xp.proof'] = el => openForm({ title: 'Add proof', submit: 'Add', fields: [{ n: 'label', l: 'What is it?', t: 'select', req: true, blank: false, o: XP_LABELS, v: 'receipt' }, { n: 'file', l: 'File', t: 'file', req: true, accept: 'image/*,application/pdf' }],
-  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/attachments', { doc_type: el.dataset.type, doc_id: el.dataset.id, file: await finUpload(v.file, v.file_name), label: v.label }), { ok: 'Proof added. It can never be removed.' }).then(r => { if (r && el.dataset.type === 'claim') { closeAllOverlays(); openClaim(el.dataset.id); } }); } });
+  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/attachments', { doc_type: el.dataset.type, doc_id: el.dataset.id, file: await finUpload(v.file, v.file_name), label: v.label }), { reload: ['tbPayments', 'tbTransfers', 'tbMissing', 'xpClaims'], ok: 'Proof added. It can never be removed.' }).then(r => { if (r && el.dataset.type === 'claim') { closeAllOverlays(); openClaim(el.dataset.id); } else if (r && el.dataset.type === 'bank_payment') { closeAllOverlays(); openBankPayment(el.dataset.id); } else if (r && el.dataset.type === 'bank_transfer') closeAllOverlays(); }); } });
 
 /* new claim: several lines, each with its own receipt */
 let CL = null;
