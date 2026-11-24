@@ -1,99 +1,50 @@
 /* ==========================================================================
-   Triconna rebrand: COLOURS ONLY. Nothing here changes a position, size, shape, font or word.
-   PREVIEW: every rule is scoped to <html data-brand="L1|L2|L3"> (light) and <html data-brand-d="D1|D2"> (dark). Nothing is on until chosen:
-   ?brand=L1&brandd=D1   (?brand=off turns the preview off).
-
-   Palette: Ever Green #001F10  Deep Forest #003D20  Forest Green #008C38  Tea Green #CBFFB5  Honeydew #EDFFEA
-            Porcelain #FCFFFC   Carbon Black #1A1E16  Lawn Green #8FEB0F    Harvest Orange #F27718
-   Guide shares on screen: Honeydew 35, Forest Green 25, Deep Forest 15, Tea Green 10, Ever Green 5, Porcelain 4, Carbon 3, Lawn Green 2, Harvest Orange 1.
-   Contrast: Forest Green is for fills, icons and large type only; small text and buttons use Deep Forest or Ever Green.
+   Triconna brand colours. COLOURS ONLY: nothing here changes a position, size, shape, font or word.
+   The choices were made in the colour picker and are applied as chosen.
+   Palette: Ever Green #001F10, Deep Forest #003D20, Forest Green #008C38, Tea Green #CBFFB5, Honeydew #EDFFEA,
+            Porcelain #FCFFFC, Carbon Black #1A1E16, Lawn Green #8FEB0F, Harvest Orange #F27718.
+   Dark mode keeps today's page and card colours; only the brand accents change.
    ========================================================================== */
+/* always on: warnings are Harvest Orange with Carbon Black text, success tags are Tea Green with Ever Green text */
+:is(.spill.warn,.pill.warn,.spill.bad,.pill.bad){background:#F27718!important;color:#1A1E16!important;border-color:#F27718!important}
+:is(.spill.ok,.pill.ok){background:#CBFFB5!important;color:#001F10!important;border-color:#CBFFB5!important}
 
-/* ===== the colour roles every component reads (each variant fills these in) ===== */
-html[data-brand]:not([data-theme="dark"]){
-  --b-title:#001F10;  --b-link:#003D20;
-  --b-btn:#003D20; --b-btn-ink:#FCFFFC; --b-btn-hover:#001F10; --b-btn2:#003D20;
-  --b-active:#003D20; --b-active-ink:#FCFFFC; --b-count:#8FEB0F; --b-count-ink:#001F10;
-  --b-chip:#008C38; --b-chip-ink:#FCFFFC; --b-chip-hover:#CBFFB5; --b-chip-hover-ink:#001F10;
-  --b-bar:#008C38; --b-focus:#003D20;
-  --b-tile-dark:#003D20; --b-tile-dark-ink:#FCFFFC; --b-tile-lime:#CBFFB5; --b-tile-lime-ink:#001F10; --b-tile-lime-chip:#003D20; --b-tile-lime-chip-ink:#CBFFB5;
-  --b-ok:#CBFFB5; --b-ok-ink:#001F10; --b-warn:#F27718; --b-warn-ink:#1A1E16; --b-greet:#008C38;
-  --b-rail-on:#CBFFB5; --b-rail-on-ink:#001F10;
-}
-html[data-brand-d][data-theme="dark"]{
-  --b-title:#CBFFB5; --b-link:#CBFFB5;
-  --b-btn:#CBFFB5; --b-btn-ink:#001F10; --b-btn-hover:#8FEB0F; --b-btn2:#CBFFB5;
-  --b-active:#CBFFB5; --b-active-ink:#001F10; --b-count:#001F10; --b-count-ink:#CBFFB5;
-  --b-focus:#8FEB0F;
-  --b-tile-dark:#003D20; --b-tile-dark-ink:#FCFFFC; --b-tile-lime:#003D20; --b-tile-lime-ink:#FCFFFC; --b-tile-lime-chip:#CBFFB5; --b-tile-lime-chip-ink:#001F10;
-  --b-ok:#CBFFB5; --b-ok-ink:#001F10; --b-warn:#F27718; --b-warn-ink:#1A1E16; --b-greet:#CBFFB5;
-  --b-rail-on:#CBFFB5; --b-rail-on-ink:#001F10;
-  --ink:#FCFFFC; --err:#F27718; --link:#CBFFB5; --link-hover:#8FEB0F; --tea:#CBFFB5; --strong:#CBFFB5;
-  --warn-bg:#F27718; --warn-ink:#1A1E16; --bad-bg:#F27718; --bad-ink:#1A1E16; --bad-line:#F27718;
-}
+/* ===== light mode ===== */
+html[data-theme="light"]{--frame:#FCFFFC;--page-a:#FCFFFC;--page-b:#FCFFFC}
+html[data-theme="light"]{--card:#EDFFEA;--white:#EDFFEA;--honey:#EDFFEA;--surface:#E3F6DF;--surface-2:#F4FFF2;--fill:#E3F6DF}
+html[data-theme="light"] :is(.btn.primary,.btn.dark,.homebtn,.qc){background:#008C38;border-color:#008C38;color:#FCFFFC}
+html[data-theme="light"] :is(.btn.primary,.btn.dark,.homebtn,.qc) svg{stroke:#FCFFFC}
+html[data-theme="light"] :is(.btn.primary,.btn.dark,.homebtn,.qc):hover{background:#CBFFB5 !important;border-color:#CBFFB5 !important;color:#001F10 !important}
+html[data-theme="light"] .btn:not(.primary):not(.dark):not(.danger):not(.ghost){color:#008C38;border-color:#008C38}
+html[data-theme="light"] :is(.pagehead h1,.hhero h1){color:#001F10}
+html[data-theme="light"] .hhero h1 span{color:#008C38}
+html[data-theme="light"]{--link:#003D20;--link-hover:#003D20}
+html[data-theme="light"] :is(.card .ch .ci,.card h3 .ci,.tile .th .ci,.ql .ci,.hcard .hic){background:#008C38;color:#FCFFFC}
+html[data-theme="light"] :is(.tabs a.on,.seg .on,.seg button.on,.pp-chips button.on){background:#008C38;color:#FCFFFC;border-color:#008C38}
+html[data-theme="light"] :is(.tile.lime,.tile.tea){background:#CBFFB5;color:#001F10}
+html[data-theme="light"] :is(.tile.lime,.tile.tea) *{color:inherit}
+html[data-theme="light"] :is(.tile.lime,.tile.tea) .th .ci{background:#003D20;color:#CBFFB5}
+html[data-theme="light"] .tile.dark{background:#003D20;color:#FCFFFC}
+html[data-theme="light"] .tile.dark *{color:inherit}
+html[data-theme="light"] .tile.dark .th .ci{background:#CBFFB5;color:#001F10}
+html[data-theme="light"]{--bar:#008C38}
+html[data-theme="light"] :is(.pb .bar .in,.pb .bar .d1){background:#008C38}
 
-/* ===== LIGHT variants ===== */
-/* L1: Honeydew page, Porcelain cards, Deep Forest and Tea Green tiles, Forest Green chips */
-/* L2: as L1, with Forest Green and Deep Forest tiles (the most colour) */
-/* L3: today's grey page and white cards, brand colours on buttons, tiles, chips and bars only (the smallest change) */
-html[data-brand="L1"]:not([data-theme="dark"]),html[data-brand="L2"]:not([data-theme="dark"]){
-  --frame:#EDFFEA; --page-a:#EDFFEA; --page-b:#EDFFEA; --porcelain:#FCFFFC; --card:#FCFFFC; --white:#FCFFFC;
-  --surface:#EDFFEA; --surface-2:#F6FFF4; --fill:#DDEEDA; --fill-2:#CBE3C7; --honey:#EDFFEA;
-  --ink:#1A1E16; --muted:#3F4A3B; --line:#CFE5CB; --line-strong:#9BBF96; --line-soft:#E3F3E0;
-  --link:#003D20; --link-hover:#001F10; --hover-bg:#E3F6DF; --tea:#CBFFB5; --forest:#003D20; --deep:#003D20; --ever:#001F10;
-  --warn-bg:#F27718; --warn-ink:#1A1E16; --bad-bg:#F27718; --bad-ink:#1A1E16; --bad-line:#F27718; --err:#1A1E16;
-  --icon-bg:#008C38; --icon-fg:#FCFFFC; --bar:#008C38; --strong:#003D20; --on-bar:#FCFFFC;
-}
-html[data-brand="L3"]:not([data-theme="dark"]){
-  --ink:#1A1E16; --link:#003D20; --tea:#CBFFB5; --forest:#003D20; --deep:#003D20; --ever:#001F10;
-  --warn-bg:#F27718; --warn-ink:#1A1E16; --bad-bg:#F27718; --bad-ink:#1A1E16; --bad-line:#F27718;
-  --icon-bg:#008C38; --icon-fg:#FCFFFC; --bar:#008C38; --strong:#003D20; --on-bar:#FCFFFC;
-}
-html[data-brand="L2"]:not([data-theme="dark"]){ --b-tile-dark:#008C38; --b-tile-lime:#003D20; --b-tile-lime-ink:#FCFFFC; --b-tile-lime-chip:#CBFFB5; --b-tile-lime-chip-ink:#001F10; --b-tile-dark-ink:#FCFFFC; }
-
-/* ===== DARK variants (today's dark surfaces stay) ===== */
-/* D1: Forest Green carries chips and bars, Deep Forest tiles, Tea Green buttons and titles; Lawn Green only on hover, focus and small badges */
-/* D2: Tea Green carries chips and bars (Ever Green icons), Deep Forest tiles, Tea Green buttons and titles; Lawn Green only on hover, focus and small badges */
-html[data-brand-d="D1"][data-theme="dark"]{ --b-chip:#008C38; --b-chip-ink:#FCFFFC; --b-chip-hover:#CBFFB5; --b-chip-hover-ink:#001F10; --b-bar:#008C38; --bar:#008C38; --on-bar:#FCFFFC; --icon-bg:#008C38; --icon-fg:#FCFFFC; --b-count:#8FEB0F; --b-count-ink:#001F10; }
-html[data-brand-d="D2"][data-theme="dark"]{ --b-chip:#CBFFB5; --b-chip-ink:#001F10; --b-chip-hover:#8FEB0F; --b-chip-hover-ink:#001F10; --b-bar:#CBFFB5; --bar:#CBFFB5; --on-bar:#001F10; --icon-bg:#CBFFB5; --icon-fg:#001F10; --b-count:#001F10; --b-count-ink:#CBFFB5; }
-
-/* ===== components: read the roles above ===== */
-html[data-brand]:not([data-theme="dark"]) :focus-visible,html[data-brand-d][data-theme="dark"] :focus-visible{ outline-color:var(--b-focus); }
-html[data-brand]:not([data-theme="dark"]) .pagehead h1,html[data-brand-d][data-theme="dark"] .pagehead h1{ color:var(--b-title); }
-html[data-brand]:not([data-theme="dark"]) .hhero h1,html[data-brand-d][data-theme="dark"] .hhero h1{ color:var(--b-title); }
-html[data-brand]:not([data-theme="dark"]) .hhero h1 span,html[data-brand-d][data-theme="dark"] .hhero h1 span{ color:var(--b-greet); }
-
-/* buttons */
-html[data-brand]:not([data-theme="dark"]) :is(.btn.primary,.btn.dark,.homebtn,.qc),
-html[data-brand-d][data-theme="dark"] :is(.btn.primary,.btn.dark,.homebtn,.qc){ background:var(--b-btn); color:var(--b-btn-ink); border-color:var(--b-btn); }
-html[data-brand]:not([data-theme="dark"]) :is(.btn.primary,.btn.dark,.qc):hover,
-html[data-brand-d][data-theme="dark"] :is(.btn.primary,.btn.dark,.qc):hover{ background:var(--b-btn-hover); border-color:var(--b-btn-hover); color:var(--b-btn-ink); }
-html[data-brand-d][data-theme="dark"] :is(.btn.primary,.btn.dark,.qc,.homebtn) svg{ stroke:var(--b-btn-ink); }
-html[data-brand]:not([data-theme="dark"]) .btn:not(.primary):not(.dark),html[data-brand-d][data-theme="dark"] .btn:not(.primary):not(.dark){ color:var(--b-btn2); border-color:var(--b-btn2); }
-html[data-brand]:not([data-theme="dark"]) .btn.danger,html[data-brand-d][data-theme="dark"] .btn.danger{ background:#F27718; color:#1A1E16; border-color:#F27718; }
-
-/* active tabs, segments and filter chips */
-html[data-brand]:not([data-theme="dark"]) :is(.tabs a.on,.seg .on,.seg button.on,.pp-chips button.on),
-html[data-brand-d][data-theme="dark"] :is(.tabs a.on,.seg .on,.seg button.on,.pp-chips button.on){ background:var(--b-active); color:var(--b-active-ink); border-color:var(--b-active); }
-html[data-brand]:not([data-theme="dark"]) :is(.tabs a.on .n,.seg .on .n,.pp-chips button.on b),
-html[data-brand-d][data-theme="dark"] :is(.tabs a.on .n,.seg .on .n,.pp-chips button.on b){ background:var(--b-count); color:var(--b-count-ink); border-color:var(--b-count); }
-html[data-brand]:not([data-theme="dark"]) .rail .nl.on,html[data-brand-d][data-theme="dark"] .rail .nl.on{ background:var(--b-rail-on); color:var(--b-rail-on-ink); }
-
-/* icon chips */
-html[data-brand]:not([data-theme="dark"]) :is(.card .ch .ci,.card h3 .ci,.tile .th .ci,.ql .ci,.hcard .hic),
-html[data-brand-d][data-theme="dark"] :is(.card .ch .ci,.card h3 .ci,.tile .th .ci,.ql .ci,.hcard .hic){ background:var(--b-chip); color:var(--b-chip-ink); }
-html[data-brand]:not([data-theme="dark"]) :is(.card:hover .ch .ci,.tile:hover .th .ci,.ql:hover .ci),
-html[data-brand-d][data-theme="dark"] :is(.card:hover .ch .ci,.tile:hover .th .ci,.ql:hover .ci){ background:var(--b-chip-hover); color:var(--b-chip-hover-ink); }
-
-/* tiles */
-html[data-brand]:not([data-theme="dark"]) .tile.dark,html[data-brand-d][data-theme="dark"] .tile.dark{ background:var(--b-tile-dark); color:var(--b-tile-dark-ink); }
-html[data-brand]:not([data-theme="dark"]) :is(.tile.lime,.tile.tea),html[data-brand-d][data-theme="dark"] :is(.tile.lime,.tile.tea){ background:var(--b-tile-lime); color:var(--b-tile-lime-ink); }
-html[data-brand]:not([data-theme="dark"]) :is(.tile.lime,.tile.tea) *,html[data-brand-d][data-theme="dark"] :is(.tile.lime,.tile.tea) *{ color:inherit; }
-html[data-brand]:not([data-theme="dark"]) :is(.tile.lime,.tile.tea) .th .ci,html[data-brand-d][data-theme="dark"] :is(.tile.lime,.tile.tea) .th .ci{ background:var(--b-tile-lime-chip); color:var(--b-tile-lime-chip-ink); }
-html[data-brand]:not([data-theme="dark"]) .tile.dark .th .ci,html[data-brand-d][data-theme="dark"] .tile.dark .th .ci{ background:var(--b-chip); color:var(--b-chip-ink); }
-html[data-brand="L2"]:not([data-theme="dark"]) .tile.dark .th .ci{ background:#CBFFB5; color:#001F10; }
-
-/* bars and status */
-html[data-brand]:not([data-theme="dark"]) :is(.pb .bar .in,.pb .bar .d1),html[data-brand-d][data-theme="dark"] :is(.pb .bar .in,.pb .bar .d1){ background:var(--b-bar); }
-html[data-brand]:not([data-theme="dark"]) :is(.spill.warn,.pill.warn,.spill.bad,.pill.bad),html[data-brand-d][data-theme="dark"] :is(.spill.warn,.pill.warn,.spill.bad,.pill.bad){ background:var(--b-warn); color:var(--b-warn-ink); border-color:var(--b-warn); }
-html[data-brand]:not([data-theme="dark"]) :is(.spill.ok,.pill.ok),html[data-brand-d][data-theme="dark"] :is(.spill.ok,.pill.ok){ background:var(--b-ok); color:var(--b-ok-ink); border-color:var(--b-ok); }
+/* ===== dark mode ===== */
+html[data-theme="dark"] :is(.btn.primary,.btn.dark,.homebtn,.qc){background:#008C38;border-color:#008C38;color:#FCFFFC}
+html[data-theme="dark"] :is(.btn.primary,.btn.dark,.homebtn,.qc) svg{stroke:#FCFFFC}
+html[data-theme="dark"] :is(.btn.primary,.btn.dark,.homebtn,.qc):hover{background:#008C38 !important;border-color:#008C38 !important;color:#FCFFFC !important}
+html[data-theme="dark"] .btn:not(.primary):not(.dark):not(.danger):not(.ghost){color:#CBFFB5;border-color:#CBFFB5}
+html[data-theme="dark"] :is(.pagehead h1,.hhero h1){color:#CBFFB5}
+html[data-theme="dark"] .hhero h1 span{color:#CBFFB5}
+html[data-theme="dark"]{--link:#CBFFB5;--link-hover:#CBFFB5}
+html[data-theme="dark"] :is(.card .ch .ci,.card h3 .ci,.tile .th .ci,.ql .ci,.hcard .hic){background:#008C38;color:#FCFFFC}
+html[data-theme="dark"] :is(.tabs a.on,.seg .on,.seg button.on,.pp-chips button.on){background:#CBFFB5;color:#001F10;border-color:#CBFFB5}
+html[data-theme="dark"] :is(.tile.lime,.tile.tea){background:#003D20;color:#FCFFFC}
+html[data-theme="dark"] :is(.tile.lime,.tile.tea) *{color:inherit}
+html[data-theme="dark"] :is(.tile.lime,.tile.tea) .th .ci{background:#CBFFB5;color:#001F10}
+html[data-theme="dark"] .tile.dark{background:#001F10;color:#FCFFFC}
+html[data-theme="dark"] .tile.dark *{color:inherit}
+html[data-theme="dark"] .tile.dark .th .ci{background:#CBFFB5;color:#001F10}
+html[data-theme="dark"]{--bar:#8FEB0F}
+html[data-theme="dark"] :is(.pb .bar .in,.pb .bar .d1){background:#8FEB0F}
