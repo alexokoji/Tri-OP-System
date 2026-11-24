@@ -1,0 +1,236 @@
+/* ==========================================================================
+   Triconna brand: "G" = the Brand Guidelines v1.0 web-app design system, applied as written.
+   Preview only: nothing here is on until <html data-brand="G" data-brand-d="G"> is set (?brand=G&brandd=G, ?brand=off turns it off).
+   Layout, order and wording are untouched. Changed: the colour roles, Helvetica Neue with the guide's weights and tracking,
+   the 10px control radius and 12px card radius, 2px outlined secondary buttons, a 3px focus ring, no gradients or shadows on buttons.
+   The component colour rules are shared with brand.css (they read the --b-* roles set here).
+   ========================================================================== */
+html[data-brand="G"]:not([data-theme="dark"]){
+  --font:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --frame:#FCFFFC; --page-a:#FCFFFC; --page-b:#FCFFFC; --porcelain:#FCFFFC; --card:#EDFFEA; --white:#EDFFEA; --honey:#EDFFEA;
+  --surface:#EDFFEA; --surface-2:#F4FFF2; --fill:#DDEFD9; --fill-2:#CBE3C7;
+  --ink:#1A1E16; --muted:#3F4A3B; --line:#BFD8BC; --line-strong:#8FB08B; --line-soft:#D6E8D3; --hover-bg:#E3F6DF;
+  --link:#003D20; --link-hover:#001F10; --tea:#CBFFB5; --forest:#003D20; --deep:#003D20; --ever:#001F10; --strong:#003D20; --lawn:#8FEB0F;
+  --icon-bg:#008C38; --icon-fg:#FCFFFC; --bar:#008C38; --on-bar:#FCFFFC; --panel-dark:#003D20;
+  --warn-bg:#F27718; --warn-ink:#1A1E16; --bad-bg:#F27718; --bad-ink:#1A1E16; --bad-line:#F27718; --err:#1A1E16;
+  --card-shadow:none; --card-shadow-hover:none; --r:10px; --r-card:12px; --r-pill:10px;
+  --b-title:#001F10; --b-link:#003D20; --b-btn:#003D20; --b-btn-ink:#FCFFFC; --b-btn-hover:#001F10; --b-btn2:#003D20;
+  --b-active:#003D20; --b-active-ink:#FCFFFC; --b-count:#CBFFB5; --b-count-ink:#001F10;
+  --b-chip:#008C38; --b-chip-ink:#FCFFFC; --b-chip-hover:#CBFFB5; --b-chip-hover-ink:#001F10; --b-bar:#008C38; --b-focus:#003D20;
+  --b-tile-dark:#003D20; --b-tile-dark-ink:#FCFFFC; --b-tile-lime:#CBFFB5; --b-tile-lime-ink:#001F10; --b-tile-lime-chip:#003D20; --b-tile-lime-chip-ink:#CBFFB5;
+  --b-ok:#CBFFB5; --b-ok-ink:#001F10; --b-warn:#F27718; --b-warn-ink:#1A1E16; --b-greet:#008C38; --b-rail-on:#CBFFB5; --b-rail-on-ink:#001F10;
+  --b-page:#FCFFFC;
+}
+html[data-brand-d="G"][data-theme="dark"]{
+  --font:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --frame:#001F10; --page-a:#001F10; --page-b:#001F10; --porcelain:#001F10; --card:#003D20; --white:#003D20; --honey:#003D20;
+  --surface:#0B3320; --surface-2:#06291A; --fill:#0B3320; --fill-2:#1F5A38;
+  --ink:#FCFFFC; --muted:#B7D3BC; --line:#1F5A38; --line-strong:#2F7A4E; --line-soft:#0B3320; --hover-bg:#0B3320;
+  --link:#CBFFB5; --link-hover:#8FEB0F; --tea:#CBFFB5; --forest:#CBFFB5; --deep:#CBFFB5; --ever:#001F10; --strong:#CBFFB5; --lawn:#8FEB0F;
+  --icon-bg:#8FEB0F; --icon-fg:#001F10; --bar:#8FEB0F; --on-bar:#001F10; --panel-dark:#003D20;
+  --warn-bg:#F27718; --warn-ink:#1A1E16; --bad-bg:#F27718; --bad-ink:#1A1E16; --bad-line:#F27718; --err:#F27718;
+  --card-shadow:none; --card-shadow-hover:none; --r:10px; --r-card:12px; --r-pill:10px;
+  --b-title:#CBFFB5; --b-link:#CBFFB5; --b-btn:#CBFFB5; --b-btn-ink:#001F10; --b-btn-hover:#8FEB0F; --b-btn2:#CBFFB5;
+  --b-active:#CBFFB5; --b-active-ink:#001F10; --b-count:#001F10; --b-count-ink:#CBFFB5;
+  --b-chip:#8FEB0F; --b-chip-ink:#001F10; --b-chip-hover:#CBFFB5; --b-chip-hover-ink:#001F10; --b-bar:#8FEB0F; --b-focus:#8FEB0F;
+  --b-tile-dark:#003D20; --b-tile-dark-ink:#FCFFFC; --b-tile-lime:#003D20; --b-tile-lime-ink:#FCFFFC; --b-tile-lime-chip:#CBFFB5; --b-tile-lime-chip-ink:#001F10;
+  --b-ok:#8FEB0F; --b-ok-ink:#001F10; --b-warn:#F27718; --b-warn-ink:#1A1E16; --b-greet:#CBFFB5; --b-rail-on:#CBFFB5; --b-rail-on-ink:#001F10;
+  --b-page:#001F10;
+}
+
+/* ===== type: Helvetica Neue Regular and Medium only, sentence case, the guide's tracking and leading ===== */
+html[data-brand="G"] body{ font-family:var(--font); letter-spacing:-.01em; line-height:1.3; }
+html[data-brand="G"] :is(button,input,select,textarea){ font-family:inherit; letter-spacing:-.01em; }
+html[data-brand="G"] :is(h1,h2){ font-weight:500; line-height:.9; letter-spacing:-.03em; }
+html[data-brand="G"] :is(h3,h4,.card h3){ font-weight:500; letter-spacing:-.02em; }
+html[data-brand="G"] :is(b,strong,th,label,.btn,.tabs a,.seg button){ font-weight:500; }
+html[data-brand="G"] *{ text-transform:none !important; }
+
+/* ===== controls: 10px radius, Medium label, 2px outline on secondary buttons, no shadow, 3px focus ring ===== */
+html[data-brand="G"] .btn{ border-radius:10px; border-width:2px; background:transparent; height:48px; padding:0 24px; font-size:15px; box-shadow:none; }
+html[data-brand="G"] .btn.sm{ height:36px; padding:0 16px; font-size:14px; border-radius:8px; }
+html[data-brand="G"] .btn:not(.primary):not(.dark):not(.danger):hover{ background:var(--surface); }
+html[data-brand="G"] .btn.ghost{ border-color:transparent; text-decoration:underline; text-underline-offset:4px; }
+html[data-brand="G"] :is(.fld input,.fld select,.fld textarea,.fx-bar select){ border:2px solid var(--line); border-radius:10px; background:var(--b-page); color:var(--ink); }
+html[data-brand="G"] :is(.fld input,.fld select){ min-height:48px; }
+html[data-brand="G"] :is(.modal,.drawer,.card) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){ background:var(--b-page); color:var(--ink); border-color:var(--line); }
+html[data-brand="G"] :focus-visible{ outline:3px solid var(--b-focus) !important; outline-offset:2px; }
+html[data-brand="G"] a:not(.btn):not(.nl):not(.tile):not(.card):not([class*=tab]){ text-underline-offset:3px; }
+html[data-brand="G"] :is(.card,.tile,.hcard,.modal,.drawer,.pv){ border-radius:12px; }
+html[data-brand="G"] .card{ border:1px solid var(--line); box-shadow:none; }
+
+/* ===== warnings: Harvest Orange is about 1% of the screen, so a long banner is outlined in it, with Carbon text; small pills and buttons are filled ===== */
+html[data-brand="G"] :is(.alert.bad,.alert.warn,.alert:not(.ok):not(.info)){ background:var(--card); color:var(--ink); border:2px solid #F27718; }
+
+/* ===== weights: the guide has no bold, so every 600/700/800 in the app stylesheets becomes Medium ===== */
+html[data-brand="G"] .fx-rep tr.sub td,html[data-brand="G"] .fx-rep tr.sub th{font-weight:500}
+html[data-brand="G"] .pg-adm .tile .big .adm-name{font-weight:500}
+html[data-brand="G"] .pg-adm .adm-dark .btn{font-weight:500}
+html[data-brand="G"] .pg-adm .adm-mchip{font-weight:500}
+html[data-brand="G"] .pg-adm .rchip{font-weight:500}
+html[data-brand="G"] .pg-adm .rchip em{font-weight:500}
+html[data-brand="G"] .pg-adm .tm{font-weight:500}
+html[data-brand="G"] .pg-adm .adm-facts span{font-weight:500}
+html[data-brand="G"] .pg-adm .adm-sub{font-weight:500}
+html[data-brand="G"] .pg-adm .pgrid .rolepill{font-weight:500}
+html[data-brand="G"] .pg-adm .phead{font-weight:500}
+html[data-brand="G"] .pg-adm .prow .pm{font-weight:500}
+html[data-brand="G"] .pg-adm .ochip{font-weight:500}
+html[data-brand="G"] .adm-unsaved b{font-weight:500}
+html[data-brand="G"] .adm-unsaved .btn{font-weight:500}
+html[data-brand="G"] .pg-adm .chainrow .band{font-weight:500}
+html[data-brand="G"] .pg-adm .step{font-weight:500}
+html[data-brand="G"] .pg-adm .step em{font-weight:500}
+html[data-brand="G"] .pg-adm .vchip{font-weight:500}
+html[data-brand="G"] .pg-adm .vchip em{font-weight:500}
+html[data-brand="G"] .pg-adm .adm-ql .qt b{font-weight:500}
+html[data-brand="G"] .pg-dash .dMchip{font-weight:500}
+html[data-brand="G"] .pg-dash .sumtile .btn.wht{font-weight:500}
+html[data-brand="G"] .pg-dash .dAcard b{font-weight:500}
+html[data-brand="G"] .pg-dash .dHrows .dhr{font-weight:500}
+html[data-brand="G"] .pg-dash .dHrows .ct{font-weight:500}
+html[data-brand="G"] .pg-dash .legend span{font-weight:500}
+html[data-brand="G"] .pg-dash .fstats b{font-weight:500}
+html[data-brand="G"] .pg-dash .fstats span{font-weight:500}
+html[data-brand="G"] .pg-dash .lrow .rt small{font-weight:500}
+html[data-brand="G"] .pg-dash .sigs{font-weight:500}
+html[data-brand="G"] .fx-th h3{font-weight:500}
+html[data-brand="G"] .fx-count{font-weight:500}
+html[data-brand="G"] .fx-pay-h .lm b{font-weight:500}
+html[data-brand="G"] .fx-stmt .tbl tr:last-child th{font-weight:500}
+html[data-brand="G"] .fx-fy b{font-weight:500}
+html[data-brand="G"] .pg-fin .stmt-chip{font-weight:500}
+html[data-brand="G"] .pp-lead{font-weight:500}
+html[data-brand="G"] .pp-who .cellmain b{font-weight:500}
+html[data-brand="G"] .pp-pips em{font-weight:500}
+html[data-brand="G"] .pp-legend b{font-weight:500}
+html[data-brand="G"] .pp-kv b{font-weight:500}
+html[data-brand="G"] .pp-sec>h4{font-weight:500}
+html[data-brand="G"] .pp-sub-h{font-weight:500}
+html[data-brand="G"] .pp-chips button{font-weight:500}
+html[data-brand="G"] .pp-chips button b{font-weight:500}
+html[data-brand="G"] .pp-hero b{font-weight:500}
+html[data-brand="G"] .pp-dept .hd b{font-weight:500}
+html[data-brand="G"] .pp-dept .hd span{font-weight:500}
+html[data-brand="G"] .pg-hr-org .onode b{font-weight:500}
+html[data-brand="G"] .pp-sw b{font-weight:500}
+html[data-brand="G"] .pp-kval b{font-weight:500}
+html[data-brand="G"] .pp-prog .hd b{font-weight:500}
+html[data-brand="G"] .pp-prog .hd strong{font-weight:500}
+html[data-brand="G"] .pp-chips2 b{font-weight:500}
+html[data-brand="G"] .pp-q>b{font-weight:500}
+html[data-brand="G"] .pg-chat .cl-top b{font-weight:500}
+html[data-brand="G"] .pg-chat .cl h5{font-weight:500}
+html[data-brand="G"] .pg-chat .ci2{font-weight:500}
+html[data-brand="G"] .pg-chat .ci2 .u{font-weight:500}
+html[data-brand="G"] .pg-chat .cl-dnd b{font-weight:500}
+html[data-brand="G"] .pg-chat .cl-links a{font-weight:500}
+html[data-brand="G"] .pg-chat .cmh b{font-weight:500}
+html[data-brand="G"] .pg-chat .msg .nm b{font-weight:500}
+html[data-brand="G"] .pg-chat .msg .ma button{font-weight:500}
+html[data-brand="G"] .pg-chat .msg .rx button{font-weight:500}
+html[data-brand="G"] .pg-chat .msg .attach{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-hint{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-banner .bt b{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-r .l{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-r .v{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-leg{font-weight:500}
+html[data-brand="G"] .sg-none{font-weight:500}
+html[data-brand="G"] .pg-sales .board .col .chd b{font-weight:500}
+html[data-brand="G"] .pg-sales .board .col .chd .n{font-weight:500}
+html[data-brand="G"] .pg-sales .board .col .chd .v{font-weight:500}
+html[data-brand="G"] .pg-sales .board .kc .km b{font-weight:500}
+html[data-brand="G"] .pg-sales .board .kc em{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-estate .sg-es-num span{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-estate .sg-es-foot{font-weight:500}
+html[data-brand="G"] .pg-sales .leg .sg-chip{font-weight:500}
+html[data-brand="G"] .pg-sales .leg .sg-chip b{font-weight:500}
+html[data-brand="G"] .pg-sales .sg-url{font-weight:500}
+html[data-brand="G"] .pg-work .wk-due,html[data-brand="G"] .wk-due{font-weight:500}
+html[data-brand="G"] .pg-work .tbl td .wk-due{font-weight:500}
+html[data-brand="G"] .pg-work .wk-over{font-weight:500}
+html[data-brand="G"] .pg-work .wk-legend{font-weight:500}
+html[data-brand="G"] .pg-work .wk-col .chd .n{font-weight:500}
+html[data-brand="G"] .pg-work .wk-kc .wk-prj{font-weight:500}
+html[data-brand="G"] .pg-work .wk-kc b{font-weight:500}
+html[data-brand="G"] .pg-work .wk-mini{font-weight:500}
+html[data-brand="G"] .pg-work .cal .h{font-weight:500}
+html[data-brand="G"] .pg-work .cal .d>.muted{font-weight:500}
+html[data-brand="G"] .pg-work .cal .d .e{font-weight:500}
+html[data-brand="G"] .pg-work .gantt .gl{font-weight:500}
+html[data-brand="G"] .pg-work .gantt .gr.gh:not(.gp) .gb span{font-weight:500}
+html[data-brand="G"] .pg-work .gantt .gb i{font-weight:500}
+html[data-brand="G"] .wk-ms b{font-weight:500}
+html[data-brand="G"] .wk-cm b{font-weight:500}
+html[data-brand="G"] .pg-work-project .stat b{font-weight:500}
+html[data-brand="G"] .pg-work .wk-weeknav b{font-weight:500}
+html[data-brand="G"] .pg-work .wk-amt{font-weight:500}
+html[data-brand="G"] .pg-work .wk-dep .hd b{font-weight:500}
+html[data-brand="G"] .pg-work .wk-chips .tag b{font-weight:500}
+html[data-brand="G"] .pg-work .rfin{font-weight:500}
+html[data-brand="G"] b,html[data-brand="G"] strong,html[data-brand="G"] th{font-weight:500}
+html[data-brand="G"] h2,html[data-brand="G"] h3,html[data-brand="G"] h4{font-weight:500}
+html[data-brand="G"] .rail .brand .bt b{font-weight:500}
+html[data-brand="G"] .rail .nl{font-weight:500}
+html[data-brand="G"] .rail .grp{font-weight:500}
+html[data-brand="G"] .chip{font-weight:500}
+html[data-brand="G"] .tabs a{font-weight:500}
+html[data-brand="G"] .tabs a .n{font-weight:500}
+html[data-brand="G"] .btn{font-weight:500}
+html[data-brand="G"] .card h3{font-weight:500}
+html[data-brand="G"] .tile .th{font-weight:500}
+html[data-brand="G"] .tile .big small{font-weight:500}
+html[data-brand="G"] .tile .pc{font-weight:500}
+html[data-brand="G"] .cta .btn{font-weight:500}
+html[data-brand="G"] .ql{font-weight:500}
+html[data-brand="G"] .ql b{font-weight:500}
+html[data-brand="G"] .lrow .lm b{font-weight:500}
+html[data-brand="G"] .lrow .rt{font-weight:500}
+html[data-brand="G"] .pill{font-weight:500}
+html[data-brand="G"] .tag{font-weight:500}
+html[data-brand="G"] .av{font-weight:500}
+html[data-brand="G"] .tbl th{font-weight:500}
+html[data-brand="G"] .tbl td .cellmain b{font-weight:500}
+html[data-brand="G"] .tfoot{font-weight:500}
+html[data-brand="G"] .fld label{font-weight:500}
+html[data-brand="G"] .chip select{font-weight:500}
+html[data-brand="G"] .fld .err{font-weight:500}
+html[data-brand="G"] .fld input::file-selector-button{font-weight:500}
+html[data-brand="G"] .msel label{font-weight:500}
+html[data-brand="G"] .fsep{font-weight:500}
+html[data-brand="G"] .fld.chkr label{font-weight:500}
+html[data-brand="G"] .mh h2{font-weight:500}
+html[data-brand="G"] .toast{font-weight:500}
+html[data-brand="G"] .kv dt{font-weight:500}
+html[data-brand="G"] .sec>h4{font-weight:500}
+html[data-brand="G"] .pb .bar .lab{font-weight:500}
+html[data-brand="G"] .hb .l{font-weight:500}
+html[data-brand="G"] .auth .abrand b{font-weight:500}
+html[data-brand="G"] .auth .afoot{font-weight:500}
+html[data-brand="G"] .auth .afld label{font-weight:500}
+html[data-brand="G"] .auth .afld input{font-weight:500}
+html[data-brand="G"] .auth .go{font-weight:500}
+html[data-brand="G"] .auth .foot{font-weight:500}
+html[data-brand="G"] .auth details.demo summary{font-weight:500}
+html[data-brand="G"] .idcard .who b{font-weight:500}
+html[data-brand="G"] .setrow .sb b{font-weight:500}
+html[data-brand="G"] .seg a,html[data-brand="G"] .seg button{font-weight:500}
+html[data-brand="G"] .seg .n{font-weight:500}
+html[data-brand="G"] .lrow .lead{font-weight:500}
+html[data-brand="G"] .lrow .tm{font-weight:500}
+html[data-brand="G"] .dashed{font-weight:500}
+html[data-brand="G"] .preloader p{font-weight:500}
+html[data-brand="G"] .homebtn{font-weight:500}
+html[data-brand="G"] .usrbtn .wt b{font-weight:500}
+html[data-brand="G"] .hhero h1{font-weight:500}
+html[data-brand="G"] .hcard .hbadge{font-weight:500}
+html[data-brand="G"] .hcard>b{font-weight:500}
+html[data-brand="G"] .profpic{font-weight:500}
+html[data-brand="G"] .prof-hero h2{font-weight:500}
+html[data-brand="G"] .pagehead h1{font-weight:500}
+html[data-brand="G"] .backbtn{font-weight:500}
+
+/* ===== chart details that carry hard-coded light colours ===== */
+html[data-brand-d="G"][data-theme="dark"] .pbars .gl>div{ border-top-color:var(--line) !important; }
+html[data-brand-d="G"][data-theme="dark"] .pbars .lab{ background:var(--b-btn); color:var(--b-btn-ink); }
+html[data-brand="G"]:not([data-theme="dark"]) .pbars .lab{ background:var(--b-btn); color:var(--b-btn-ink); }
