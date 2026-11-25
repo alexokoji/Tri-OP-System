@@ -108,16 +108,16 @@ export class AdminController {
     return { id, updated: true };
   }
 
-  @Patch('users/:id/password') @Can('admin', 'manage_users')
+  @Patch('users/:id/password') @Can('admin', 'manage_users') @NoTx()
   async resetUserPassword(@Param('id') id: string, @Body() dto: UserPasswordDto, @CurrentUser() actor: AuthUser) {
     if (id === actor.id) throw new ConflictException('Use your personal password settings to change your own password');
-    const user = await this.db.one(`SELECT id, email, is_service FROM users WHERE id = $1`, [id]);
+    const user = (await this.db.system(`SELECT id, email, is_service FROM users WHERE id = $1 AND company_id = $2`, [id, actor.companyId])).rows[0];
     if (!user || user.is_service) throw new NotFoundException('User not found');
     const problem = passwordProblem(dto.password);
     if (problem) throw new BadRequestException(problem);
-    await this.db.query(`UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, await hashPassword(dto.password)]);
+    await this.db.system(`UPDATE users SET password_hash = $3, failed_logins = 0, locked_until = NULL WHERE id = $1 AND company_id = $2`, [id, actor.companyId, await hashPassword(dto.password)]);
     await this.auth.revokeAllSessions(id);
-    await this.audit.record({ action: 'user.password_reset', entity: 'user', entityId: id, meta: { email: user.email } });
+    await this.db.runInTenant(actor.companyId, actor.id, () => this.audit.record({ action: 'user.password_reset', entity: 'user', entityId: id, meta: { email: user.email } }));
     return { id, password_reset: true };
   }
 

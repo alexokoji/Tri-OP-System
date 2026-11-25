@@ -43,7 +43,6 @@ describe('Web interface: admin, approvals, profile', () => {
   });
 
   it('lets an admin reset passwords and delete unreferenced users without deleting retained history', async () => {
-    console.log('user-management: create');
     const email = 'admin-managed-user@triconna.demo';
     const initialPassword = 'Initial-User-2026!';
     const nextPassword = 'Reset-User-2026!';
@@ -51,32 +50,22 @@ describe('Web interface: admin, approvals, profile', () => {
     expect(created.status).toBe(201);
     const userId = created.body.id;
 
-    console.log('user-management: invalid reset');
     expect((await c.patch('admin@triconna.demo', `/admin/users/${userId}/password`, { password: 'weak' })).status).toBe(400);
-    console.log('user-management: forbidden reset');
     expect((await c.patch('sales1@triconna.demo', `/admin/users/${userId}/password`, { password: nextPassword })).status).toBe(403);
-    console.log('user-management: initial login');
     const login = await c.http.post('/auth/login').send({ email, password: initialPassword });
     expect(login.status).toBe(200);
-    console.log('user-management: reset');
     expect((await c.patch('admin@triconna.demo', `/admin/users/${userId}/password`, { password: nextPassword })).status).toBe(200);
-    console.log('user-management: sessions query');
     expect((await c.db.system(`SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, [userId])).rows[0].n).toBe(0);
-    console.log('user-management: old login');
     expect((await c.http.post('/auth/login').send({ email, password: initialPassword })).status).toBe(401);
-    console.log('user-management: new login');
     expect((await c.http.post('/auth/login').send({ email, password: nextPassword })).status).toBe(200);
 
-    console.log('user-management: referenced user');
     const referenced = await c.post('admin@triconna.demo', '/admin/users', { email: 'retained-user@triconna.demo', full_name: 'Retained User', role_keys: ['staff'], password: initialPassword });
     expect(referenced.status).toBe(201);
     await c.db.system(`INSERT INTO approval_requests (company_id, doc_type, doc_id, title, requested_by, steps, payload) VALUES ($1, 'expense_requisition', 'retained-user-test', 'Retained user test', $2, '[]'::jsonb, '{}'::jsonb)`, [await c.companyId(), referenced.body.id]);
-    console.log('user-management: rejected delete');
     expect((await c.delete('admin@triconna.demo', `/admin/users/${referenced.body.id}`)).status).toBe(409);
     expect((await c.db.system(`SELECT id FROM users WHERE id = $1`, [referenced.body.id])).rowCount).toBe(1);
 
     expect((await c.delete('admin@triconna.demo', `/admin/users/${userId}`)).status).toBe(200);
-    console.log('user-management: deleted');
     expect((await c.db.system(`SELECT id FROM users WHERE id = $1`, [userId])).rowCount).toBe(0);
   });
 
