@@ -33,7 +33,9 @@ ACT['user.new'] = () => openForm({ title: 'New user', fields: userFields(false),
 } });
 function editUser(id) {
   const u = DB.get('adminUsers', id); if (!u || !can('admin.users')) return;
-  openForm({ title: 'Edit user', fields: userFields(true), vals: { name: u.name, email: u.email, phone: u.phone, role: u.roleKey, dept: u.deptId, manager: u.manager, flags: u.roles.filter(k => k !== u.roleKey), expires: u.expires, off: u.off }, wide: true, onSubmit: v => {
+  const isSelf = id === SESS.uid;
+  const actions = isSelf ? '' : `<button class="btn" type="button" data-act="user.password" data-id="${esc(id)}">${icon('key', 'sm')} Set password</button><button class="btn danger" type="button" data-act="user.delete" data-id="${esc(id)}">${icon('trash', 'sm')} Delete user</button>`;
+  openForm({ title: 'Edit user', fields: userFields(true), vals: { name: u.name, email: u.email, phone: u.phone, role: u.roleKey, dept: u.deptId, manager: u.manager, flags: u.roles.filter(k => k !== u.roleKey), expires: u.expires, off: u.off }, wide: true, extra: actions, onSubmit: v => {
     const roles = uniq([v.role].concat(v.flags || []).filter(Boolean));
     if (id === SESS.uid && (v.off || roles.slice().sort().join() !== u.roles.slice().sort().join())) { toast('You cannot change your own role or disable yourself.', 'bad'); return false; }
     const b = userBody(v);
@@ -44,3 +46,17 @@ function editUser(id) {
     }, { reload: ['adminUsers', 'users', 'depts', 'roles'], ok: 'User updated' });
   } });
 }
+ACT['user.password'] = el => {
+  const id = el.dataset.id, u = DB.get('adminUsers', id); if (!u) return;
+  openForm({ title: 'Set password for ' + u.name, fields: [{ n: 'password', l: 'New password', t: 'password', req: true }, { n: 'confirm', l: 'Confirm new password', t: 'password', req: true }], onSubmit: v => {
+    if (v.password !== v.confirm) { toast('The passwords do not match.', 'bad'); return false; }
+    apiAct(() => API.patch('/admin/users/' + id + '/password', { password: v.password }), { ok: 'Password updated; refresh sessions have been revoked.' });
+  } });
+};
+ACT['user.delete'] = el => {
+  const id = el.dataset.id, u = DB.get('adminUsers', id); if (!u) return;
+  confirmDlg(`Permanently delete <b>${esc(u.name)}</b> (${esc(u.email)})? Retained records will not be deleted; accounts referenced by those records cannot be removed.`, () => {
+    closeAllOverlays();
+    apiAct(() => API.del('/admin/users/' + id), { reload: ['adminUsers', 'users'], ok: 'User deleted' });
+  }, { title: 'Delete user', yes: 'Delete permanently', danger: true });
+};
