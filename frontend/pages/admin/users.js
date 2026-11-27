@@ -33,7 +33,9 @@ ACT['user.new'] = () => openForm({ title: 'New user', fields: userFields(false),
 } });
 function editUser(id) {
   const u = DB.get('adminUsers', id); if (!u || !can('admin.users')) return;
-  openForm({ title: 'Edit user', fields: userFields(true).concat(id === SESS.uid ? [] : [{ n: 'acct', t: 'html', html: `<div class="sec"><h4>Account</h4><p class="small muted" style="margin-bottom:8px">Forgotten password? Reset it and give them the temporary one. Delete removes a person who has no history; anyone with records is disabled instead.</p><div class="row wrap"><button type="button" class="btn" data-act="user.resetpw" data-id="${u.id}">Reset password</button><button type="button" class="btn danger" data-act="user.del" data-id="${u.id}">Delete user</button></div></div>` }]), vals: { name: u.name, email: u.email, phone: u.phone, role: u.roleKey, dept: u.deptId, manager: u.manager, flags: u.roles.filter(k => k !== u.roleKey), expires: u.expires, off: u.off }, wide: true, onSubmit: v => {
+  const isSelf = id === SESS.uid;
+  const actions = isSelf ? '' : `<button class="btn" type="button" data-act="user.password" data-id="${esc(id)}">${icon('key', 'sm')} Set password</button><button class="btn danger" type="button" data-act="user.delete" data-id="${esc(id)}">${icon('trash', 'sm')} Delete user</button>`;
+  openForm({ title: 'Edit user', fields: userFields(true), vals: { name: u.name, email: u.email, phone: u.phone, role: u.roleKey, dept: u.deptId, manager: u.manager, flags: u.roles.filter(k => k !== u.roleKey), expires: u.expires, off: u.off }, wide: true, extra: actions, onSubmit: v => {
     const roles = uniq([v.role].concat(v.flags || []).filter(Boolean));
     if (id === SESS.uid && (v.off || roles.slice().sort().join() !== u.roles.slice().sort().join())) { toast('You cannot change your own role or disable yourself.', 'bad'); return false; }
     const b = userBody(v);
@@ -44,18 +46,17 @@ function editUser(id) {
     }, { reload: ['adminUsers', 'users', 'depts', 'roles'], ok: 'User updated' });
   } });
 }
-
-ACT['user.resetpw'] = el => {
-  const u = DB.get('adminUsers', el.dataset.id); if (!u) return;
-  confirmDlg(`Reset the password for ${esc(u.name)}? They are signed out everywhere and any lockout is cleared. You will get a temporary password to give them.`, () => {
-    apiAct(() => API.post('/admin/users/' + u.id + '/reset-password', {}), { reload: ['adminUsers'] }).then(r => {
-      if (r && r.temporary_password) { closeAllOverlays(); openModal({ title: 'Temporary password', live: false, body: `<p class="muted" style="margin-bottom:10px">Give this to ${esc(r.full_name)} securely. It is shown once; they should change it after signing in.</p><div class="codebox">${esc(r.temporary_password)}</div>`, foot: '<button class="btn primary" data-act="ov.close">Done</button>' }); }
-    });
-  }, { title: 'Reset password', yes: 'Reset password' });
+ACT['user.password'] = el => {
+  const id = el.dataset.id, u = DB.get('adminUsers', id); if (!u) return;
+  openForm({ title: 'Set password for ' + u.name, fields: [{ n: 'password', l: 'New password', t: 'password', req: true }, { n: 'confirm', l: 'Confirm new password', t: 'password', req: true }], onSubmit: v => {
+    if (v.password !== v.confirm) { toast('The passwords do not match.', 'bad'); return false; }
+    apiAct(() => API.patch('/admin/users/' + id + '/password', { password: v.password }), { ok: 'Password updated; refresh sessions have been revoked.' });
+  } });
 };
-ACT['user.del'] = el => {
-  const u = DB.get('adminUsers', el.dataset.id); if (!u) return;
-  confirmDlg(`Delete ${esc(u.name)}? If they already have records in the system they cannot be removed, so they are disabled and signed out instead.`, () => {
-    apiAct(async () => { const r = await API.del('/admin/users/' + u.id); directory(true); return r; }, { reload: ['adminUsers', 'users', 'depts', 'roles'] }).then(r => { if (!r) return; closeAllOverlays(); toast(r.deleted ? 'User deleted' : 'This person has records, so they were disabled and signed out instead.'); });
-  }, { title: 'Delete user', yes: 'Delete user' });
+ACT['user.delete'] = el => {
+  const id = el.dataset.id, u = DB.get('adminUsers', id); if (!u) return;
+  confirmDlg(`Permanently delete <b>${esc(u.name)}</b> (${esc(u.email)})? Retained records will not be deleted; accounts referenced by those records cannot be removed.`, () => {
+    closeAllOverlays();
+    apiAct(() => API.del('/admin/users/' + id), { reload: ['adminUsers', 'users'], ok: 'User deleted' });
+  }, { title: 'Delete user', yes: 'Delete permanently', danger: true });
 };

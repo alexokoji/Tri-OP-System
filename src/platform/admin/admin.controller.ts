@@ -19,11 +19,11 @@ class UserDto extends createZodDto(z.object({
   role_keys: z.array(z.string()).min(1), department_id: z.string().uuid().optional(), line_manager_id: z.string().uuid().optional(),
   expires_at: z.string().datetime().optional(),
 })) {}
-class ResetPasswordDto extends createZodDto(z.object({ password: z.string().optional() })) {}
 class UserPatchDto extends createZodDto(z.object({
   full_name: z.string().min(2), phone: z.string(), status: z.enum(['active', 'disabled']), role_keys: z.array(z.string()).min(1),
   department_id: z.string().uuid().nullable(), line_manager_id: z.string().uuid().nullable(), expires_at: z.string().datetime().nullable(),
 }).partial()) {}
+class UserPasswordDto extends createZodDto(z.object({ password: z.string().max(256) })) {}
 const permission = z.object({ module: z.string(), action: z.string(), scope: z.enum(['own', 'team', 'department', 'company']).default('company') });
 class RoleDto extends createZodDto(z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]{2,40}$/), name: z.string().min(2), description: z.string().optional(),
@@ -108,46 +108,33 @@ export class AdminController {
     return { id, updated: true };
   }
 
-  /** Sets a new password for someone who has forgotten theirs: a temporary one is made (or the admin types one), every session is signed out and a lockout is cleared. */
-  @Post('users/:id/reset-password') @Can('admin', 'manage_users') @NoTx()
-  async resetPassword(@Param('id') id: string, @Body() dto: ResetPasswordDto, @CurrentUser() me: AuthUser) {
-    const password = dto.password ?? randomBytes(9).toString('base64url') + 'aA1!';
-    const problem = passwordProblem(password);
+  @Patch('users/:id/password') @Can('admin', 'manage_users') @NoTx()
+  async resetUserPassword(@Param('id') id: string, @Body() dto: UserPasswordDto, @CurrentUser() actor: AuthUser) {
+    if (id === actor.id) throw new ConflictException('Use your personal password settings to change your own password');
+    const user = (await this.db.system(`SELECT id, email, is_service FROM users WHERE id = $1 AND company_id = $2`, [id, actor.companyId])).rows[0];
+    if (!user || user.is_service) throw new NotFoundException('User not found');
+    const problem = passwordProblem(dto.password);
     if (problem) throw new BadRequestException(problem);
-    const hash = await hashPassword(password);
-    const u = await this.db.runInTenant(me.companyId, me.id, async () => {
-      const x = await this.db.one(`SELECT id, email, full_name FROM users WHERE id = $1 AND NOT is_service`, [id]);
-      if (!x) throw new NotFoundException('User not found');
-      await this.db.query(`UPDATE users SET password_hash = $2, failed_logins = 0, locked_until = NULL WHERE id = $1`, [id, hash]);
-      await this.audit.record({ action: 'user.password_reset', entity: 'user', entityId: id, after: { email: x.email } });
-      return x;
-    });
-    await this.auth.revokeAllSessions(id);   // after the change is saved, so nothing can sign in on the old password
-    return { id, email: u.email, full_name: u.full_name, ...(dto.password ? {} : { temporary_password: password }) };
+    await this.db.system(`UPDATE users SET password_hash = $3, failed_logins = 0, locked_until = NULL WHERE id = $1 AND company_id = $2`, [id, actor.companyId, await hashPassword(dto.password)]);
+    await this.auth.revokeAllSessions(id);
+    await this.db.runInTenant(actor.companyId, actor.id, () => this.audit.record({ action: 'user.password_reset', entity: 'user', entityId: id, meta: { email: user.email } }));
+    return { id, password_reset: true };
   }
 
-  /** Deletes a user who has no history. Anyone who already has records is disabled and signed out instead, so the history stays whole. */
-  @Delete('users/:id') @Can('admin', 'manage_users') @NoTx()
-  async deleteUser(@Param('id') id: string, @CurrentUser() me: AuthUser) {
-    if (id === me.id) throw new ConflictException('You cannot delete your own account');
-    const out = await this.db.runInTenant(me.companyId, me.id, async () => {
-      const u = await this.db.one(`SELECT id, email, full_name FROM users WHERE id = $1 AND NOT is_service`, [id]);
-      if (!u) throw new NotFoundException('User not found');
-      const r = await this.db.attempt(async () => {
-        await this.db.query(`DELETE FROM user_roles WHERE user_id = $1`, [id]);
-        await this.db.query(`DELETE FROM users WHERE id = $1`, [id]);
-      });
-      if (r.ok) {
-        await this.audit.record({ action: 'user.deleted', entity: 'user', entityId: id, before: { email: u.email, full_name: u.full_name } });
-        return { id, deleted: true, disabled: false };
-      }
-      if ((r.error as any)?.code !== '23503') throw r.error;
-      await this.db.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [id]);
-      await this.audit.record({ action: 'user.disabled', entity: 'user', entityId: id, before: { email: u.email }, after: { reason: 'delete requested; user has records' } });
-      return { id, deleted: false, disabled: true };
-    });
-    if (out.disabled) await this.auth.revokeAllSessions(id);
-    return { id: out.id, deleted: out.deleted, ...(out.disabled ? { disabled: true } : {}) };
+  @Delete('users/:id') @Can('admin', 'manage_users')
+  async deleteUser(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
+    if (id === actor.id) throw new ConflictException('You cannot delete your own account');
+    const user = await this.db.one(`SELECT id, email, full_name, is_service FROM users WHERE id = $1`, [id]);
+    if (!user || user.is_service) throw new NotFoundException('User not found');
+    await this.db.query(`UPDATE users SET line_manager_id = NULL WHERE line_manager_id = $1`, [id]);
+    await this.db.query(`UPDATE departments SET head_user_id = NULL WHERE head_user_id = $1`, [id]);
+    const removed = await this.db.attempt(() => this.db.query(`DELETE FROM users WHERE id = $1`, [id]));
+    if (!removed.ok) {
+      if (removed.error?.code === '23503') throw new ConflictException('This user is referenced by retained records and cannot be deleted. Disable the account instead to preserve history.');
+      throw removed.error;
+    }
+    await this.audit.record({ action: 'user.deleted', entity: 'user', entityId: id, before: { email: user.email, full_name: user.full_name } });
+    return { id, deleted: true };
   }
 
   // Roles and permissions (data, not code)

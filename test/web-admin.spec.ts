@@ -42,6 +42,34 @@ describe('Web interface: admin, approvals, profile', () => {
     expect((await c.patch('staff@triconna.demo', `/admin/departments/${d.id}`, { name: 'Nope' })).status).toBe(403);
   });
 
+  it('lets an admin reset passwords and delete unreferenced users without deleting retained history', async () => {
+    const email = 'admin-managed-user@triconna.demo';
+    const initialPassword = 'Initial-User-2026!';
+    const nextPassword = 'Reset-User-2026!';
+    const created = await c.post('admin@triconna.demo', '/admin/users', { email, full_name: 'Admin Managed User', role_keys: ['staff'], password: initialPassword });
+    expect(created.status).toBe(201);
+    const userId = created.body.id;
+
+    expect((await c.patch('admin@triconna.demo', `/admin/users/${userId}/password`, { password: 'weak' })).status).toBe(400);
+    expect((await c.patch('sales1@triconna.demo', `/admin/users/${userId}/password`, { password: nextPassword })).status).toBe(403);
+    const login = await c.http.post('/auth/login').send({ email, password: initialPassword });
+    expect(login.status).toBe(200);
+    expect((await c.patch('admin@triconna.demo', `/admin/users/${userId}/password`, { password: nextPassword })).status).toBe(200);
+    expect((await c.db.system(`SELECT count(*)::int AS n FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, [userId])).rows[0].n).toBe(0);
+    expect((await c.http.post('/auth/login').send({ email, password: initialPassword })).status).toBe(401);
+    expect((await c.http.post('/auth/login').send({ email, password: nextPassword })).status).toBe(200);
+
+    const referenced = await c.post('admin@triconna.demo', '/admin/users', { email: 'retained-user@triconna.demo', full_name: 'Retained User', role_keys: ['staff'], password: initialPassword });
+    expect(referenced.status).toBe(201);
+    await c.db.system(`INSERT INTO approval_requests (company_id, doc_type, doc_id, title, requested_by, steps, payload) VALUES ($1, 'expense_requisition', 'retained-user-test', 'Retained user test', $2, '[]'::jsonb, '{}'::jsonb)`, [await c.companyId(), referenced.body.id]);
+    expect((await c.delete('admin@triconna.demo', `/admin/users/${referenced.body.id}`)).status).toBe(409);
+    expect((await c.db.system(`SELECT id FROM users WHERE id = $1`, [referenced.body.id])).rowCount).toBe(1);
+
+    expect((await c.delete('admin@triconna.demo', `/admin/users/${userId}`)).status).toBe(200);
+    expect((await c.db.system(`SELECT id FROM users WHERE id = $1`, [userId])).rowCount).toBe(0);
+    await c.db.system(`DELETE FROM approval_requests WHERE doc_id = 'retained-user-test'`);   // keep the fake row from reaching the tests that follow
+  });
+
   it('tells a person their two-factor status on the personal dashboard', async () => {
     const r = await c.get('finance1@triconna.demo', '/dashboards/me');
     expect(r.status).toBe(200);
