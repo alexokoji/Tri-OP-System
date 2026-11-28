@@ -119,3 +119,14 @@
   .fx-note{border-radius:22px}
   .fx-cta h3{font-size:22px}
 }
+
+/* Reports tab: the list of reports on the left, the controls and the report on the right (specification 19) */
+.rp-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px;align-items:start}
+.rp-list{position:sticky;top:12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card,16px);padding:10px;max-height:calc(100vh - 24px);overflow:auto}
+.rp-grp{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:10px 10px 4px}
+.rp-grp:first-child{padding-top:2px}
+.rp-list a{display:block;padding:7px 10px;border-radius:10px;color:var(--ink);text-decoration:none;font-size:13.5px}
+.rp-list a:hover{background:var(--hover-bg)}
+.rp-list a.on{background:var(--strong);color:#fff}
+.rp-main{min-width:0}
+@media (max-width:900px){.rp-layout{grid-template-columns:minmax(0,1fr)}.rp-list{position:static;max-height:none;display:flex;flex-wrap:wrap;gap:4px}.rp-grp{width:100%}.rp-list a{display:inline-block}}

@@ -78,7 +78,7 @@ export class AccountingFlowController {
   @Post('recurring') @Can('accounting', 'post')
   createRecurring(@Body() dto: RecurringDto, @CurrentUser() u: AuthUser) { return this.recurring.create(dto as any, u); }
   @Post('recurring/run-due') @Can('accounting', 'post')
-  runDue(@CurrentUser() u: AuthUser) { return this.recurring.runDue(undefined, u); }
+  runDue(@CurrentUser() u: AuthUser) { return this.recurring.runDueNow(u); }
   @Post('recurring/:id/run') @Can('accounting', 'post')
   runRecurringNow(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.recurring.runNow(id, u); }
   @Patch('recurring/:id/active') @Can('accounting', 'post')

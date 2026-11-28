@@ -113,7 +113,10 @@ export class RecurringEntriesService {
   }
 
   /** The background job: no signed-in person, so documents are made in the name of whoever set the template up. */
-  runJobs() { return this.runDue(); }
+  async runJobs() { return { ...(await this.runDue()), reversals: await this.finance.runReversals() }; }
+
+  /** The "run what is due" button: recurring documents and reversing journals together. */
+  async runDueNow(actor: AuthUser) { return { ...(await this.runDue(undefined, actor)), reversals: await this.finance.runReversals() }; }
 
   /** Run now for one template, regardless of its date (the next date still moves on). */
   async runNow(id: string, user: AuthUser) {

@@ -39,7 +39,7 @@ export class LedgerService {
     const period = await this.ensurePeriod(date);
     if (period!.status === 'closed') throw new ConflictException(`The accounting period containing ${date} is closed`);
     const ids = await this.accountIds([...new Set(input.lines.map((l) => l.account_code))]);
-    const journalNo = await this.numbering.next('journal', 'JNL', { date });
+    const journalNo = await this.numbering.next('journal', 'JV', { date });
     const j = await this.db.one(
       `INSERT INTO journals (company_id, journal_no, entry_date, period_id, memo, source_type, source_id, reverses_id, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
@@ -66,12 +66,12 @@ export class LedgerService {
     });
   }
 
-  async reverse(journalId: string, reason: string) {
+  async reverse(journalId: string, reason: string, date?: string) {
     const j = await this.db.one(`SELECT * FROM journals WHERE id = $1`, [journalId]);
     if (!j) throw new NotFoundException('Journal not found');
     const lines = await this.db.rows(`SELECT l.*, a.code FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE journal_id = $1`, [journalId]);
     const res = await this.post({
-      memo: `Reversal of ${j.journal_no}: ${reason}`, sourceType: 'reversal', sourceId: journalId, reversesId: journalId,
+      ...(date ? { date } : {}), memo: `Reversal of ${j.journal_no}: ${reason}`, sourceType: 'reversal', sourceId: journalId, reversesId: journalId,
       lines: lines.map((l: any) => ({ account_code: l.code, debit_kobo: l.credit_kobo, credit_kobo: l.debit_kobo, estate_id: l.estate_id, department_id: l.department_id })),
     });
     return res.journal;

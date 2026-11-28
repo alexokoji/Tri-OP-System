@@ -6,12 +6,13 @@ import { BankService } from './bank.service';
 import { AccountingFoundationService } from './foundation.service';
 import { InventoryCostService } from './inventory-cost.service';
 import { PayablesService } from './payables.service';
+import { ExpensesService } from './expenses.service';
 import { ReceivablesService } from './receivables.service';
 import { ReportDoc, RRow, fileName } from './report-doc';
 import { TaxService } from './tax.service';
 import { TreasuryService } from './treasury.service';
 
-export interface ReportParams { from?: string; to?: string; as_at?: string; compare?: 'none' | 'previous' | 'last_year'; estate_id?: string; department_id?: string; bank_code?: string; account?: string; client_id?: string; sale_id?: string; month?: string; hide_zero?: boolean }
+export interface ReportParams { from?: string; to?: string; as_at?: string; compare?: 'none' | 'previous' | 'last_year'; estate_id?: string; department_id?: string; bank_code?: string; account?: string; client_id?: string; sale_id?: string; vendor_id?: string; month?: string; hide_zero?: boolean }
 type S = typeof AccountingFoundationService;
 const shown = AccountingFoundationService.shown;
 
@@ -20,12 +21,12 @@ export const REPORT_CATALOG: { group: string; key: string; label: string; kind: 
   { group: 'Financial statements', key: 'balance_sheet', label: 'Balance Sheet', kind: 'asat' }, { group: 'Financial statements', key: 'cash_flow', label: 'Cash Flow Statement', kind: 'period' },
   { group: 'Financial statements', key: 'equity', label: 'Changes in Equity', kind: 'period' },
   { group: 'Ledgers', key: 'general_ledger', label: 'General Ledger', kind: 'period' }, { group: 'Ledgers', key: 'journal_listing', label: 'Journal listing', kind: 'period' }, { group: 'Ledgers', key: 'exceptions_to_close', label: 'Edited after close', kind: 'period' },
-  { group: 'Clients', key: 'statement_of_account', label: 'Statement of Account', kind: 'client' }, { group: 'Clients', key: 'receivables_aging', label: 'Receivables Aging', kind: 'asat' },
-  { group: 'Suppliers', key: 'payables_aging', label: 'Payables Aging', kind: 'asat' },
+  { group: 'Clients', key: 'statement_of_account', label: 'Statement of Account', kind: 'client' }, { group: 'Clients', key: 'receivables_aging', label: 'Receivables Aging', kind: 'asat' }, { group: 'Clients', key: 'instalments_due', label: 'Instalments due', kind: 'period' },
+  { group: 'Suppliers', key: 'payables_aging', label: 'Payables Aging', kind: 'asat' }, { group: 'Suppliers', key: 'supplier_statement', label: 'Supplier statement', kind: 'vendor' as any },
   { group: 'Bank & cash', key: 'bank_balances', label: 'Cash & Bank Balances', kind: 'period' }, { group: 'Bank & cash', key: 'bank_reconciliation', label: 'Bank Reconciliation', kind: 'bank' },
   { group: 'Bank & cash', key: 'cash_book', label: 'Cash book (per bank)', kind: 'bank' }, { group: 'Bank & cash', key: 'missing_proof', label: 'Missing proof', kind: 'period' },
-  { group: 'Assets & inventory', key: 'fixed_assets', label: 'Fixed Asset Register', kind: 'asat' }, { group: 'Assets & inventory', key: 'inventory', label: 'Plots & Inventory Valuation', kind: 'asat' },
-  { group: 'Expenses', key: 'expense_report', label: 'Expense report', kind: 'period' }, { group: 'Expenses', key: 'missing_receipts', label: 'Missing receipts', kind: 'period' },
+  { group: 'Assets & inventory', key: 'fixed_assets', label: 'Fixed Asset Register', kind: 'asat' }, { group: 'Assets & inventory', key: 'depreciation_schedule', label: 'Depreciation schedule', kind: 'period' }, { group: 'Assets & inventory', key: 'inventory', label: 'Plots & Inventory Valuation', kind: 'asat' },
+  { group: 'Expenses', key: 'expense_report', label: 'Expense report', kind: 'period' }, { group: 'Expenses', key: 'missing_receipts', label: 'Missing receipts', kind: 'period' }, { group: 'Expenses', key: 'requisitions_advances', label: 'Requisitions & advances', kind: 'period' },
   { group: 'Tax', key: 'wht_schedule', label: 'WHT schedule', kind: 'month' }, { group: 'Tax', key: 'vat_schedule', label: 'VAT schedule', kind: 'month' },
   { group: 'Pack', key: 'key_figures', label: 'Key figures', kind: 'period' },
 ];
@@ -41,7 +42,7 @@ const monthEnd = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(
 export class ReportsService {
   constructor(
     private db: DbService, private foundation: AccountingFoundationService, private recv: ReceivablesService, private treasury: TreasuryService, private inv: InventoryCostService,
-    private assets: AssetsService, private bank: BankService, private payables: PayablesService, private tax: TaxService,
+    private assets: AssetsService, private bank: BankService, private payables: PayablesService, private tax: TaxService, private expenses: ExpensesService,
   ) {}
 
   /** The comparison period for a period report: the period before, or the same dates a year earlier. */
@@ -64,6 +65,10 @@ export class ReportsService {
       case 'equity': return this.equity(q);
       case 'general_ledger': return this.generalLedger(q);
       case 'journal_listing': return this.journalListing(q);
+      case 'instalments_due': return this.instalmentsDue(q);
+      case 'supplier_statement': return this.supplierStatement(q);
+      case 'depreciation_schedule': return this.depreciationSchedule(q);
+      case 'requisitions_advances': return this.requisitionsAdvances(q);
       case 'exceptions_to_close': return this.exceptionsToClose(q);
       case 'statement_of_account': return this.statement(q);
       case 'receivables_aging': return this.receivablesAging(q);
@@ -84,7 +89,7 @@ export class ReportsService {
   }
 
   private head(key: string, title: string, period: string, o: Partial<ReportDoc> & { tail: string }): Pick<ReportDoc, 'key' | 'title' | 'period' | 'filename' | 'sheet'> {
-    const names: Record<string, string> = { key_figures: 'KeyFigures', income_statement: 'IncomeStatement', balance_sheet: 'BalanceSheet', cash_flow: 'CashFlow', equity: 'Equity', trial_balance: 'TrialBalance', fixed_assets: 'FixedAssets', inventory: 'Inventory', receivables_aging: 'ARAging', payables_aging: 'APAging', bank_balances: 'BankBalances', bank_reconciliation: 'BankRec', cash_book: 'CashBook', expense_report: 'ExpenseReport', wht_schedule: 'WHT', vat_schedule: 'VAT', general_ledger: 'GeneralLedger', journal_listing: 'Journals', statement_of_account: 'Statement', missing_proof: 'MissingProof', missing_receipts: 'MissingReceipts' };
+    const names: Record<string, string> = { key_figures: 'KeyFigures', income_statement: 'IncomeStatement', balance_sheet: 'BalanceSheet', cash_flow: 'CashFlow', equity: 'Equity', trial_balance: 'TrialBalance', fixed_assets: 'FixedAssets', inventory: 'Inventory', receivables_aging: 'ARAging', payables_aging: 'APAging', bank_balances: 'BankBalances', bank_reconciliation: 'BankRec', cash_book: 'CashBook', expense_report: 'ExpenseReport', wht_schedule: 'WHT', vat_schedule: 'VAT', general_ledger: 'GeneralLedger', journal_listing: 'Journals', statement_of_account: 'Statement', missing_proof: 'MissingProof', missing_receipts: 'MissingReceipts', instalments_due: 'InstalmentsDue', supplier_statement: 'SupplierStatement', depreciation_schedule: 'Depreciation', requisitions_advances: 'Requisitions', exceptions_to_close: 'AfterClose' };
     const sheet = (names[key] ?? key) + (['bank_reconciliation', 'cash_book'].includes(key) ? '_' + o.tail.split('_')[0] : '');
     return { key, title, period, filename: fileName(title, o.tail, '{ext}'), sheet };
   }
@@ -209,7 +214,7 @@ export class ReportsService {
     const rows: RRow[] = []; let first: any;
     for (const code of codes) {
       const l = await this.foundation.accountLedger(code, p.from, p.to);
-      const lines = l.lines.filter((x: any) => !p.estate_id || x.estate);
+      const lines = l.lines.filter((x: any) => (!p.estate_id || x.estate_id === p.estate_id) && (!p.department_id || x.department_id === p.department_id));
       if (!codes.length || (!lines.length && !l.opening_kobo && codes.length > 1)) continue;
       first = first ?? l;
       if (codes.length > 1) rows.push(this.line(`${code} ${l.account.name}`, {}, 'section'));
@@ -389,10 +394,67 @@ export class ReportsService {
   }
 
   async missingReceipts(p: ReportParams): Promise<ReportDoc> {
-    const m = await this.db.rows<any>(`SELECT 'claim' AS t, c.claim_no AS ref, l.spent_on::text AS d, l.merchant AS what, l.amount_kobo, u.full_name AS staff FROM expense_claim_lines l JOIN expense_claims c ON c.id = l.claim_id JOIN users u ON u.id = c.staff_id WHERE NOT l.has_receipt AND l.amount_kobo > 500000 AND l.spent_on BETWEEN $1 AND $2
-      UNION ALL SELECT 'voucher', v.voucher_no, v.spent_on::text, v.payee, v.amount_kobo, u.full_name FROM petty_cash_vouchers v JOIN users u ON u.id = v.created_by WHERE NOT v.has_receipt AND v.amount_kobo > 500000 AND v.spent_on BETWEEN $1 AND $2 ORDER BY 3`, [p.from, p.to]);
-    const rows: RRow[] = m.map((r) => this.line(r.what, { date: r.d, ref: r.ref, staff: r.staff, amount: Number(r.amount_kobo) })); rows.push(this.line('Total', { amount: m.reduce((s, r) => s + Number(r.amount_kobo), 0) }, 'total', { sumAbove: true }));
-    return { ...this.head('missing_receipts', 'Missing Receipts', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'ref', label: 'Document', width: 90 }, { key: 'label', label: 'What' }, { key: 'staff', label: 'Staff', width: 120 }, { key: 'amount', label: 'Amount', type: 'money' }], rows };
+    const m = await this.expenses.missingReceipts(p.from, p.to);
+    const kind: Record<string, string> = { claim: 'Expense claim', voucher: 'Petty cash voucher', requisition: 'Requisition' };
+    const rows: RRow[] = m.data.map((r: any) => this.line(r.what, { date: r.on_date, ref: r.ref, kind: kind[r.doc_type] ?? r.doc_type, staff: r.staff, amount: r.amount_kobo }));
+    rows.push(this.line('Total', { amount: m.data.reduce((s: number, r: any) => s + r.amount_kobo, 0) }, 'total', { sumAbove: true }));
+    return { ...this.head('missing_receipts', 'Missing Receipts', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'ref', label: 'Document', width: 90 }, { key: 'label', label: 'What' }, { key: 'kind', label: 'Kind', width: 110 }, { key: 'staff', label: 'Staff', width: 120 }, { key: 'amount', label: 'Amount', type: 'money' }], rows,
+      notes: [`Expenses above ${Math.round(m.receipt_required_above_kobo / 100).toLocaleString('en-NG')} naira with no receipt, by staff and month. Open Expenses → Missing receipts to upload them.`] };
+  }
+
+  /** Instalments falling due in a period, with what is paid and what is still owed (specification 19: Clients → Instalments due). */
+  async instalmentsDue(p: ReportParams): Promise<ReportDoc> {
+    const t = today();
+    const r = await this.db.rows<any>(
+      `SELECT i.due_date::text AS d, i.seq, i.amount_kobo, i.paid_kobo, s.sale_no, c.name AS client, c.phone, p.plot_number, e.name AS estate
+         FROM sale_installments i JOIN sales s ON s.id = i.sale_id JOIN clients c ON c.id = s.client_id JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id
+        WHERE s.status IN ('active', 'completed') AND i.due_date BETWEEN $1 AND $2 ORDER BY i.due_date, c.name`, [p.from, p.to]);
+    const rows: RRow[] = r.map((x) => { const bal = Number(x.amount_kobo) - Number(x.paid_kobo); const status = bal === 0 ? 'Paid' : Number(x.paid_kobo) > 0 ? (x.d < t ? 'Part-paid, overdue' : 'Part-paid') : x.d < t ? 'Overdue' : x.d === t ? 'Due today' : 'Upcoming';
+      return this.line(`${x.client}`, { date: x.d, sale: x.sale_no, plot: `Plot ${x.plot_number}, ${x.estate}`, phone: x.phone ?? '', due: Number(x.amount_kobo), paid: Number(x.paid_kobo), bal, status }); });
+    rows.push(this.line('Total', { due: r.reduce((s, x) => s + Number(x.amount_kobo), 0), paid: r.reduce((s, x) => s + Number(x.paid_kobo), 0), bal: r.reduce((s, x) => s + Number(x.amount_kobo) - Number(x.paid_kobo), 0) }, 'total', { sumAbove: true }));
+    return { ...this.head('instalments_due', 'Instalments Due', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true, columns: [{ key: 'date', label: 'Due date', type: 'date' }, { key: 'label', label: 'Client' }, { key: 'sale', label: 'Sale', width: 90 }, { key: 'plot', label: 'Plot' }, { key: 'due', label: 'Due', type: 'money' }, { key: 'paid', label: 'Paid', type: 'money' }, { key: 'bal', label: 'Balance', type: 'money' }, { key: 'status', label: 'Status', width: 110 }], rows };
+  }
+
+  /** What one supplier was billed, what was paid and what is still owed (specification 19: Suppliers → Supplier statement). */
+  async supplierStatement(p: ReportParams): Promise<ReportDoc> {
+    if (!p.vendor_id) throw new BadRequestException('Choose a supplier');
+    const s = await this.payables.vendorStatement(p.vendor_id, p.from, p.to);
+    const rows: RRow[] = [this.line('Balance brought forward', { bal: s.opening_balance_kobo }, 'sub'), ...s.lines.map((l: any) => this.line(l.description, { date: String(l.date).slice(0, 10), ref: l.ref, paid: l.debit_kobo || null, billed: l.credit_kobo || null, bal: l.balance_kobo }))];
+    rows.push(this.line('Closing balance owed', { paid: s.total_paid_kobo, billed: s.total_billed_kobo, bal: s.closing_balance_kobo }, 'total'));
+    return { ...this.head('supplier_statement', `Supplier Statement – ${s.vendor.name}`, p.from && p.to ? this.per(p.from, p.to) : 'To date', { tail: `${s.vendor.vendor_no ?? s.vendor.name}_${p.to ?? today()}` }), subtitle: `${s.vendor.name}${s.vendor.tin ? ' · TIN ' + s.vendor.tin : ''}`, columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'ref', label: 'Reference', width: 100 }, { key: 'label', label: 'Description' }, { key: 'paid', label: 'Paid', type: 'money' }, { key: 'billed', label: 'Billed', type: 'money' }, { key: 'bal', label: 'Balance owed', type: 'money' }], rows, signoff: true };
+  }
+
+  /** Each asset's depreciation: what was charged in each month of the period, and where it stands (specification 19: Assets & inventory → Depreciation schedule). */
+  async depreciationSchedule(p: ReportParams): Promise<ReportDoc> {
+    const from = String(p.from).slice(0, 7), to = String(p.to).slice(0, 7);
+    const all = (await this.assets.list({})) as any[]; const months: string[] = [];
+    for (let m = from; m <= to && months.length < 36; m = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 1)).toISOString().slice(0, 7)) months.push(m);
+    const dep = await this.db.rows<any>(`SELECT asset_id, period_month, amount_kobo FROM asset_depreciation WHERE period_month BETWEEN $1 AND $2`, [from, to]);
+    const cols = months.map((m) => ({ key: 'm' + m.replace('-', ''), label: new Date(m + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' }), type: 'money' as const }));
+    const rows: RRow[] = []; const total: Record<string, number> = {}; let charged = 0;
+    for (const a of all) {
+      const mine = dep.filter((d: any) => d.asset_id === a.id); if (!mine.length) continue;
+      const cells: Record<string, any> = { no: a.asset_tag, cost: Number(a.cost_kobo) }; let sum = 0;
+      for (const m of months) { const v = mine.filter((d: any) => d.period_month === m).reduce((t: number, d: any) => t + Number(d.amount_kobo), 0); cells['m' + m.replace('-', '')] = v || null; total['m' + m.replace('-', '')] = (total['m' + m.replace('-', '')] ?? 0) + v; sum += v; }
+      cells.total = sum; charged += sum; rows.push(this.line(a.name, cells));
+    }
+    rows.push(this.line('Total charged', { ...total, total: charged }, 'total', { sumAbove: true }));
+    return { ...this.head('depreciation_schedule', 'Depreciation Schedule', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true, columns: [{ key: 'no', label: 'No.', width: 70 }, { key: 'label', label: 'Asset' }, { key: 'cost', label: 'Cost', type: 'money' }, ...cols, { key: 'total', label: 'Charged', type: 'money' }], rows, signoff: true,
+      notes: ['Depreciation starts the month after purchase. Only assets that were charged in the period are listed.'] };
+  }
+
+  /** Requisitions raised in the period and the advances still to be retired (specification 19: Expenses → Requisitions & advances). */
+  async requisitionsAdvances(p: ReportParams): Promise<ReportDoc> {
+    const r = await this.db.rows<any>(
+      `SELECT q.req_no, q.title, q.kind, q.status, q.amount_kobo, q.created_at::date::text AS d, q.paid_at, u.full_name AS staff, e.name AS estate
+         FROM expense_requisitions q JOIN users u ON u.id = q.requested_by LEFT JOIN estates e ON e.id = q.estate_id
+        WHERE q.created_at::date BETWEEN $1 AND $2 ORDER BY q.created_at, q.req_no`, [p.from, p.to]);
+    const kinds: Record<string, string> = { cash_advance: 'Cash advance', supplier_payment: 'Supplier payment', purchase: 'Purchase' };
+    const rows: RRow[] = r.map((x) => this.line(x.title, { date: x.d, ref: x.req_no, kind: kinds[x.kind] ?? x.kind, staff: x.staff, estate: x.estate ?? '', status: x.status === 'paid' && x.kind === 'cash_advance' ? 'Paid: not yet retired' : x.status, amount: Number(x.amount_kobo) }));
+    rows.push(this.line('Total', { amount: r.reduce((s, x) => s + Number(x.amount_kobo), 0) }, 'total', { sumAbove: true }));
+    const open = r.filter((x) => x.kind === 'cash_advance' && x.status === 'paid').length;
+    return { ...this.head('requisitions_advances', 'Requisitions and Advances', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true, columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'ref', label: 'Number', width: 90 }, { key: 'label', label: 'Purpose' }, { key: 'kind', label: 'Type', width: 110 }, { key: 'staff', label: 'Staff', width: 120 }, { key: 'estate', label: 'Estate', width: 100 }, { key: 'status', label: 'Status', width: 130 }, { key: 'amount', label: 'Amount', type: 'money' }], rows,
+      notes: [open ? `${open} cash advance${open === 1 ? ' is' : 's are'} paid and not yet retired.` : 'Every cash advance in the period has been retired.'] };
   }
 
   // ───────── tax ─────────

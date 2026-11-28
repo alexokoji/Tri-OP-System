@@ -168,7 +168,7 @@ export class InvoicesService implements OnModuleInit {
     if (issueDate > today()) throw new UnprocessableEntityException('An invoice cannot be issued for a future date');
     if (inv.due_date < issueDate) throw new UnprocessableEntityException('The due date is before the issue date. Change the due date first.');
     await assertTaxPeriodOpen(this.db, issueDate, { vat: inv.vat_kobo > 0 });
-    const no = await this.numbering.next('invoice', 'INV', { date: issueDate });
+    const no = await this.numbering.next('invoice', 'INV', { date: issueDate, pad: 5 });
     await this.db.query(`UPDATE invoices SET invoice_no = $2, issue_date = $3, status = 'issued', issued_by = $4, issued_at = now(), updated_at = now() WHERE id = $1`, [id, no, issueDate, user.id]);
     // Receivable then income (and VAT payable), in the same transaction: a closed period refuses it and the number is not used.
     const lines: { account_code: string; debit_kobo?: number; credit_kobo?: number; memo?: string }[] = [

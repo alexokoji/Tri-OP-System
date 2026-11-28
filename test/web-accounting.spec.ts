@@ -62,7 +62,7 @@ describe('Accounting: payables (ACC-02)', () => {
     expect(r.status).toBe(201);
     const bill = r.body;
     // 1,100,000 naira; VAT 7.5% = 82,500; WHT 5% = 55,000 (this vendor has WHT); net = 1,127,500
-    expect(bill).toMatchObject({ bill_no: expect.stringMatching(/^BIL-/), amount_kobo: 1_100_000_00, vat_kobo: 82_500_00, wht_kobo: 55_000_00, net_kobo: 1_127_500_00, status: 'pending' });
+    expect(bill).toMatchObject({ bill_no: expect.stringMatching(/^BILL-/), amount_kobo: 1_100_000_00, vat_kobo: 82_500_00, wht_kobo: 55_000_00, net_kobo: 1_127_500_00, status: 'pending' });
     const mid = (await c.get(F1, '/accounting/trial-balance')).body;
     expect(mid.totals).toEqual(before.totals);                                                        // nothing posted yet
     expect((await c.post(F1, '/accounting/bills', { vendor_id: vendor.id, vendor_invoice_no: 'cf-001', description: 'Dup', bill_date: day(), lines: [{ description: 'x', unit_cost_kobo: 100 }] })).status).toBe(409);

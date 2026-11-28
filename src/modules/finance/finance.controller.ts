@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Delete } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -22,10 +22,16 @@ class RequisitionDto extends createZodDto(z.object({
   kind: z.enum(['cash_advance', 'supplier_payment', 'purchase']).optional(), estate_id: z.string().uuid().nullish(),
   items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
 })) {}
+class RequisitionEditDto extends createZodDto(z.object({
+  title: z.string().min(3), justification: z.string(), amount_kobo: kobo, expense_account_code: z.string(), category: z.string().trim().min(2).max(60),
+  kind: z.enum(['cash_advance', 'supplier_payment', 'purchase']), estate_id: z.string().uuid().nullable(),
+  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })),
+}).partial()) {}
 class ManualJournalDto extends createZodDto(z.object({
-  entry_date: date, memo: z.string().min(3),
+  entry_date: date, memo: z.string().min(3), reference: z.string().max(120).nullish(), kind: z.enum(['normal', 'recurring', 'reversing']).optional(), repeat_until: date.nullish(), draft: z.boolean().optional(),
   lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish() })).min(2),
 })) {}
+class ManualJournalPatchDto extends createZodDto(z.object({ entry_date: date, memo: z.string().min(3), reference: z.string().max(120).nullable(), kind: z.enum(['normal', 'recurring', 'reversing']), repeat_until: date.nullable(), lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).default(0), credit_kobo: z.number().int().min(0).default(0), memo: z.string().optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish() })).min(2) }).partial()) {}
 class PayReqDto extends createZodDto(z.object({ paid_from_code: z.string().regex(/^\d{4}$/).optional() })) {}
 class ReasonDto extends createZodDto(z.object({ reason: z.string().min(5, 'A reason is required') })) {}
 class QuoteDto extends createZodDto(z.object({ file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref') })) {}
@@ -84,6 +90,10 @@ export class FinanceController {
   // Requisitions
   @Post('requisitions') @Can('requisitions', 'create')
   createRequisition(@Body() dto: RequisitionDto, @CurrentUser() u: AuthUser) { return this.fin.createRequisition(dto, u); }
+
+  /** Edit a requisition until it is approved (while it waits, or after it was returned). Approval starts again. */
+  @Put('requisitions/:id') @Can('requisitions', 'create')
+  editRequisition(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RequisitionEditDto, @CurrentUser() u: AuthUser) { return this.fin.updateRequisition(id, dto as any, u); }
 
   @Get('requisitions') @Can('requisitions', 'view')
   async requisitions(@CurrentUser() u: AuthUser, @Query('status') status?: string) {
@@ -145,6 +155,14 @@ export class FinanceController {
 
   @Post('accounting/manual-journals') @Can('accounting', 'create')
   manual(@Body() dto: ManualJournalDto, @CurrentUser() u: AuthUser) { return this.fin.createManualJournal(dto, u); }
+
+  /** A draft is edited, submitted when it is ready, or deleted. */
+  @Put('accounting/manual-journals/:id') @Can('accounting', 'create')
+  editManual(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ManualJournalPatchDto, @CurrentUser() u: AuthUser) { return this.fin.updateManualJournal(id, dto as any, u); }
+  @Post('accounting/manual-journals/:id/submit') @Can('accounting', 'create')
+  submitManual(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.fin.submitManualJournal(id, u); }
+  @Delete('accounting/manual-journals/:id') @Can('accounting', 'create')
+  deleteManual(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.fin.deleteManualJournal(id, u); }
 
   @Get('accounting/trial-balance') @Can('accounting', 'view')
   tb(@Query('as_of') asOf?: string) { return this.ledger.trialBalance(asOf); }

@@ -15,6 +15,7 @@ const jvSource = (type, memo) => (type === 'manual_journal' && /^Payroll /.test(
 COLL.journals = async () => {
   Object.keys(COLL).filter(k => k.startsWith('stmt')).forEach(k => DB.invalidate(k));
   if (!perm('accounting', 'view')) return [];
+  await DB.ensure(['estates', 'depts']);
   const [js, mjs] = await Promise.all([API.list('/accounting/journals', { limit: 2000 }), API.list('/accounting/manual-journals')]);
   const reversed = new Set(js.map(j => j.reverses_id).filter(Boolean));
   const mjOf = {}; mjs.forEach(m => { if (m.journal_id) mjOf[m.journal_id] = m; });
@@ -26,7 +27,8 @@ COLL.journals = async () => {
   const open = mjs.filter(m => m.status !== 'posted').map(m => ({
     id: m.id, no: 'MJ-' + m.id.slice(0, 6).toUpperCase(), date: day(m.entry_date), memo: m.memo, source: jvSource('manual_journal', m.memo), ref: '',
     status: m.status === 'returned' ? 'rejected' : m.status, note: m.status === 'returned' ? 'Returned for changes' : '', by: m.created_by, approvalId: m.approval_id || '',
-    lines: (m.lines || []).map(l => ({ acct: l.account_code, dr: naira(l.debit_kobo), cr: naira(l.credit_kobo), dept: l.memo || '' })), total: naira((m.lines || []).reduce((s, l) => s + (l.debit_kobo || 0), 0)), created: ms(m.created_at),
+    reference: m.reference || '', kind: m.kind || 'normal', until: m.repeat_until ? day(m.repeat_until) : '', mine: m.created_by === SESS.uid,
+    lines: (m.lines || []).map(l => ({ acct: l.account_code, dr: naira(l.debit_kobo), cr: naira(l.credit_kobo), est: l.estate_id || '', estName: (DB.q('estates').find(x => x.id === l.estate_id) || {}).name || '', deptId: l.department_id || '', dept: (DB.q('depts').find(x => x.id === l.department_id) || {}).name || '', note: l.memo || '' })), total: naira((m.lines || []).reduce((s, l) => s + (l.debit_kobo || 0), 0)), created: ms(m.created_at),
   }));
   return posted.concat(open);
 };
@@ -123,8 +125,8 @@ NEEDS.accounting = (parts) => {
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
-    journals: ['approvals', 'recurring'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
-    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'].concat(alNeeds('tax')),
+    journals: ['approvals', 'recurring', 'estates', 'depts'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
+    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub), 'estates', 'depts'] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'].concat(alNeeds('tax')),
     assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);
 };

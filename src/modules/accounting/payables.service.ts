@@ -220,7 +220,7 @@ export class PayablesService implements OnModuleInit {
     await assertTaxPeriodOpen(this.db, input.bill_date, { vat: c.vat > 0, wht: c.wht > 0 });
     const due = input.due_date ?? addDaysIso(input.bill_date, vendor.payment_terms_days);
     if (due < input.bill_date) throw new UnprocessableEntityException('The due date cannot be before the bill date');
-    const billNo = await this.numbering.next('bill', 'BIL', { date: input.bill_date });
+    const billNo = await this.numbering.next('bill', 'BILL', { date: input.bill_date, pad: 4 });
     const bill = await this.db.one(
       `INSERT INTO bills (company_id, bill_no, vendor_id, vendor_invoice_no, description, bill_date, due_date, department_id, amount_kobo, vat_kobo, wht_kobo, net_kobo, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,

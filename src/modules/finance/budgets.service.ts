@@ -134,37 +134,65 @@ export class BudgetsService implements OnModuleInit {
     return { fy, dept, category, existing };
   }
 
-  /** An executive sets a line directly. */
-  async set(input: { fy?: number; department_id: string; category: string; amount_kobo: number; reason?: string }, user: Pick<AuthUser, 'id'>) {
+  private async submitChange(ch: any, dept: { name: string }, category: string, existingKobo: number, requester: { id: string }, restart: boolean) {
+    await ensureChain(this.db, 'budget_change', [{ name: 'Accountant approval', role: 'finance_officer' }]);
+    const cfg = await companyConfig(this.db);
+    const input = { docType: 'budget_change', docId: ch.id, amountKobo: ch.requested_kobo, payload: { fy: ch.fy, department: dept.name, category, current_kobo: existingKobo }, title: `Budget ${fyLabel(ch.fy, cfg.fy_start_month)}: ${dept.name} / ${category}` };
+    return restart ? this.approvals.restart(input, requester, 'Edited by the requester and sent again') : this.approvals.submit(input, requester as any);
+  }
+
+  /** Writes a line at once, with no approval. Only for the opening figures of a demonstration company (the seed). */
+  async applyDirect(input: { fy?: number; department_id: string; category: string; amount_kobo: number; reason?: string }, user: { id: string }) {
     const { fy, dept, category, existing } = await this.cleanLine(input);
     const line = await this.upsertLine(fy, dept.id, category, input.amount_kobo, user.id);
     await this.db.query(
       `INSERT INTO budget_changes (company_id, fy, department_id, category, current_kobo, requested_kobo, reason, status, direct, requested_by, decided_at) VALUES ($1,$2,$3,$4,$5,$6,$7,'approved',true,$8,now())`,
-      [this.db.companyId, fy, dept.id, category, existing?.amount_kobo ?? 0, input.amount_kobo, input.reason?.trim() || 'Set by an executive', user.id]);
-    await this.audit.record({ action: 'budget.changed', entity: 'budget', entityId: line!.id, before: existing ? { amount_kobo: existing.amount_kobo } : null, after: { amount_kobo: input.amount_kobo }, meta: { fy, department: dept.name, category, via: 'direct' } });
+      [this.db.companyId, fy, dept.id, category, existing?.amount_kobo ?? 0, input.amount_kobo, input.reason?.trim() || 'Opening budget', user.id]);
     return line;
   }
 
-  /** A change to a line goes through the approvals engine: Finance review, then an executive. */
+  /** An executive sets a line. It takes effect when the accountant approves it (and until then it can still be edited). */
+  async set(input: { fy?: number; department_id: string; category: string; amount_kobo: number; reason?: string }, user: AuthUser) {
+    const { fy, dept, category, existing } = await this.cleanLine(input);
+    const open = await this.db.one(`SELECT id FROM budget_changes WHERE fy = $1 AND department_id = $2 AND category = $3 AND status IN ('pending', 'returned')`, [fy, dept.id, category]);
+    if (open) throw new ConflictException('A change to this budget line is already waiting. Edit that one instead.');
+    const ch = await this.db.one<any>(
+      `INSERT INTO budget_changes (company_id, fy, department_id, category, current_kobo, requested_kobo, reason, direct, requested_by) VALUES ($1,$2,$3,$4,$5,$6,$7,true,$8) RETURNING *`,
+      [this.db.companyId, fy, dept.id, category, existing?.amount_kobo ?? 0, input.amount_kobo, input.reason?.trim() || 'Set by an executive', user.id]);
+    const req = await this.submitChange(ch, dept, category, existing?.amount_kobo ?? 0, user, false);
+    await this.audit.record({ action: 'budget.change_requested', entity: 'budget', entityId: ch.id, after: { requested_kobo: input.amount_kobo, current_kobo: existing?.amount_kobo ?? 0 }, meta: { fy, department: dept.name, category, via: 'set' } });
+    return { ...ch, approval_request_id: req.id };
+  }
+
+  /** Anyone with the right asks for a change; the accountant approves it through the approvals engine. */
   async requestChange(input: { fy?: number; department_id: string; category: string; requested_kobo: number; reason: string }, user: AuthUser) {
     const scope = this.policy.scope(user, 'budgets', 'request');
     if (!scope) throw new ForbiddenException('Missing permission budgets.request');
     if (scope !== 'company' && input.department_id !== user.departmentId) throw new ForbiddenException('You can ask for changes to your own department\'s budget only');
     const { fy, dept, category, existing } = await this.cleanLine(input);
     if (existing && existing.amount_kobo === input.requested_kobo) throw new BadRequestException('That is the amount already budgeted');
-    const open = await this.db.one(`SELECT id FROM budget_changes WHERE fy = $1 AND department_id = $2 AND category = $3 AND status = 'pending'`, [fy, dept.id, category]);
-    if (open) throw new ConflictException('A change to this budget line is already waiting for approval');
-    const ch = await this.db.one(
+    const open = await this.db.one(`SELECT id FROM budget_changes WHERE fy = $1 AND department_id = $2 AND category = $3 AND status IN ('pending', 'returned')`, [fy, dept.id, category]);
+    if (open) throw new ConflictException('A change to this budget line is already waiting. Edit that one instead.');
+    const ch = await this.db.one<any>(
       `INSERT INTO budget_changes (company_id, fy, department_id, category, current_kobo, requested_kobo, reason, requested_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [this.db.companyId, fy, dept.id, category, existing?.amount_kobo ?? 0, input.requested_kobo, input.reason.trim(), user.id]);
-    await ensureChain(this.db, 'budget_change', [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }]);
-    const cfg = await companyConfig(this.db);
-    const req = await this.approvals.submit({
-      docType: 'budget_change', docId: ch!.id, amountKobo: input.requested_kobo, payload: { fy, department: dept.name, category, current_kobo: existing?.amount_kobo ?? 0 },
-      title: `Budget ${fyLabel(fy, cfg.fy_start_month)}: ${dept.name} / ${category}`,
-    }, user);
-    await this.audit.record({ action: 'budget.change_requested', entity: 'budget', entityId: ch!.id, after: { requested_kobo: input.requested_kobo, current_kobo: existing?.amount_kobo ?? 0 }, meta: { fy, department: dept.name, category } });
+    const req = await this.submitChange(ch, dept, category, existing?.amount_kobo ?? 0, user, false);
+    await this.audit.record({ action: 'budget.change_requested', entity: 'budget', entityId: ch.id, after: { requested_kobo: input.requested_kobo, current_kobo: existing?.amount_kobo ?? 0 }, meta: { fy, department: dept.name, category } });
     return { ...ch, approval_request_id: req.id };
+  }
+
+  /** A change that is waiting, or was returned, can be edited by whoever raised it (or an executive or Finance); the accountant then sees the new figure. */
+  async editChange(id: string, input: { requested_kobo?: number; reason?: string }, user: AuthUser) {
+    const ch = await this.db.one<any>(`SELECT c.*, d.name AS department_name FROM budget_changes c JOIN departments d ON d.id = c.department_id WHERE c.id = $1 FOR UPDATE`, [id]);
+    if (!ch) throw new NotFoundException('Budget change not found');
+    if (ch.requested_by !== user.id && !this.policy.can(user, 'budgets', 'set') && !this.policy.can(user, 'requisitions', 'pay')) throw new ForbiddenException('Only the person who raised this change, an executive or Finance can edit it');
+    if (!['pending', 'returned'].includes(ch.status)) throw new ConflictException(`A change that is ${ch.status} cannot be edited. Raise a new change instead.`);
+    const requested = input.requested_kobo ?? Number(ch.requested_kobo);
+    const reason = input.reason?.trim() || ch.reason;
+    await this.db.query(`UPDATE budget_changes SET requested_kobo = $2, reason = $3, status = 'pending', decision_note = NULL, decided_at = NULL WHERE id = $1`, [id, requested, reason]);
+    const req = await this.submitChange({ ...ch, requested_kobo: requested }, { name: ch.department_name }, ch.category, Number(ch.current_kobo), { id: ch.requested_by }, true);
+    await this.audit.record({ action: 'budget.change_edited', entity: 'budget', entityId: id, before: { requested_kobo: Number(ch.requested_kobo) }, after: { requested_kobo: requested }, meta: { by: user.id } });
+    return { ...(await this.db.one(`SELECT * FROM budget_changes WHERE id = $1`, [id])), approval_request_id: req.id };
   }
 
   async changes(user: AuthUser, fyParam?: number) {

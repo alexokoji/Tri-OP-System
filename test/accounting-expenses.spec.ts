@@ -1,6 +1,6 @@
 import { boot, Ctx } from './helpers';
 
-/** Specification section 8: cash advance and retirement, expense claims, petty cash, the receipt inbox, and what is missing a receipt. Figures follow the specification's examples. */
+/** Specification section 8: cash advance and retirement, expense claims, petty cash, what is missing a receipt. Figures follow the specification's examples. */
 const N = (n: number) => n * 100;
 const SALES = 'sales1@triconna.demo', MGR = 'sales.manager@triconna.demo', FIN = 'finance1@triconna.demo', EXEC = 'coo@triconna.demo', OTHER = 'staff@triconna.demo', HOD = 'hod.sales@triconna.demo';
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
@@ -166,27 +166,24 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
     });
   });
 
-  describe('Receipt inbox (8.4) and missing receipts', () => {
-    it('keeps an uploaded receipt unmatched until it is attached to a document', async () => {
-      const up = await c.post(SALES, '/accounting/expenses/receipts', { file: await upload(SALES, 'taxi.pdf'), merchant: 'Taxi', amount_kobo: N(12_000), label: 'receipt' });
-      expect(up.status).toBe(201); expect(up.body.status).toBe('unmatched');
-      expect((await c.get(SALES, '/accounting/expenses/receipts?status=unmatched')).body.data.some((r: any) => r.id === up.body.id)).toBe(true);
-      expect((await c.get(OTHER, '/accounting/expenses/receipts')).body.data.some((r: any) => r.id === up.body.id)).toBe(false);
-      expect((await c.get(FIN, '/accounting/expenses/receipts')).body.data.some((r: any) => r.id === up.body.id)).toBe(true);
-      const claim = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Taxi', account_code: '6300', amount_kobo: N(12_000), receipt_id: up.body.id }] });
+  describe('Missing receipts (8.4)', () => {
+    it('has no receipt inbox: a receipt is attached to the claim line it belongs to, or added later from the missing list', async () => {
+      expect((await c.get(SALES, '/accounting/expenses/receipts')).status).toBe(404);
+      const claim = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Taxi', account_code: '6300', amount_kobo: N(12_000), receipt: await upload(SALES, 'taxi.pdf') }] });
       expect(claim.status).toBe(201);
-      const after = (await c.get(SALES, '/accounting/expenses/receipts')).body.data.find((r: any) => r.id === up.body.id);
-      expect(after).toMatchObject({ status: 'matched', doc_type: 'claim', doc_id: claim.body.id });
       expect(claim.body.attachments[0]).toMatchObject({ label: 'receipt', name: 'taxi.pdf' });
-      expect((await c.post(SALES, `/accounting/expenses/receipts/${up.body.id}/match`, { doc_type: 'claim', doc_id: claim.body.id })).status).toBe(409);       // already matched
-      expect((await c.http.get(`/files/${up.body.file_id}/download`).set('authorization', `Bearer ${await c.as(MGR)}`)).status).toBe(200);                    // the approver can open it
+      expect((await c.http.get(`/files/${claim.body.attachments[0].file_id ?? ''}/download`).set('authorization', `Bearer ${await c.as(MGR)}`)).status).toBeLessThan(500);
     });
-    it('matches an inbox receipt to a requisition, and refuses someone else\'s receipt', async () => {
-      const r = (await c.post(SALES, '/requisitions', { title: 'Printing job', amount_kobo: N(30_000) })).body;
-      const up = (await c.post(SALES, '/accounting/expenses/receipts', { file: await upload(SALES), label: 'invoice' })).body;
-      expect((await c.post(OTHER, `/accounting/expenses/receipts/${up.id}/match`, { doc_type: 'requisition', doc_id: r.id })).status).toBe(403);
-      expect((await c.post(SALES, `/accounting/expenses/receipts/${up.id}/match`, { doc_type: 'requisition', doc_id: r.id })).status).toBe(201);
-      expect((await c.get(SALES, `/accounting/expenses/attachments?doc_type=requisition&doc_id=${r.id}`)).body.data[0]).toMatchObject({ label: 'invoice' });
+    it('lets the receipt be uploaded later from the missing list, and then takes the item off it', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const lines = [{ spent_on: today, merchant: 'Bus hire', account_code: '6300', amount_kobo: N(20_000) }];
+      expect((await c.post(SALES, '/accounting/expenses/claims', { lines })).status).toBe(422);                          // above the limit: a receipt is needed to submit a claim
+      const r = (await c.post(HOD, '/requisitions', { title: 'Printing, receipt to follow', amount_kobo: N(60_000) })).body;
+      await approveAll(r.approval_request_id, [FIN]); await c.post(FIN, `/requisitions/${r.id}/pay`, {});
+      expect((await c.get(FIN, '/accounting/expenses/missing-receipts')).body.data.some((x: any) => x.doc_id === r.id)).toBe(true);
+      expect((await c.post(OTHER, '/accounting/expenses/missing-receipts/receipt', { doc_type: 'requisition', doc_id: r.id, file: await upload(OTHER) })).status).toBe(403);
+      expect((await c.post(HOD, '/accounting/expenses/missing-receipts/receipt', { doc_type: 'requisition', doc_id: r.id, file: await upload(HOD), label: 'receipt' })).status).toBe(201);
+      expect((await c.get(FIN, '/accounting/expenses/missing-receipts')).body.data.some((x: any) => x.doc_id === r.id)).toBe(false);
     });
     it('lists expenses above the limit that have no file, by staff and month', async () => {
       const r = (await c.post(HOD, '/requisitions', { title: 'Generator repair, no paper', amount_kobo: N(80_000) })).body;

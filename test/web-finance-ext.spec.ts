@@ -244,6 +244,9 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
     let sales: string, finance: string;
     beforeAll(async () => { sales = await dept('Sales'); finance = await dept('Finance'); });
 
+    /** An executive sets a line; it takes effect once the accountant approves. */
+    const setBudget = async (body: object) => { const r = await c.put(COO, '/finance/budgets', body); expect(r.status).toBe(200); expect(r.body).toMatchObject({ status: 'pending' }); expect((await c.post(F1, `/approvals/${r.body.approval_request_id}/approve`, {})).status).toBe(201); return r; };
+
     it('lists the current financial year, for those allowed', async () => {
       const r = await c.get(F1, '/finance/budgets');
       expect(r.status).toBe(200);
@@ -256,15 +259,27 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
       expect((await c.get(HOD, '/finance/budgets')).status).toBe(200);
     });
 
-    it('lets an executive set a line directly, and nobody else', async () => {
+    it('an executive sets a line, the accountant approves it, and it can be edited until then', async () => {
       const body = { department_id: sales, category: 'Marketing', amount_kobo: 1_000_000_00 };
       expect((await c.put(F1, '/finance/budgets', body)).status).toBe(403);
       expect((await c.put(HOD, '/finance/budgets', body)).status).toBe(403);
       expect((await c.put(COO, '/finance/budgets', { ...body, amount_kobo: -1 })).status).toBe(400);
       expect((await c.put(COO, '/finance/budgets', { ...body, department_id: '00000000-0000-4000-8000-000000000000' })).status).toBe(404);
       expect((await c.put(COO, '/finance/budgets', { ...body, fy: fy + 9 })).status).toBe(400);
-      expect((await c.put(COO, '/finance/budgets', body)).status).toBe(200);
-      expect((await c.put(COO, '/finance/budgets', { department_id: finance, category: 'Office & admin', amount_kobo: 500_000_00 })).status).toBe(200);
+      const waiting = await c.put(COO, '/finance/budgets', body);
+      expect(waiting.status).toBe(200); expect(waiting.body).toMatchObject({ status: 'pending', requested_kobo: 1_000_000_00 });
+      expect((await c.get(F1, '/finance/budgets')).body.data).toHaveLength(0);                                 // nothing changes until the accountant approves
+      expect((await c.put(COO, '/finance/budgets', body)).status).toBe(409);                                    // already waiting: edit it instead
+      expect((await c.post(COO, `/approvals/${waiting.body.approval_request_id}/approve`, {})).status).toBe(403);   // not the accountant
+      const edited = await c.patch(COO, `/finance/budgets/changes/${waiting.body.id}`, { requested_kobo: 900_000_00 });
+      expect(edited.status).toBe(200); expect(edited.body).toMatchObject({ status: 'pending', requested_kobo: 900_000_00 });
+      expect((await c.patch(F2, `/finance/budgets/changes/${waiting.body.id}`, { requested_kobo: 1_000_000_00 })).status).toBe(200);   // Finance can edit too
+      expect((await c.patch(S1, `/finance/budgets/changes/${waiting.body.id}`, { requested_kobo: 1 })).status).toBe(403);
+      expect((await c.post(F1, `/approvals/${waiting.body.approval_request_id}/approve`, {})).status).toBeGreaterThanOrEqual(400);   // the first request was closed by the edit
+      expect((await c.post(F1, `/approvals/${edited.body.approval_request_id}/approve`, {})).status).toBeGreaterThanOrEqual(400);
+      const again = (await c.get(F1, '/finance/budgets/changes')).body.data.find((x: any) => x.id === waiting.body.id);
+      expect((await c.post(F1, `/approvals/${again.approval_id}/approve`, {})).status).toBe(201);
+      await setBudget({ department_id: finance, category: 'Office & admin', amount_kobo: 500_000_00 });
       const list = (await c.get(F1, '/finance/budgets')).body;
       expect(list.data.find((b: any) => b.department_id === sales && b.category === 'Marketing')).toMatchObject({ amount_kobo: 1_000_000_00, actual_kobo: 0, remaining_kobo: 1_000_000_00, flag: 'ok', department_name: 'Sales' });
       expect(list.totals.budget_kobo).toBe(1_500_000_00);
@@ -284,31 +299,29 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
       expect((await c.post(S1, '/finance/budgets/changes', { ...req, department_id: sales })).status).toBe(403);
     });
 
-    it('a change request goes through Finance review and executive approval, then updates the line', async () => {
+    it('a change request goes to the accountant, then updates the line', async () => {
       const r = await c.post(HOD, '/finance/budgets/changes', { department_id: sales, category: 'Marketing', requested_kobo: 1_500_000_00, reason: 'Q4 billboard campaign' });
       expect(r.status).toBe(201);
       expect(r.body).toMatchObject({ status: 'pending', current_kobo: 1_000_000_00, requested_kobo: 1_500_000_00 });
       expect((await c.post(HOD, '/finance/budgets/changes', { department_id: sales, category: 'Marketing', requested_kobo: 1_200_000_00, reason: 'Another try' })).status).toBe(409);   // already waiting
       const apr = r.body.approval_request_id;
       expect((await c.post(HOD, `/approvals/${apr}/approve`, {})).status).toBe(403);                         // not their own
-      expect((await c.post(COO, `/approvals/${apr}/approve`, {})).status).toBe(403);                         // Finance first
-      expect((await c.post(F1, `/approvals/${apr}/approve`, {})).status).toBe(201);
+      expect((await c.post(COO, `/approvals/${apr}/approve`, {})).status).toBe(403);                         // the accountant approves budgets
       expect((await c.get(F1, '/finance/budgets')).body.data.find((b: any) => b.category === 'Marketing' && b.department_id === sales).amount_kobo).toBe(1_000_000_00);   // not yet
-      expect((await c.post(COO, `/approvals/${apr}/approve`, {})).status).toBe(201);
+      expect((await c.post(F1, `/approvals/${apr}/approve`, {})).status).toBe(201);
       expect((await c.get(F1, '/finance/budgets')).body.data.find((b: any) => b.category === 'Marketing' && b.department_id === sales).amount_kobo).toBe(1_500_000_00);
       const ch = (await c.get(HOD, '/finance/budgets/changes')).body.data.find((x: any) => x.id === r.body.id);
       expect(ch).toMatchObject({ status: 'approved', approval_id: apr });
 
       // a rejected request changes nothing
       const r2 = await c.post(F1, '/finance/budgets/changes', { department_id: finance, category: 'Office & admin', requested_kobo: 900_000_00, reason: 'New printers and furniture' });
-      expect((await c.post(F2, `/approvals/${r2.body.approval_request_id}/approve`, {})).status).toBe(201);
-      expect((await c.post(COO, `/approvals/${r2.body.approval_request_id}/reject`, { comment: 'Defer to next quarter' })).status).toBe(201);
+      expect((await c.post(F2, `/approvals/${r2.body.approval_request_id}/reject`, { comment: 'Defer to next quarter' })).status).toBe(201);
       expect((await c.get(F1, '/finance/budgets')).body.data.find((b: any) => b.category === 'Office & admin').amount_kobo).toBe(500_000_00);
       expect((await c.get(F1, '/finance/budgets/changes')).body.data.find((x: any) => x.id === r2.body.id)).toMatchObject({ status: 'rejected', decision_note: 'Defer to next quarter' });
     });
 
     it('measures actual spend from paid requisitions in the ledger, by department and category, and flags over-budget', async () => {
-      await c.put(COO, '/finance/budgets', { department_id: sales, category: 'Travel & logistics', amount_kobo: 300_000_00 });
+      await setBudget({ department_id: sales, category: 'Travel & logistics', amount_kobo: 300_000_00 });
       const mk = async (title: string, amount: number) => (await c.post(MGR, '/requisitions', { title, amount_kobo: amount, category: 'Travel & logistics', items: [{ description: title, quantity: 1, unit_cost_kobo: amount }] }));
       const r1 = await mk('Inspection bus hire', 200_000_00);
       expect(r1.status).toBe(201);
@@ -349,7 +362,7 @@ describe('Web interface: invoices, budgets, collections and requisition quotes',
     });
 
     it('keeps each financial year apart', async () => {
-      await c.put(COO, '/finance/budgets', { fy: fy + 1, department_id: sales, category: 'Marketing', amount_kobo: 2_000_000_00 });
+      await setBudget({ fy: fy + 1, department_id: sales, category: 'Marketing', amount_kobo: 2_000_000_00 });
       const next = (await c.get(F1, `/finance/budgets?fy=${fy + 1}`)).body;
       expect(next.data).toHaveLength(1);
       expect(next.start).toBe(`${fy}-07-01`);

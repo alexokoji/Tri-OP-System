@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -7,6 +7,8 @@ import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { CxRelationshipBackground, CxRelationshipService } from './relationship.service';
+import { ClientDocsService } from '../accounting/client-docs.service';
+import { ReceivablesService } from '../accounting/receivables.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates are YYYY-MM-DD');
 const pairs = z.array(z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/), name: z.string().min(2).max(60) })).min(1).max(40);
@@ -35,7 +37,7 @@ class MilestoneDto extends createZodDto(z.object({ done: z.string().trim().min(2
 /** Customer Experience, the relationship side: client fields, the interaction log, scores with reasons, reviews, property changes and the documentation tracker. */
 @ApiTags('Customer experience') @ApiBearerAuth() @Controller()
 export class CxRelationshipController {
-  constructor(private svc: CxRelationshipService, private bg: CxRelationshipBackground, private policy: PolicyService) {}
+  constructor(private svc: CxRelationshipService, private bg: CxRelationshipBackground, private policy: PolicyService, private receivables: ReceivablesService, private docs: ClientDocsService) {}
 
   @Get('cx/settings') @Can('cx', 'view')
   async settings() { await this.bg.roundsIfDue(); return this.svc.settings(); }
@@ -56,6 +58,20 @@ export class CxRelationshipController {
 
   @Get('cx/clients/:id/profile') @Can('cx', 'view')
   profile(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.profile(id, this.policy.can(u, 'crm', 'edit')); }
+
+  // ----- the client's statement of account (it lives on the client's profile; the accountant's Statement of Account report is separate) -----
+  @Get('cx/clients/:id/statement') @Can('cx', 'view')
+  statement(@Param('id', ParseUUIDPipe) id: string, @Query('from') from?: string, @Query('to') to?: string) { return this.receivables.statement({ client_id: id, from: from || undefined, to: to || undefined }); }
+
+  @Get('cx/clients/:id/statement/pdf') @Can('cx', 'view')
+  async statementPdf(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: any, @Query('from') from?: string, @Query('to') to?: string) {
+    const f = await this.docs.statementPdf({ client_id: id, from: from || undefined, to: to || undefined }, u);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Length': String(f.buf.length), 'Content-Disposition': `attachment; filename="${f.name}"` });
+    return new StreamableFile(f.buf);
+  }
+
+  @Post('cx/clients/:id/statement/email') @Can('cx', 'edit')
+  emailStatement(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Body() body: { from?: string; to?: string }) { return this.docs.emailStatement({ client_id: id, from: body?.from, to: body?.to }, u); }
 
   // ----- interaction log -----
   @Get('cx/clients/:id/interactions') @Can('cx', 'view')

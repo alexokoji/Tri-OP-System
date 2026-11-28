@@ -81,7 +81,7 @@ export class AssetsService {
     }
     const emp = input.assigned_to ? await this.db.one(`SELECT id FROM employees WHERE id = $1 AND status <> 'exited'`, [input.assigned_to]) : null;
     if (input.assigned_to && !emp) throw new NotFoundException('Employee not found');
-    const tag = await this.numbering.next('asset', 'FA', { date: input.acquired_on });
+    const tag = await this.numbering.next('asset', 'FA', { date: input.acquired_on, pad: 4 });
     let a = await this.db.one(
       `INSERT INTO fixed_assets (company_id, asset_tag, name, category, description, serial_no, supplier, location, acquired_on, cost_kobo, residual_kobo, life_months, accumulated_kobo, funding, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,

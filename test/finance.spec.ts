@@ -193,7 +193,7 @@ describe('Finance, ledger and Tri-Pay integration', () => {
       });
       expect(unbalanced.status).toBe(400);
       const ok = await c.post('finance1@triconna.demo', '/accounting/manual-journals', {
-        entry_date: day(0), memo: 'Accrual: generator fuel', lines: [{ account_code: '6200', debit_kobo: 80_000_00 }, { account_code: '2010', credit_kobo: 80_000_00 }],
+        entry_date: day(0), memo: 'Accrual: generator fuel', lines: [{ account_code: '6200', debit_kobo: 80_000_00 }, { account_code: '2100', credit_kobo: 80_000_00 }],
       });
       expect(ok.status).toBe(201);
       expect((await c.get('finance1@triconna.demo', '/accounting/journals?source_type=manual_journal')).body.data).toHaveLength(0);

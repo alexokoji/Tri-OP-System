@@ -78,6 +78,19 @@ export class ApprovalsService {
     return d ? { allowed: true, forUser: d.delegator_id } : { allowed: false };
   }
 
+  /**
+   * The person who raised a document edits it before it is approved: the waiting request is closed (kept in the history, marked returned for the edit)
+   * and a new one is raised for the new details, so the approval chain always matches what is being approved. The document's own handlers do not run.
+   */
+  async restart(input: { docType: string; docId: string; title: string; amountKobo: number; payload?: unknown }, requester: { id: string }, note = 'Edited by the requester and sent again') {
+    const open = await this.db.rows<any>(`SELECT id, current_step FROM approval_requests WHERE doc_type = $1 AND doc_id = $2 AND status = 'pending' FOR UPDATE`, [input.docType, input.docId]);
+    for (const r of open) {
+      await this.db.query(`INSERT INTO approval_actions (company_id, request_id, step, actor_id, decision, comment) VALUES ($1,$2,$3,$4,'return',$5)`, [this.db.companyId, r.id, r.current_step, requester.id, note]);
+      await this.db.query(`UPDATE approval_requests SET status = 'returned', decided_at = now() WHERE id = $1`, [r.id]);
+    }
+    return this.submit(input, requester);
+  }
+
   async decide(id: string, decision: 'approve' | 'reject' | 'return', comment: string | undefined, user: AuthUser) {
     const req = await this.db.one<ApprovalRequest>(`SELECT * FROM approval_requests WHERE id = $1 FOR UPDATE`, [id]);
     if (!req) throw new NotFoundException('Approval request not found');

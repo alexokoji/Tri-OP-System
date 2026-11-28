@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestj
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { today } from '../../common/util';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
 import { ATTACH_DOCS, ATTACH_LABELS, ExpensesService } from './expenses.service';
@@ -14,7 +15,7 @@ const code = z.string().regex(/^\d{4}$/);
 
 class RetireDto extends createZodDto(z.object({ spent_kobo: z.number().int().min(0), returned_kobo: z.number().int().min(0).optional(), cost_account_code: code.optional(), estate_id: z.string().uuid().nullish(), note: z.string().max(500).optional(), returned_to_code: code.optional() })) {}
 class AttachDto extends createZodDto(z.object({ doc_type: z.enum(ATTACH_DOCS), doc_id: z.string().uuid(), file: fileRef, label, note: z.string().max(300).optional() })) {}
-class ReceiptDto extends createZodDto(z.object({ file: fileRef, label: label.optional(), merchant: z.string().max(120).optional(), amount_kobo: kobo.optional(), spent_on: date.optional(), note: z.string().max(300).optional() })) {}
+class MissingReceiptDto extends createZodDto(z.object({ doc_type: z.enum(['claim', 'voucher', 'requisition']), doc_id: z.string().uuid(), line_id: z.string().regex(/^[0-9]+$/).nullish(), file: fileRef, label: label.optional() })) {}
 class MatchDto extends createZodDto(z.object({ doc_type: z.enum(ATTACH_DOCS), doc_id: z.string().uuid() })) {}
 class ClaimDto extends createZodDto(z.object({
   note: z.string().max(500).optional(),
@@ -49,13 +50,13 @@ export class ExpensesController {
   @Post('attachments') @Can('requisitions', 'view')       // who may add proof to which document is decided per document
   attach(@Body() dto: AttachDto, @CurrentUser() u: AuthUser) { return this.svc.addAttachment(dto, u); }
 
-  // Receipt inbox
-  @Get('receipts') @Can('requisitions', 'view')
-  async receipts(@Query('status') s: string | undefined, @CurrentUser() u: AuthUser) { return { data: await this.svc.receipts(u, s) }; }
-  @Post('receipts') @Can('requisitions', 'create')
-  upload(@Body() dto: ReceiptDto, @CurrentUser() u: AuthUser) { return this.svc.uploadReceipt(dto, u); }
-  @Post('receipts/:id/match') @Can('requisitions', 'create')
-  match(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MatchDto, @CurrentUser() u: AuthUser) { return this.svc.matchReceipt(id, dto.doc_type, dto.doc_id, u); }
+  /** Every expense in a period, filled in from the ledger. */
+  @Get('all') @Can('accounting', 'view')
+  all(@Query('from') from?: string, @Query('to') to?: string) { const t = today(); return this.svc.allExpenses(from ?? t.slice(0, 4) + '-01-01', to ?? t); }
+
+  /** The receipt arrives later: attach it to the item that was listed as missing. */
+  @Post('missing-receipts/receipt') @Can('requisitions', 'view')       // who may add it to which item is decided per document
+  addMissingReceipt(@Body() dto: MissingReceiptDto, @CurrentUser() u: AuthUser) { return this.svc.addMissingReceipt(dto as any, u); }
 
   // Claims
   @Get('claims') @Can('requisitions', 'view')

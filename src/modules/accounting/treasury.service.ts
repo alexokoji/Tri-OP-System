@@ -132,7 +132,7 @@ export class TreasuryService implements OnModuleInit {
     }
     const total = input.lines.reduce((s, l) => s + l.amount_kobo, 0);
     const wht = input.wht_pct ? Math.round(total * input.wht_pct / 100) : 0;
-    const no = await this.numbering.next('payment_voucher', 'PV', { date });
+    const no = await this.numbering.next('payment_voucher', 'PV', { date, pad: 4 });
     const p = await this.db.one<any>(
       `INSERT INTO bank_payments (company_id, payment_no, paid_from_code, pay_date, payee, method, bank_reference, total_kobo, wht_kobo, bank_charge_kobo, md_exception, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
       [this.db.companyId, no, bank.code, date, input.payee, input.method, input.bank_reference ?? null, total, wht, input.bank_charge_kobo ?? 0, exception, input.note ?? null, user.id]);

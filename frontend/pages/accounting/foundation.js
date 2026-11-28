@@ -30,12 +30,13 @@ const accEquityColl = () => {
 };
 
 /* ---------- the five cards ---------- */
-function accCards() {
+/* The year picker is on every tab; the warning and the five cards belong to the Chart of Accounts tab only. */
+function accCards(full) {
   if (!perm('accounting', 'view')) return '';
   const fy = accFy(); const S = DB.get(accSumColl(fy), 'accsum:' + fy);
   const years = S ? S.years : [{ fy, label: 'FY' + (fy - 1) + '/' + String(fy).slice(2) }];
   const picker = `<div class="fx-yr"><label class="chip"><select data-on="acc.fy" aria-label="Financial year">${opts(years.map(y => [y.fy, y.label.replace('FY', 'FY ')]), fy)}</select></label>${S ? `<span class="small muted">${fmtDate(S.from)} to ${fmtDate(S.to)} · figures as at ${fmtDate(S.as_of)}</span>` : ''}</div>`;
-  if (!S) return picker;
+  if (!S || !full) return picker;
   const warn = S.wrong_side.length ? `<div class="alert bad" style="margin-bottom:12px"><b>${S.wrong_side.length} account${S.wrong_side.length === 1 ? '' : 's'} on the wrong side:</b> ${S.wrong_side.slice(0, 4).map(a => esc(a.code + ' ' + a.name) + ' (' + kn(a.balance_kobo) + ')').join(', ')}${S.wrong_side.length > 4 ? ' and more' : ''}. A bank in credit or a payable in debit usually means a posting is missing.</div>` : '';
   return picker + warn + `<div class="grid g5 fx-tiles">${[
     tile({ cls: 'lime', ic: 'building', title: 'Total assets', value: moneyShort(naira(S.assets_kobo)), sub: 'What the company owns', href: '#/accounting/accounts' }),
@@ -99,19 +100,23 @@ function repState() {
 }
 function repColl(sub) {
   const r = repState();
-  if (sub === 'pnl') return accSpecColl(`is:${r.from}:${r.to}:${r.cmp ? r.cfrom + ':' + r.cto : ''}`, '/accounting/reports/income-statement', { from: r.from, to: r.to, compare_from: r.cmp ? r.cfrom : undefined, compare_to: r.cmp ? r.cto : undefined });
+  const f = rdState(); const tag = (f.estate || '') + ':' + (f.dept || '');
+  if (sub === 'pnl') return accSpecColl(`is:${r.from}:${r.to}:${r.cmp ? r.cfrom + ':' + r.cto : ''}:${tag}`, '/accounting/reports/income-statement', { from: r.from, to: r.to, compare_from: r.cmp ? r.cfrom : undefined, compare_to: r.cmp ? r.cto : undefined, estate_id: f.estate || undefined, department_id: f.dept || undefined });
   if (sub === 'bs') return accSpecColl(`bs:${r.to}:${r.cmp ? r.cto : ''}`, '/accounting/reports/balance-sheet', { as_at: r.to, compare_as_at: r.cmp ? r.cto : undefined });
-  return accSpecColl(`tb:${r.to}:${r.hideZero}`, '/accounting/reports/trial-balance', { as_at: r.to, hide_zero: r.hideZero });
+  return accSpecColl(`tb:${r.to}:${r.hideZero}:${tag}`, '/accounting/reports/trial-balance', { as_at: r.to, hide_zero: r.hideZero, estate_id: f.estate || undefined, department_id: f.dept || undefined });
 }
-function accReports(sub) {
+/* Reports (specification 19): the report list on the left, the controls and the report on the right. */
+function accReports(sub) { return `<div class="rp-layout">${rdList(sub)}<div class="rp-main">${accReportBody(sub)}</div></div>`; }
+function accReportBody(sub) {
   if (!['pnl', 'bs', 'tb'].includes(sub)) return rdReport(sub);
   if (UI.stmtGroup && SESS.groupWide) return accStatements(sub);
   const r = repState(); const k = repColl(sub); const R = DB.get(k, k); const co = esc(company().name);
   const bar = `<div class="row wrap fx-bar">${rdPicker(sub)}
-    ${sub === 'pnl' ? `<label class="chip">From <input type="date" value="${r.from}" data-on="rep.from"></label>` : ''}<label class="chip">${sub === 'pnl' ? 'To' : 'As at'} <input type="date" value="${r.to}" data-on="rep.to"></label>
+    ${sub === 'pnl' ? rdPeriodChips() : `<label class="chip">As at <input type="date" value="${r.to}" data-on="rep.to"></label>`}
     ${sub !== 'tb' ? `<label class="chip"><input type="checkbox" data-on="rep.cmp" ${r.cmp ? 'checked' : ''}> Compare</label>` : `<label class="chip"><input type="checkbox" data-on="rep.zero" ${r.hideZero ? 'checked' : ''}> Hide zero balances</label>`}
     ${r.cmp && sub !== 'tb' ? `${sub === 'pnl' ? `<label class="chip">With <input type="date" value="${r.cfrom}" data-on="rep.cfrom"></label>` : ''}<label class="chip">${sub === 'pnl' ? 'to' : 'Compared with'} <input type="date" value="${r.cto}" data-on="rep.cto"></label>` : ''}
-    <span class="sp"></span><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="pdf">${icon('download', 'sm')} PDF</button><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="xlsx">${icon('download', 'sm')} Excel</button><button class="btn sm" data-act="rep.print">Print</button></div>`;
+    ${sub !== 'bs' ? `<label class="chip"><select data-on="rd.set" data-k="estate" aria-label="Estate">${opts(DB.q('estates').map(e => [e.id, e.name]), rdState().estate, 'All estates')}</select></label><label class="chip"><select data-on="rd.set" data-k="dept" aria-label="Department">${opts(DB.q('depts').map(d => [d.id, d.name]), rdState().dept, 'All departments')}</select></label>` : ''}
+    <button class="btn sm primary" data-act="rd.run">Run</button><span class="sp"></span><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="pdf">${icon('download', 'sm')} PDF</button><button class="btn sm" data-act="rep.dl" data-key="${sub}" data-f="xlsx">${icon('download', 'sm')} Excel</button><button class="btn sm" data-act="rep.print">Print</button>${perm('accounting', 'export') ? `<button class="btn sm" data-act="rd.email" data-key="${sub}">Email</button>` : ''}</div>`;
   if (!R) return bar + emptyState('The report could not be loaded.', 'list');
   const d = R.d; const head = t => `<div class="fx-cap"><b>${co}</b><div>${t}</div><div class="small muted">All amounts in Nigerian Naira (₦)</div></div>`;
   if (sub === 'tb') {

@@ -51,6 +51,18 @@ Still open: loan repayment has no approval step.
 - **Undo a reconciliation sign-off.** The latest sign-off of a bank account can be undone with a reason and an executive's approval. It stays in the history, marked undone, and the earlier sign-off becomes the last one.
 - **Posted after close.** The report "Edited after close" (Reports, Ledgers) lists entries dated in a month that were posted after the month had been closed, who posted them, and the reason the month was reopened.
 
+## Corrections after the accountant's review
+
+- **Requisitions** can be edited by the person who raised them until they are approved. Saving restarts the approval on the new amount.
+- **Budgets**: every budget that is set or changed goes to the accountant (finance officer) for approval, and a pending or returned change can be edited.
+- **Sales contracts** are gone from Accounting. A client's **statement of account** is now on the client profile in Customer Experience (view, PDF, email).
+- **Chart of Accounts** is the only place the five summary cards show.
+- **Expenses** fill themselves in: an "All expenses" list is read straight from the ledger with where each one came from. The receipt inbox is removed.
+- **Missing receipts**: each item opens, and a receipt can be uploaded for it later; it then leaves the list.
+- **Reports** use the layout in section 19 (list on the left, period and filters on the right) with the missing reports added: instalments due, supplier statement, depreciation schedule, requisitions and advances.
+- **Manual journals (7.2)**: reference, type (normal, recurring, reversing), per-line estate, department and note, save as draft, edit and submit later, copy, submit disabled until debits equal credits. Reversing journals post their opposite on the first day of the next month; recurring ones create a monthly template. Control accounts need an administrator with the reopen right.
+- **Numbering** follows the specification: calendar-year numbers such as JV-2026-00001, BILL-2026-0001 and REQ-2026-0001.
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

@@ -58,7 +58,14 @@ export class FinanceService implements OnModuleInit {
       onApproved: async (req) => {
         const mj = await this.db.one(`SELECT * FROM manual_journals WHERE id = $1`, [req.doc_id]);
         await this.ledger.post({ date: mj.entry_date, memo: mj.memo, sourceType: 'manual_journal', sourceId: mj.id, lines: mj.lines });
-        await this.db.query(`UPDATE manual_journals SET status = 'posted' WHERE id = $1`, [mj.id]);
+        const d = String(mj.entry_date).slice(0, 10); const nextMonth = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 1)).toISOString().slice(0, 10);   // the first day of the next month
+        await this.db.query(`UPDATE manual_journals SET status = 'posted', reverse_on = CASE WHEN kind = 'reversing' THEN $2::date ELSE NULL END WHERE id = $1`, [mj.id, nextMonth]);
+        if (mj.kind === 'recurring') {
+          const dueNext = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), Math.min(+d.slice(8, 10), new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) + 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
+          if (!mj.repeat_until || dueNext <= String(mj.repeat_until).slice(0, 10))
+            await this.db.query(`INSERT INTO recurring_templates (company_id, kind, name, frequency, next_date, end_date, payload, created_by) VALUES ($1,'journal',$2,'monthly',$3,$4,$5,$6)`,
+              [this.db.companyId, mj.memo.slice(0, 100), dueNext, mj.repeat_until ?? null, JSON.stringify({ memo: mj.memo, lines: mj.lines, _anchor: +d.slice(8, 10) }), mj.created_by]);
+        }
       },
       onRejected: async (req) => { await this.db.query(`UPDATE manual_journals SET status = 'rejected' WHERE id = $1`, [req.doc_id]); },
       onReturned: async (req) => { await this.db.query(`UPDATE manual_journals SET status = 'returned' WHERE id = $1`, [req.doc_id]); },
@@ -123,7 +130,7 @@ export class FinanceService implements OnModuleInit {
     if (pay.amount_kobo > remaining) throw new UnprocessableEntityException(`Payment of ${pay.amount_kobo} exceeds the outstanding balance of ${remaining}`);
 
     // an official receipt number for money the company recorded itself (Tri-Pay sends its own)
-    const receiptRef = opts.receipt_ref ?? pay.receipt_ref ?? (pay.channel === 'tripay' ? null : await this.numbering.next('receipt', 'RCT', { date: pay.paid_on ?? today() }));
+    const receiptRef = opts.receipt_ref ?? pay.receipt_ref ?? (pay.channel === 'tripay' ? null : await this.numbering.next('receipt', 'RCT', { date: pay.paid_on ?? today(), pad: 4 }));
     const target = await this.receivables.paymentTarget(sale.id);          // a deposit until the sale is recognised, then it reduces the receivable
     const confirmed = await this.db.one(
       `UPDATE client_payments SET status = 'confirmed', confirmed_at = coalesce($2::timestamptz, now()), receipt_ref = $3, held_as_deposit = $4 WHERE id = $1 RETURNING *`,
@@ -246,7 +253,7 @@ export class FinanceService implements OnModuleInit {
     if (kind === 'cash_advance') await this.assertNoOpenAdvance(user.id);
     if (input.estate_id && !(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [input.estate_id]))) throw new UnprocessableEntityException('That estate does not exist');
     if (input.quote_file) await this.files.assertUsable(input.quote_file, user);          // before a number is used
-    const reqNo = await this.numbering.next('requisition', 'REQ');
+    const reqNo = await this.numbering.next('requisition', 'REQ', { pad: 4 });
     const category = (input.category ?? /^Category: (.+)$/m.exec(input.justification ?? '')?.[1] ?? '').trim() || null;
     const budgetCheck = await this.budgets.checkRequisition(user.departmentId, category, input.amount_kobo);          // before this one is counted: a warning, never a block
     const row = await this.db.one(
@@ -256,6 +263,25 @@ export class FinanceService implements OnModuleInit {
     if (input.quote_file) await this.attachQuote(row.id, input.quote_file, user);
     const approval = await this.approvals.submit({ docType: 'expense_requisition', docId: row.id, title: `${reqNo}: ${input.title}`, amountKobo: input.amount_kobo }, user);
     return { ...(await this.requisitionRow(row.id)), approval_request_id: approval.id, budget_check: budgetCheck };
+  }
+
+  /** The requester (or Finance) edits a requisition until it is approved. The approval starts again on the new details, so the right people see the right amount. */
+  async updateRequisition(id: string, input: { title?: string; justification?: string; items?: any[]; amount_kobo?: number; expense_account_code?: string; category?: string; kind?: string; estate_id?: string | null }, user: AuthUser) {
+    const r = await this.db.one<any>(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
+    if (!r) throw new NotFoundException('Requisition not found');
+    if (r.requested_by !== user.id && !this.policy.can(user, 'requisitions', 'pay')) throw new ForbiddenException('Only the person who raised the requisition, or Finance, can edit it');
+    if (!['pending', 'returned'].includes(r.status)) throw new ConflictException(`A requisition can be edited until it is approved (this one is ${r.status})`);
+    const kind = input.kind ?? r.kind;
+    if (kind === 'cash_advance' && r.kind !== 'cash_advance') await this.assertNoOpenAdvance(r.requested_by);
+    if (input.estate_id && !(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [input.estate_id]))) throw new UnprocessableEntityException('That estate does not exist');
+    const amount = input.amount_kobo ?? Number(r.amount_kobo);
+    const category = input.category !== undefined ? input.category.trim() || null : r.category;
+    const row = await this.db.one<any>(
+      `UPDATE expense_requisitions SET title = $2, justification = $3, items = $4, amount_kobo = $5, expense_account_code = $6, category = $7, kind = $8, estate_id = $9, status = 'pending' WHERE id = $1 RETURNING *`,
+      [id, input.title ?? r.title, input.justification !== undefined ? input.justification : r.justification, JSON.stringify(input.items ?? r.items), amount, input.expense_account_code ?? r.expense_account_code, category, kind, input.estate_id !== undefined ? input.estate_id : r.estate_id]);
+    const approval = await this.approvals.restart({ docType: 'expense_requisition', docId: id, title: `${row.req_no}: ${row.title}`, amountKobo: amount }, { id: r.requested_by });
+    await this.audit.record({ action: 'requisition.edited', entity: 'requisition', entityId: id, before: { amount_kobo: Number(r.amount_kobo), title: r.title, kind: r.kind }, after: { amount_kobo: amount, title: row.title, kind }, meta: { by: user.id } });
+    return { ...(await this.requisitionRow(id)), approval_request_id: approval.id };
   }
 
   private async attachQuote(requisitionId: string, ref: string, user: Pick<AuthUser, 'id'>) {
@@ -357,13 +383,72 @@ export class FinanceService implements OnModuleInit {
     return { id, status: 'paid' };
   }
 
-  async createManualJournal(input: { entry_date: string; memo: string; lines: any[] }, actor: { id: string }) {
-    const debit = input.lines.reduce((s, l) => s + (l.debit_kobo ?? 0), 0);
-    const credit = input.lines.reduce((s, l) => s + (l.credit_kobo ?? 0), 0);
-    if (debit !== credit) throw new BadRequestException(`Journal does not balance: ${debit} debit vs ${credit} credit`);
-    const row = await this.db.one(`INSERT INTO manual_journals (company_id, entry_date, memo, lines, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [this.db.companyId, input.entry_date, input.memo, JSON.stringify(input.lines), actor.id]);
+  /** The journal's lines checked against the rules: balanced when it is sent, accounts that exist, and no posting to a control account without the override. */
+  private async checkJournalLines(lines: any[], user: AuthUser, balanced: boolean) {
+    if (!lines?.length) throw new BadRequestException('Add the journal lines');
+    const debit = lines.reduce((s, l) => s + (l.debit_kobo ?? 0), 0), credit = lines.reduce((s, l) => s + (l.credit_kobo ?? 0), 0);
+    if (balanced && (debit !== credit || debit <= 0)) throw new BadRequestException(`Journal does not balance: ${debit} debit vs ${credit} credit`);
+    for (const l of lines) if ((l.debit_kobo ?? 0) > 0 && (l.credit_kobo ?? 0) > 0) throw new BadRequestException('A line has a debit or a credit, not both');
+    const codes = [...new Set(lines.map((l) => l.account_code))];
+    const accts = await this.db.rows<any>(`SELECT code, name, is_control FROM accounts WHERE code = ANY($1::text[]) AND active`, [codes]);
+    const missing = codes.filter((c) => !accts.some((a: any) => a.code === c));
+    if (missing.length) throw new UnprocessableEntityException(`Account ${missing.join(', ')} does not exist in this company's chart of accounts`);
+    const control = accts.filter((a: any) => a.is_control);
+    if (control.length && !this.policy.can(user, 'accounting', 'reopen')) throw new UnprocessableEntityException(`${control.map((a: any) => a.code + ' ' + a.name).join(', ')} ${control.length === 1 ? 'is a control account' : 'are control accounts'}. It can only be posted from its own screen (receivables, payables, inventory or fixed assets), not by a manual journal. An executive can override this.`);
+    return debit;
+  }
+
+  async createManualJournal(input: { entry_date: string; memo: string; reference?: string | null; kind?: 'normal' | 'recurring' | 'reversing'; repeat_until?: string | null; lines: any[]; draft?: boolean }, actor: AuthUser) {
+    const debit = await this.checkJournalLines(input.lines, actor, !input.draft);
+    const row = await this.db.one(`INSERT INTO manual_journals (company_id, entry_date, memo, lines, created_by, status, reference, kind, repeat_until) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [this.db.companyId, input.entry_date, input.memo, JSON.stringify(input.lines), actor.id, input.draft ? 'draft' : 'pending', input.reference?.trim() || null, input.kind ?? 'normal', input.repeat_until ?? null]);
+    if (input.draft) return row;
     const req = await this.approvals.submit({ docType: 'manual_journal', docId: row.id, title: `Manual journal: ${input.memo}`, amountKobo: debit }, actor);
     return { ...row, approval_request_id: req.id };
+  }
+
+  private async journalFor(id: string, actor: AuthUser) {
+    const j = await this.db.one<any>(`SELECT * FROM manual_journals WHERE id = $1 FOR UPDATE`, [id]);
+    if (!j) throw new NotFoundException('Journal not found');
+    if (j.created_by !== actor.id && !this.policy.can(actor, 'accounting', 'post')) throw new ForbiddenException('Only the person who wrote this journal, or Finance, can change it');
+    return j;
+  }
+
+  /** A draft (or a returned journal) is edited, and can then be submitted. */
+  async updateManualJournal(id: string, input: { entry_date?: string; memo?: string; reference?: string | null; kind?: 'normal' | 'recurring' | 'reversing'; repeat_until?: string | null; lines?: any[] }, actor: AuthUser) {
+    const j = await this.journalFor(id, actor);
+    if (!['draft', 'returned'].includes(j.status)) throw new ConflictException(`A ${j.status} journal cannot be edited`);
+    const lines = input.lines ?? j.lines; await this.checkJournalLines(lines, actor, false);
+    return this.db.one(`UPDATE manual_journals SET entry_date = $2, memo = $3, reference = $4, kind = $5, repeat_until = $6, lines = $7 WHERE id = $1 RETURNING *`,
+      [id, input.entry_date ?? j.entry_date, input.memo ?? j.memo, input.reference !== undefined ? input.reference?.trim() || null : j.reference, input.kind ?? j.kind, input.repeat_until !== undefined ? input.repeat_until : j.repeat_until, JSON.stringify(lines)]);
+  }
+
+  async submitManualJournal(id: string, actor: AuthUser) {
+    const j = await this.journalFor(id, actor);
+    if (!['draft', 'returned'].includes(j.status)) throw new ConflictException(`A ${j.status} journal cannot be submitted`);
+    const debit = await this.checkJournalLines(j.lines, actor, true);
+    await this.db.query(`UPDATE manual_journals SET status = 'pending' WHERE id = $1`, [id]);
+    const req = await this.approvals.submit({ docType: 'manual_journal', docId: id, title: `Manual journal: ${j.memo}`, amountKobo: debit }, actor);
+    return { id, status: 'pending', approval_request_id: req.id };
+  }
+
+  /** Only a draft can be deleted: anything that was submitted stays on the record. */
+  async deleteManualJournal(id: string, actor: AuthUser) {
+    const j = await this.journalFor(id, actor);
+    if (j.status !== 'draft') throw new ConflictException('Only a draft can be deleted. A journal that was submitted stays on the record.');
+    await this.db.query(`DELETE FROM manual_journals WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'manual_journal.draft_deleted', entity: 'manual_journal', entityId: id, before: { memo: j.memo } });
+    return { id, deleted: true };
+  }
+
+  /** Reversing journals: on the first day of the next month the opposite entry posts by itself. */
+  async runReversals(): Promise<number> {
+    const due = await this.db.rows<any>(`SELECT m.id, j.id AS journal_id, m.reverse_on FROM manual_journals m JOIN journals j ON j.source_type = 'manual_journal' AND j.source_id = m.id::text WHERE m.kind = 'reversing' AND m.status = 'posted' AND m.reversed_journal_id IS NULL AND m.reverse_on <= $1::date`, [today()]);
+    let n = 0;
+    for (const d of due) {
+      const r = await this.db.attempt(async () => { const rev = await this.ledger.reverse(d.journal_id, 'Reversing journal', String(d.reverse_on).slice(0, 10)); await this.db.query(`UPDATE manual_journals SET reversed_journal_id = $2 WHERE id = $1`, [d.id, rev.id]); });
+      if (r.ok) n++;
+    }
+    return n;
   }
 }

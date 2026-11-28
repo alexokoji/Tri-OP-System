@@ -59,7 +59,7 @@ export class AccountingSeedService {
       for (const j of js) {
         bal += j.net;
         const amt = (Math.abs(j.net) / N).toFixed(2);
-        rows.push(`${dmy(j.entry_date)},"${String(j.memo).replace(/"/g, '')}",${j.journal_no.replace('JNL', 'TRF')},${j.net < 0 ? amt : ''},${j.net > 0 ? amt : ''},${(bal / N).toFixed(2)}`);
+        rows.push(`${dmy(j.entry_date)},"${String(j.memo).replace(/"/g, '')}",${j.journal_no.replace('JV', 'TRF')},${j.net < 0 ? amt : ''},${j.net > 0 ? amt : ''},${(bal / N).toFixed(2)}`);
       }
       rows.push(`${dmy(daysAgo(1))},"Account maintenance charge",CHG-0001,5750.00,,${((bal -= 575000) / N).toFixed(2)}`);
       rows.push(`${dmy(daysAgo(1))},"Interest on balance",INT-0001,,1200.00,${((bal += 120000) / N).toFixed(2)}`);

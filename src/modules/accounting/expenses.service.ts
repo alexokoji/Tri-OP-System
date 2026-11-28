@@ -12,6 +12,7 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { LedgerService } from '../finance/ledger.service';
 import { AccountingSetupService, vatInside } from './setup.service';
 
+const EXPENSE_SOURCE: Record<string, string> = { requisition: 'Requisition', expense_claim: 'Expense claim', petty_cash_voucher: 'Petty cash', petty_cash_topup: 'Petty cash top-up', bill: 'Vendor bill', bill_payment: 'Vendor payment', bank_payment: 'Bank payment', payroll_journal: 'Payroll', commission_paid: 'Commission', manual_journal: 'Manual journal', asset_depreciation: 'Depreciation', depreciation: 'Depreciation', advance_retirement: 'Advance retired', requisition_retirement: 'Advance retired' };
 export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'pos_slip', 'photo', 'other'] as const;
 export const ATTACH_DOCS = ['requisition', 'claim', 'voucher', 'bank_payment', 'bank_transfer'] as const;
 const ADVANCE = '1110', REIMBURSE = '2050', DEV_WIP = '1210', INPUT_VAT = '1320';
@@ -33,7 +34,6 @@ export class ExpensesService implements OnModuleInit {
   onModuleInit() {
     this.files.registerOwner('claim', (u, id) => this.canSeeClaim(u, id));
     this.files.registerOwner('voucher', async (u) => this.policy.can(u, 'accounting', 'view'));
-    this.files.registerOwner('receipt', (u, id) => this.canOpenReceipt(u, id));
     for (const t of ['bank_payment', 'bank_transfer']) this.files.registerOwner(t, async (u) => this.policy.can(u, 'accounting', 'view'));
     this.approvals.register('expense_claim', {
       onApproved: async (req) => { await this.postClaim(req.doc_id); },
@@ -132,46 +132,6 @@ export class ExpensesService implements OnModuleInit {
     return !!(await this.db.one(`SELECT 1 FROM acc_attachments WHERE doc_type = $1 AND doc_id = $2 ${labels ? 'AND label = ANY($3::text[])' : ''} LIMIT 1`, labels ? [docType, docId, labels] : [docType, docId]));
   }
 
-  // ───────── receipt inbox ─────────
-
-  private async canOpenReceipt(user: AuthUser, id: string): Promise<boolean> {
-    if (this.canUser(user, 'accounting', 'view')) return true;
-    const r = await this.db.one<any>(`SELECT uploaded_by, doc_type, doc_id FROM receipts WHERE id = $1`, [id]);
-    if (!r) return false;
-    if (r.uploaded_by === user.id) return true;
-    return r.doc_type === 'claim' ? this.canSeeClaim(user, r.doc_id) : false;
-  }
-
-  async uploadReceipt(input: { file: string; label?: string; merchant?: string; amount_kobo?: number; spent_on?: string; note?: string }, user: AuthUser) {
-    const id = randomUUID();
-    const f = await this.files.attach(input.file, 'receipt', id, user);
-    const row = await this.db.one(
-      `INSERT INTO receipts (id, company_id, file_id, label, merchant, amount_kobo, spent_on, note, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [id, this.db.companyId, f.id, input.label ?? 'receipt', input.merchant ?? null, input.amount_kobo ?? null, input.spent_on ?? null, input.note ?? null, user.id]);
-    return { ...row, name: f.name, download_url: `/files/${f.id}/download` };
-  }
-
-  async receipts(user: AuthUser, status?: string) {
-    const all = this.canUser(user, 'accounting', 'view'); const p: any[] = []; const w = ['TRUE'];
-    if (!all) { p.push(user.id); w.push(`r.uploaded_by = $${p.length}`); }
-    if (status) { p.push(status); w.push(`r.status = $${p.length}`); }
-    const rows = await this.db.rows<any>(`SELECT r.*, f.name, f.content_type, f.size_bytes, u.full_name AS uploaded_by_name FROM receipts r JOIN files f ON f.id = r.file_id JOIN users u ON u.id = r.uploaded_by WHERE ${w.join(' AND ')} ORDER BY r.created_at DESC LIMIT 300`, p);
-    return rows.map((r) => ({ ...r, size_bytes: Number(r.size_bytes), download_url: `/files/${r.file_id}/download` }));
-  }
-
-  /** Attaches an inbox receipt to a document. The file stays with the inbox record; the document gets a labelled link to it. */
-  async matchReceipt(id: string, docType: string, docId: string, user: AuthUser) {
-    const r = await this.db.one<any>(`SELECT * FROM receipts WHERE id = $1 FOR UPDATE`, [id]);
-    if (!r) throw new NotFoundException('Receipt not found');
-    if (r.uploaded_by !== user.id && !this.canUser(user, 'accounting', 'post')) throw new ForbiddenException('Only the person who uploaded the receipt, or Finance, can match it');
-    if (r.status === 'matched') throw new ConflictException('This receipt is already matched');
-    await this.assertCanTouch(docType, docId, user);
-    await this.db.query(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, created_by) VALUES ($1,$2,$3,$4,$5,$6)`, [this.db.companyId, docType, docId, r.file_id, r.label, user.id]);
-    await this.db.query(`UPDATE receipts SET status = 'matched', doc_type = $2, doc_id = $3, matched_at = now() WHERE id = $1`, [id, docType, docId]);
-    await this.audit.record({ action: 'receipt.matched', entity: 'receipt', entityId: id, meta: { doc_type: docType, doc_id: docId } });
-    return { id, status: 'matched', doc_type: docType, doc_id: docId };
-  }
-
   // ───────── cash advances: retirement ─────────
 
   /** Staff with an advance that is still open after the allowed days. */
@@ -240,27 +200,21 @@ export class ExpensesService implements OnModuleInit {
     for (const [i, l] of input.lines.entries()) {
       await this.expenseAccount(l.account_code);
       if (l.spent_on > today()) throw new UnprocessableEntityException(`Line ${i + 1}: the date spent is in the future`);
-      if (l.amount_kobo > rules.receipt_required_above_kobo && !l.receipt && !l.receipt_id) bad.push(`line ${i + 1} (${l.merchant})`);
+      if (l.amount_kobo > rules.receipt_required_above_kobo && !l.receipt) bad.push(`line ${i + 1} (${l.merchant})`);
     }
     if (bad.length) throw new UnprocessableEntityException(`A receipt is required above ${this.n(rules.receipt_required_above_kobo)}: add one to ${bad.join(', ')}`);
     for (const l of input.lines) {
       if (l.receipt) await this.files.assertUsable(l.receipt, user);
-      if (l.receipt_id) {
-        const rc = await this.db.one<any>(`SELECT uploaded_by, status FROM receipts WHERE id = $1`, [l.receipt_id]);
-        if (!rc || rc.uploaded_by !== user.id) throw new NotFoundException('Receipt not found in your inbox');
-        if (rc.status !== 'unmatched') throw new ConflictException('That receipt is already matched to something');
-      }
     }
     const total = input.lines.reduce((s, l) => s + l.amount_kobo, 0);
-    const claimNo = await this.numbering.next('expense_claim', 'EXP');
+    const claimNo = await this.numbering.next('expense_claim', 'EXP', { pad: 4 });
     const claim = await this.db.one<any>(`INSERT INTO expense_claims (company_id, claim_no, staff_id, department_id, note, total_kobo) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, claimNo, user.id, user.departmentId ?? null, input.note ?? null, total]);
     for (const l of input.lines) {
       await this.db.query(
         `INSERT INTO expense_claim_lines (company_id, claim_id, spent_on, merchant, account_code, amount_kobo, vat_included, estate_id, department_id, description, has_receipt) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [this.db.companyId, claim.id, l.spent_on, l.merchant, l.account_code, l.amount_kobo, l.vat_included ?? false, l.estate_id ?? null, l.department_id ?? user.departmentId ?? null, l.description ?? null, !!(l.receipt || l.receipt_id)]);
+        [this.db.companyId, claim.id, l.spent_on, l.merchant, l.account_code, l.amount_kobo, l.vat_included ?? false, l.estate_id ?? null, l.department_id ?? user.departmentId ?? null, l.description ?? null, !!l.receipt]);
       if (l.receipt) { const f = await this.files.attach(l.receipt, 'claim', claim.id, user); await this.db.query(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, note, created_by) VALUES ($1,'claim',$2,$3,'receipt',$4,$5)`, [this.db.companyId, claim.id, f.id, l.merchant, user.id]); }
-      if (l.receipt_id) await this.matchReceipt(l.receipt_id, 'claim', claim.id, user);
     }
     const approval = await this.approvals.submit({ docType: 'expense_claim', docId: claim.id, title: `${claimNo}: expense claim from ${user.fullName ?? 'staff'}`, amountKobo: total }, user);
     await this.audit.record({ action: 'claim.submitted', entity: 'expense_claim', entityId: claim.id, after: { claim_no: claimNo, total_kobo: total, lines: input.lines.length } });
@@ -427,17 +381,57 @@ export class ExpensesService implements OnModuleInit {
 
   // ───────── reports and the page's numbers ─────────
 
+  /**
+   * Every expense in a period, filled in by itself: whatever any screen posted to an expense account (requisitions, claims, petty cash, bills, payroll,
+   * commissions, bank payments) appears here with where it came from, the estate and department, and how many files are attached. Nothing is typed twice.
+   */
+  async allExpenses(from: string, to: string) {
+    const rows = await this.db.rows<any>(
+      `SELECT j.id AS journal_id, j.journal_no, j.entry_date::text AS on_date, coalesce(l.memo, j.memo) AS what, j.memo, j.source_type, j.source_id, a.code, a.name AS account_name,
+              (l.debit_kobo - l.credit_kobo)::bigint AS amount_kobo, e.name AS estate, d.name AS department, u.full_name AS posted_by,
+              (SELECT count(*)::int FROM acc_attachments x WHERE x.doc_id = j.source_id) AS files
+         FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts a ON a.id = l.account_id
+         LEFT JOIN estates e ON e.id = l.estate_id LEFT JOIN departments d ON d.id = l.department_id LEFT JOIN users u ON u.id = j.created_by
+        WHERE a.type = 'expense' AND j.source_type <> 'year_end_close' AND j.entry_date BETWEEN $1 AND $2
+        ORDER BY j.entry_date DESC, j.journal_no DESC, l.id LIMIT 1500`, [from, to]);
+    const data = rows.map((r) => ({ ...r, amount_kobo: Number(r.amount_kobo), source_label: EXPENSE_SOURCE[r.source_type] ?? r.source_type.replace(/_/g, ' ') }));
+    const byAccount = new Map<string, { code: string; name: string; amount_kobo: number; items: number }>();
+    for (const r of data) { const x = byAccount.get(r.code) ?? { code: r.code, name: r.account_name, amount_kobo: 0, items: 0 }; x.amount_kobo += r.amount_kobo; x.items++; byAccount.set(r.code, x); }
+    return { from, to, total_kobo: data.reduce((t, r) => t + r.amount_kobo, 0), data, by_account: [...byAccount.values()].sort((a, b) => b.amount_kobo - a.amount_kobo) };
+  }
+
+  /** The receipt arrives later: attach it to the item that was listed as missing, which takes it off the list. */
+  async addMissingReceipt(input: { doc_type: 'claim' | 'voucher' | 'requisition'; doc_id: string; line_id?: string | null; file: string; label?: string }, user: AuthUser) {
+    if (!['claim', 'voucher', 'requisition'].includes(input.doc_type)) throw new UnprocessableEntityException('That kind of item does not need a receipt');
+    await this.assertCanTouch(input.doc_type, input.doc_id, user);
+    if (input.doc_type === 'claim') {
+      if (!input.line_id) throw new UnprocessableEntityException('Say which line of the claim this receipt is for');
+      const line = await this.db.one<any>(`SELECT id, merchant FROM expense_claim_lines WHERE id = $1 AND claim_id = $2 FOR UPDATE`, [input.line_id, input.doc_id]);
+      if (!line) throw new NotFoundException('Claim line not found');
+      await this.db.query(`UPDATE expense_claim_lines SET has_receipt = true WHERE id = $1`, [line.id]);
+    } else if (input.doc_type === 'voucher') {
+      const v = await this.db.one<any>(`SELECT id FROM petty_cash_vouchers WHERE id = $1 FOR UPDATE`, [input.doc_id]);
+      if (!v) throw new NotFoundException('Voucher not found');
+      await this.db.query(`UPDATE petty_cash_vouchers SET has_receipt = true WHERE id = $1`, [v.id]);
+    }
+    const f = await this.files.attach(input.file, input.doc_type, input.doc_id, user);
+    const row = await this.db.one(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [this.db.companyId, input.doc_type, input.doc_id, f.id, input.label ?? 'receipt', input.line_id ? `line ${input.line_id}` : null, user.id]);
+    await this.audit.record({ action: 'receipt.added_later', entity: input.doc_type, entityId: input.doc_id, meta: { line_id: input.line_id ?? null, file: f.name } });
+    return { ...row, name: f.name, download_url: `/files/${f.id}/download` };
+  }
+
   /** Every expense above the threshold with no file behind it, by staff and month (specification 8.4). */
   async missingReceipts(from?: string, to?: string) {
     const { receipt_required_above_kobo: t } = await this.rules();
     const rows = await this.db.rows<any>(
       `SELECT * FROM (
-         SELECT 'claim' AS doc_type, c.id AS doc_id, c.claim_no AS ref, l.spent_on AS on_date, l.merchant AS what, l.amount_kobo, u.id AS staff_id, u.full_name AS staff
+         SELECT 'claim' AS doc_type, c.id AS doc_id, l.id::text AS line_id, c.claim_no AS ref, l.spent_on AS on_date, l.merchant AS what, l.amount_kobo, u.id AS staff_id, u.full_name AS staff
            FROM expense_claim_lines l JOIN expense_claims c ON c.id = l.claim_id JOIN users u ON u.id = c.staff_id WHERE NOT l.has_receipt AND l.amount_kobo > $1
          UNION ALL
-         SELECT 'voucher', v.id, v.voucher_no, v.spent_on, v.payee, v.amount_kobo, u.id, u.full_name FROM petty_cash_vouchers v JOIN users u ON u.id = v.created_by WHERE NOT v.has_receipt AND v.amount_kobo > $1
+         SELECT 'voucher', v.id, NULL::text, v.voucher_no, v.spent_on, v.payee, v.amount_kobo, u.id, u.full_name FROM petty_cash_vouchers v JOIN users u ON u.id = v.created_by WHERE NOT v.has_receipt AND v.amount_kobo > $1
          UNION ALL
-         SELECT 'requisition', r.id, r.req_no, coalesce(r.paid_at, r.created_at)::date, r.title, r.amount_kobo, u.id, u.full_name
+         SELECT 'requisition', r.id, NULL::text, r.req_no, coalesce(r.paid_at, r.created_at)::date, r.title, r.amount_kobo, u.id, u.full_name
            FROM expense_requisitions r JOIN users u ON u.id = r.requested_by
           WHERE r.status IN ('paid', 'retired') AND r.amount_kobo > $1 AND jsonb_array_length(coalesce(r.attachments, '[]'::jsonb)) = 0
             AND NOT EXISTS (SELECT 1 FROM acc_attachments a WHERE a.doc_type = 'requisition' AND a.doc_id = r.id::text)
@@ -452,14 +446,13 @@ export class ExpensesService implements OnModuleInit {
     const rules = await this.rules(); const fin = this.isFinance(user);
     const claims = await this.db.rows<any>(`SELECT status, count(*)::int AS n, coalesce(sum(total_kobo),0)::bigint AS kobo FROM expense_claims WHERE ($1::boolean OR staff_id = $2) GROUP BY status`, [fin, user.id]);
     const adv = await this.unretiredAdvances(user);
-    const inbox = await this.db.one<any>(`SELECT count(*)::int AS n FROM receipts WHERE status = 'unmatched' AND ($1::boolean OR uploaded_by = $2)`, [fin, user.id]);
     const boxes = fin ? await this.boxes() : [];
     const missing = fin ? (await this.missingReceipts()).data.length : 0;
     const c = (s: string) => claims.find((x) => x.status === s) ?? { n: 0, kobo: 0 };
     return {
       rules, claims_pending: c('pending').n, claims_pending_kobo: Number(c('pending').kobo), claims_to_pay: c('approved').n, claims_to_pay_kobo: Number(c('approved').kobo),
       advances_open: adv.data.length, advances_open_kobo: adv.data.reduce((s: number, a: any) => s + a.amount_kobo, 0), advances_overdue: adv.data.filter((a: any) => a.overdue).length,
-      inbox_unmatched: inbox.n, petty_cash_boxes: boxes.length, petty_cash_expected_kobo: boxes.reduce((s, b) => s + b.expected_cash_kobo, 0), missing_receipts: missing,
+      petty_cash_boxes: boxes.length, petty_cash_expected_kobo: boxes.reduce((s, b) => s + b.expected_cash_kobo, 0), missing_receipts: missing,
     };
   }
 }

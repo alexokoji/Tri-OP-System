@@ -10,9 +10,9 @@ import { Can } from '../auth/decorators';
 /** The sequences the system issues numbers from, with the default prefix each is created with. */
 export const NUMBERING_KEYS: Record<string, { label: string; prefix: string; pad: number }> = {
   sale: { label: 'Sales', prefix: 'SAL', pad: 5 },
-  journal: { label: 'Journal entries', prefix: 'JNL', pad: 5 },
+  journal: { label: 'Journal entries', prefix: 'JV', pad: 5 },
   offline_payment: { label: 'Offline payments', prefix: 'OFF', pad: 5 },
-  requisition: { label: 'Expense requisitions', prefix: 'REQ', pad: 5 },
+  requisition: { label: 'Expense requisitions', prefix: 'REQ', pad: 4 },
   employee: { label: 'Employees', prefix: 'EMP', pad: 4 },
   project: { label: 'Projects', prefix: 'PRJ', pad: 4 },
   report: { label: 'Department reports', prefix: 'RPT', pad: 5 },

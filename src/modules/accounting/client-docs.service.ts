@@ -46,6 +46,17 @@ export class ClientDocsService implements OnModuleInit {
     return { queued: true, message_id: m.id, to: email };
   }
 
+  /** Any report, as a PDF, emailed to an address the accountant types (specification 19: PDF, Excel, Print, Email). */
+  async emailReport(doc: { title: string; period: string; filename: string; key: string }, buf: Buffer, to: string, note: string | undefined, user: AuthUser) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new UnprocessableEntityException('Enter a full email address, like name@company.com');
+    const name = doc.filename.replace('{ext}', 'pdf');
+    const up = await this.files.upload(user, { originalname: name, buffer: buf, size: buf.length }, 'client_document');
+    await this.files.attach(up.ref, 'client_document', up.id, user);
+    const m = await this.messaging.queue({ channel: 'email', to, subject: `${doc.title} · ${doc.period}`, body: `${note?.trim() ? note.trim() + '\n\n' : ''}${doc.title} (${doc.period}) is attached.\n\n${await this.company()}`, relatedType: 'report', relatedId: doc.key, attachments: [{ file_id: up.id }] } as any);
+    await this.audit.record({ action: 'report.emailed', entity: 'report', entityId: doc.key, meta: { to, file: name, by: user.id } });
+    return { queued: true, message_id: m.id, to };
+  }
+
   async emailReceipt(paymentId: string, user: AuthUser) {
     const r = await this.receiptData(paymentId, user); const pdf = await this.receiptPdf(paymentId, user);
     return this.queueEmail(r.clientId, r.email, `Official receipt ${r.data.receiptNo}`, `Dear ${r.data.client},\n\nThank you for your payment of ${(r.data.amount_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} naira for ${r.data.plot}. Your official receipt ${r.data.receiptNo} is attached.\n\nBalance remaining on ${r.data.contract}: ${(r.data.balance_after_kobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })} naira.\n\n${r.data.company}`, pdf.buf, pdf.name, { type: 'client_payment', id: paymentId }, user);

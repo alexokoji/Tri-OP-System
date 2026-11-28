@@ -65,7 +65,7 @@ export async function seedFinanceDemo(get: <T>(t: new (...a: any[]) => T) => T):
   const dept = async (name: string) => (await db.one(`SELECT id FROM departments WHERE name = $1`, [name]))?.id as string | undefined;
   const sales = await dept('Sales'), finance = await dept('Finance'), ops = await dept('Operations'), mkt = await dept('Marketing');
   const exec = users.get('coo@triconna.demo');
-  const set = async (departmentId: string | undefined, category: string, amountKobo: number) => { if (departmentId) await budgets.set({ department_id: departmentId, category, amount_kobo: amountKobo, reason: 'Annual budget' }, { id: exec.id }); };
+  const set = async (departmentId: string | undefined, category: string, amountKobo: number) => { if (departmentId) await budgets.applyDirect({ department_id: departmentId, category, amount_kobo: amountKobo, reason: 'Annual budget' }, { id: exec.id }); };
   await set(sales, 'Marketing', 3_000_000_00); await set(sales, 'Travel & logistics', 400_000_00); await set(finance, 'Office & admin', 600_000_00);
   await set(ops, 'Site works', 25_000_000_00); await set(mkt, 'Marketing', 8_000_000_00);
   const spend = async (departmentId: string | undefined, category: string, title: string, amountKobo: number, account: string, by: string) => {

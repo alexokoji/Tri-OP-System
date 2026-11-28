@@ -163,7 +163,7 @@ export class AccountingFoundationService {
     const baseFrom = ['income', 'expense'].includes(a.type) ? (await this.fyOf(start)).from : '0001-01-01';
     const open = await this.db.one<{ n: string }>(`SELECT coalesce(sum(l.debit_kobo - l.credit_kobo),0)::bigint AS n FROM journal_lines l JOIN journals j ON j.id = l.journal_id WHERE l.account_id = $1 AND j.entry_date < $2 AND j.entry_date >= $3`, [a.id, start, baseFrom]);
     const lines = await this.db.rows<any>(
-      `SELECT j.id AS journal_id, j.journal_no, j.entry_date::text AS date, coalesce(l.memo, j.memo) AS description, j.source_type, e.name AS estate, d.name AS department, l.debit_kobo, l.credit_kobo
+      `SELECT j.id AS journal_id, j.journal_no, j.entry_date::text AS date, coalesce(l.memo, j.memo) AS description, j.source_type, l.estate_id, l.department_id, e.name AS estate, d.name AS department, l.debit_kobo, l.credit_kobo
          FROM journal_lines l JOIN journals j ON j.id = l.journal_id LEFT JOIN estates e ON e.id = l.estate_id LEFT JOIN departments d ON d.id = l.department_id
         WHERE l.account_id = $1 AND j.entry_date BETWEEN $2 AND $3 ORDER BY j.entry_date, j.journal_no, l.id`, [a.id, start, end]);
     let run = sign * Number(open!.n); const opening = run;
