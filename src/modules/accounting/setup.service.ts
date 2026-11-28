@@ -18,6 +18,7 @@ export const ACC_CHAINS: { doc_type: string; min: number; max: number | null; st
   { doc_type: 'bank_transfer', min: 0, max: null, steps: [{ name: 'Accountant', role: 'finance_officer' }] },
   { doc_type: 'petty_cash_topup', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'period_reopen', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
+  { doc_type: 'reconciliation_undo', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
 ];
 
 export interface TaxRates { vat_rate: number; wht_rate: number }

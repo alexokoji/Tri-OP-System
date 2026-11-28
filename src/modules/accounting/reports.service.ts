@@ -19,7 +19,7 @@ export const REPORT_CATALOG: { group: string; key: string; label: string; kind: 
   { group: 'Financial statements', key: 'trial_balance', label: 'Trial Balance', kind: 'asat' }, { group: 'Financial statements', key: 'income_statement', label: 'Income Statement', kind: 'period' },
   { group: 'Financial statements', key: 'balance_sheet', label: 'Balance Sheet', kind: 'asat' }, { group: 'Financial statements', key: 'cash_flow', label: 'Cash Flow Statement', kind: 'period' },
   { group: 'Financial statements', key: 'equity', label: 'Changes in Equity', kind: 'period' },
-  { group: 'Ledgers', key: 'general_ledger', label: 'General Ledger', kind: 'period' }, { group: 'Ledgers', key: 'journal_listing', label: 'Journal listing', kind: 'period' },
+  { group: 'Ledgers', key: 'general_ledger', label: 'General Ledger', kind: 'period' }, { group: 'Ledgers', key: 'journal_listing', label: 'Journal listing', kind: 'period' }, { group: 'Ledgers', key: 'exceptions_to_close', label: 'Edited after close', kind: 'period' },
   { group: 'Clients', key: 'statement_of_account', label: 'Statement of Account', kind: 'client' }, { group: 'Clients', key: 'receivables_aging', label: 'Receivables Aging', kind: 'asat' },
   { group: 'Suppliers', key: 'payables_aging', label: 'Payables Aging', kind: 'asat' },
   { group: 'Bank & cash', key: 'bank_balances', label: 'Cash & Bank Balances', kind: 'period' }, { group: 'Bank & cash', key: 'bank_reconciliation', label: 'Bank Reconciliation', kind: 'bank' },
@@ -64,6 +64,7 @@ export class ReportsService {
       case 'equity': return this.equity(q);
       case 'general_ledger': return this.generalLedger(q);
       case 'journal_listing': return this.journalListing(q);
+      case 'exceptions_to_close': return this.exceptionsToClose(q);
       case 'statement_of_account': return this.statement(q);
       case 'receivables_aging': return this.receivablesAging(q);
       case 'payables_aging': return this.payablesAging(q);
@@ -226,6 +227,22 @@ export class ReportsService {
     const rows: RRow[] = []; let cur = '';
     for (const r of js) { if (r.id !== cur) { cur = r.id; rows.push(this.line(r.memo, { date: r.d, no: r.journal_no }, 'sub')); } rows.push(this.line(`${r.code} ${r.name}`, { debit: Number(r.debit_kobo) || null, credit: Number(r.credit_kobo) || null }, 'normal', { indent: 1 })); }
     return { ...this.head('journal_listing', 'Journal Listing', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true, columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'no', label: 'Number', width: 100 }, { key: 'label', label: 'Account / description' }, { key: 'debit', label: 'Debit', type: 'money' }, { key: 'credit', label: 'Credit', type: 'money' }], rows };
+  }
+
+  /** Entries posted into a month after it was closed (possible only after an approved reopen): QuickBooks' "Exceptions to closing date". */
+  async exceptionsToClose(p: ReportParams): Promise<ReportDoc> {
+    const js = await this.db.rows<any>(
+      `SELECT j.journal_no, j.entry_date::text AS d, j.memo, j.source_type, to_char(j.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS posted_at, u.full_name AS who,
+              (SELECT coalesce(sum(l.debit_kobo),0)::bigint FROM journal_lines l WHERE l.journal_id = j.id) AS amount,
+              (SELECT a.meta->>'reason' FROM audit_log a WHERE a.entity = 'accounting_period' AND a.entity_id = j.period_id::text AND a.action = 'period.reopened' AND a.at <= j.created_at ORDER BY a.at DESC LIMIT 1) AS reopen_reason
+         FROM journals j LEFT JOIN users u ON u.id = j.created_by
+        WHERE j.entry_date BETWEEN $1 AND $2
+          AND EXISTS (SELECT 1 FROM audit_log a WHERE a.entity = 'accounting_period' AND a.entity_id = j.period_id::text AND a.action = 'period.closed' AND a.at < j.created_at)
+        ORDER BY j.created_at, j.journal_no`, [p.from, p.to]);
+    const rows: RRow[] = js.map((r) => this.line(r.memo || r.source_type, { date: r.d, no: r.journal_no, by: r.who ?? '', at: r.posted_at, amount: Number(r.amount) || null, reason: r.reopen_reason ?? '' }));
+    return { ...this.head('exceptions_to_close', 'Entries Posted After Close', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true,
+      columns: [{ key: 'date', label: 'Entry date', type: 'date' }, { key: 'no', label: 'Number', width: 90 }, { key: 'label', label: 'Description' }, { key: 'by', label: 'Posted by', width: 110 }, { key: 'at', label: 'Posted on', width: 100 }, { key: 'amount', label: 'Amount', type: 'money' }, { key: 'reason', label: 'Reopened because' }],
+      rows, notes: rows.length ? undefined : ['No entry was posted into a month after it had been closed.'] };
   }
 
   // ───────── clients and suppliers ─────────

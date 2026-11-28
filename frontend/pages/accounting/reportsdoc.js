@@ -4,7 +4,7 @@
 
 const RD_CATALOG = [
   ['Financial statements', [['pnl', 'Income Statement', 'period'], ['bs', 'Balance Sheet', 'asat'], ['tb', 'Trial Balance', 'asat'], ['cash_flow', 'Cash Flow Statement', 'period'], ['equity', 'Changes in Equity', 'period']]],
-  ['Ledgers', [['general_ledger', 'General Ledger', 'period'], ['journal_listing', 'Journal listing', 'period']]],
+  ['Ledgers', [['general_ledger', 'General Ledger', 'period'], ['journal_listing', 'Journal listing', 'period'], ['exceptions_to_close', 'Edited after close', 'period']]],
   ['Clients', [['statement_of_account', 'Statement of Account', 'client'], ['receivables_aging', 'Receivables Aging', 'asat']]],
   ['Suppliers', [['payables_aging', 'Payables Aging', 'asat']]],
   ['Bank & cash', [['bank_balances', 'Cash & Bank Balances', 'period'], ['bank_reconciliation', 'Bank Reconciliation', 'bank'], ['cash_book', 'Cash book (per bank)', 'bank'], ['missing_proof', 'Missing proof', 'period']]],

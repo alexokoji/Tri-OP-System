@@ -75,6 +75,7 @@ COLL.bankAccts = async () => !perm('accounting', 'view') ? [] : (await API.list(
 COLL.bankTxns = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/bank-transactions', { limit: 2000 })).map(t => ({
   id: t.id, acct: t.bank_account_id, acctName: t.bank_account_name, date: day(t.txn_date), desc: t.description, ref: t.reference || '', amount: naira(t.amount_kobo), balance: t.balance_kobo == null ? null : naira(t.balance_kobo),
   status: t.status, matched: t.journal_id || '', matchedNo: t.journal_no || '', matchedLabel: t.journal_label || '', note: t.note || '',
+  rule: t.rule_name ? { name: t.rule_name, code: t.rule_account_code, acct: t.rule_account_name || t.rule_account_code, action: t.rule_action, auto: !!t.rule_auto } : null,
   sug: t.suggestion ? { journalId: t.suggestion.journal_id, no: t.suggestion.journal_no, date: day(t.suggestion.entry_date), memo: t.suggestion.memo || '', label: t.suggestion.source_label, reason: t.suggestion.reason, confident: t.suggestion.confident } : null,
 }));
 
@@ -122,7 +123,7 @@ NEEDS.accounting = (parts) => {
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
-    journals: ['approvals'], payables: ['alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2])] : tbNeeds()),
+    journals: ['approvals', 'recurring'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
     statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub)] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'].concat(alNeeds('tax')),
     assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);

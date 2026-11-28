@@ -158,8 +158,10 @@ export class BankService {
     if (q.to) { p.push(q.to); w.push(`t.txn_date <= $${p.length}`); }
     const limit = Math.min(Math.max(q.limit ?? 500, 1), 2000);
     const rows = await this.db.rows(
-      `SELECT t.*, a.name AS bank_account_name, j.journal_no, j.memo AS journal_memo, j.source_type AS journal_source, u.full_name AS matched_by_name
+      `SELECT t.*, a.name AS bank_account_name, j.journal_no, j.memo AS journal_memo, j.source_type AS journal_source, u.full_name AS matched_by_name,
+              br.name AS rule_name, br.action AS rule_action, br.account_code AS rule_account_code, br.auto_apply AS rule_auto, ra.name AS rule_account_name
          FROM bank_transactions t JOIN bank_accounts a ON a.id = t.bank_account_id LEFT JOIN journals j ON j.id = t.journal_id LEFT JOIN users u ON u.id = t.matched_by
+         LEFT JOIN bank_rules br ON br.id = t.rule_id AND t.status = 'unmatched' LEFT JOIN accounts ra ON ra.code = br.account_code
         WHERE ${w.join(' AND ')} ORDER BY t.txn_date DESC, t.created_at DESC LIMIT ${limit}`, p);
     const unmatched = rows.filter((r: any) => r.status === 'unmatched');
     const sugg = new Map<string, any>();
@@ -297,7 +299,7 @@ export class BankService {
     const ledger = await this.db.one(
       `SELECT coalesce(sum(l.debit_kobo - l.credit_kobo),0)::bigint AS bal FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts a ON a.id = l.account_id WHERE a.code = $1 AND j.entry_date <= $2`,
       [acct.ledger_account_code, asOf]);
-    const lastSign = await this.db.one(`SELECT r.*, u.full_name AS signed_off_by_name FROM bank_reconciliations r LEFT JOIN users u ON u.id = r.signed_off_by WHERE r.bank_account_id = $1 ORDER BY r.signed_off_at DESC LIMIT 1`, [accountId]);
+    const lastSign = await this.db.one(`SELECT r.*, u.full_name AS signed_off_by_name FROM bank_reconciliations r LEFT JOIN users u ON u.id = r.signed_off_by WHERE r.bank_account_id = $1 AND r.voided_at IS NULL ORDER BY r.signed_off_at DESC LIMIT 1`, [accountId]);
     const statementBalance = acct.opening_balance_kobo + t!.total;
     let ledgerOpen: any[] = [];
     if (t!.n) ledgerOpen = (await this.openJournalLines(acct, t!.first_date, asOf));
@@ -338,7 +340,7 @@ export class BankService {
   }
 
   async signOffs(accountId: string) {
-    return this.db.rows(`SELECT r.*, u.full_name AS signed_off_by_name FROM bank_reconciliations r LEFT JOIN users u ON u.id = r.signed_off_by WHERE r.bank_account_id = $1 ORDER BY r.signed_off_at DESC LIMIT 50`, [accountId]);
+    return this.db.rows(`SELECT r.*, u.full_name AS signed_off_by_name, vu.full_name AS voided_by_name, (SELECT q.id FROM reconciliation_undo_requests q WHERE q.reconciliation_id = r.id AND q.status = 'pending' LIMIT 1) AS pending_undo_id FROM bank_reconciliations r LEFT JOIN users u ON u.id = r.signed_off_by LEFT JOIN users vu ON vu.id = r.voided_by WHERE r.bank_account_id = $1 ORDER BY r.signed_off_at DESC LIMIT 50`, [accountId]);
   }
 
   /** Statement lines dated in a period that nobody has resolved yet, across all active bank accounts (used by the period close checklist). */

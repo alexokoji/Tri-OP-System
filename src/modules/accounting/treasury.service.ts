@@ -86,7 +86,7 @@ export class TreasuryService implements OnModuleInit {
               ba.id AS bank_account_id,
               (SELECT t.balance_kobo FROM bank_transactions t WHERE t.bank_account_id = ba.id AND t.balance_kobo IS NOT NULL ORDER BY t.txn_date DESC, t.created_at DESC LIMIT 1) AS statement_kobo,
               (SELECT count(*)::int FROM bank_transactions t WHERE t.bank_account_id = ba.id AND t.status = 'unmatched') AS unmatched,
-              (SELECT max(r.as_of)::text FROM bank_reconciliations r WHERE r.bank_account_id = ba.id) AS last_reconciled
+              (SELECT max(r.as_of)::text FROM bank_reconciliations r WHERE r.bank_account_id = ba.id AND r.voided_at IS NULL) AS last_reconciled
          FROM accounts a LEFT JOIN bank_accounts ba ON ba.ledger_account_code = a.code AND ba.active
         WHERE a.active AND a.sub_type IN ('bank', 'cash') ORDER BY a.code`, [asAt]);
     const map = (r: any) => ({ code: r.code, name: r.name, kind: r.sub_type, group: r.sub_type === 'cash' ? 'cash' : (r.bank_group ?? 'operations'), ledger_kobo: Number(r.ledger_kobo), money_in_kobo: Number(r.in_kobo), money_out_kobo: Number(r.out_kobo),

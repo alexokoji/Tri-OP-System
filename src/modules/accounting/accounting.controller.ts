@@ -10,6 +10,7 @@ import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser, NoTx } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { ASSET_CATEGORIES, AssetsService } from './assets.service';
+import { BankRulesService } from './bank-rules.service';
 import { BankService } from './bank.service';
 import { CloseService } from './close.service';
 import { PayablesService } from './payables.service';
@@ -94,7 +95,7 @@ class DepreciationRunDto extends createZodDto(z.object({ month })) {}
 export class AccountingController {
   constructor(
     private payables: PayablesService, private bank: BankService, private statements: StatementsService, private close: CloseService, private tax: TaxService,
-    private payroll: PayrollJournalService, private assets: AssetsService, private policy: PolicyService, private setup: AccountingSetupService,
+    private payroll: PayrollJournalService, private assets: AssetsService, private policy: PolicyService, private setup: AccountingSetupService, private rules: BankRulesService,
   ) {}
 
   // ───────── Vendors ─────────
@@ -157,7 +158,7 @@ export class AccountingController {
   @Post('bank-accounts/:id/import') @Can('accounting', 'create')
   @ApiConsumes('multipart/form-data') @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' }, mapping: { type: 'string' }, dry_run: { type: 'string' }, header_row: { type: 'string' }, sheet: { type: 'string' } }, required: ['file'] } })
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: cfg.maxUploadBytes, files: 1 } }))
-  importStatement(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File, @Body() body: Record<string, string>, @CurrentUser() u: AuthUser) {
+  async importStatement(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File, @Body() body: Record<string, string>, @CurrentUser() u: AuthUser) {
     let mapping;
     if (body?.mapping) {
       let raw: unknown;
@@ -168,7 +169,10 @@ export class AccountingController {
     }
     const headerRow = body?.header_row ? Number(body.header_row) : undefined;
     if (headerRow !== undefined && (!Number.isInteger(headerRow) || headerRow < 1)) throw new BadRequestException('header_row must be a row number');
-    return this.bank.importStatement(id, file ? { buffer: file.buffer, name: file.originalname } : undefined, { mapping, dry_run: body?.dry_run === 'true' || body?.dry_run === '1', header_row: headerRow, sheet: body?.sheet || undefined }, u);
+    const dry = body?.dry_run === 'true' || body?.dry_run === '1';
+    const r: any = await this.bank.importStatement(id, file ? { buffer: file.buffer, name: file.originalname } : undefined, { mapping, dry_run: dry, header_row: headerRow, sheet: body?.sheet || undefined }, u);
+    if (!dry && r?.imported) r.rules = await this.rules.run(u, id);   // lines that fit a bank rule are tagged, and automatic rules post their entry
+    return r;
   }
   @Get('bank-import-batches') @Can('accounting', 'view')
   async batches(@Query('bank_account_id') id?: string) { return { data: await this.bank.listBatches(id) }; }

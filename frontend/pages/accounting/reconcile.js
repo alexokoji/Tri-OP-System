@@ -14,9 +14,10 @@ function bankReconPage(id) {
   const diff = naira(r.difference_kobo), done = !lines.length && !r.difference_kobo;
   const fig = (l, v, cls) => `<div class="rc-fig ${cls || ''}"><div class="small muted">${l}</div><div class="rc-val">${money(v)}</div></div>`;
   const left = lines.length ? lines.map(t => `<div class="rc-row"><div class="rc-main"><div class="small muted">${fmtDate(t.date)}${t.ref ? ' · ' + esc(t.ref) : ''}</div><b style="font-weight:500">${esc(t.desc)}</b>
+      ${t.rule ? `<div class="small" style="margin-top:2px">Rule <b>${esc(t.rule.name)}</b>: ${t.rule.action === 'transfer' ? 'transfer to ' : 'record as '}${esc(t.rule.acct)}</div>` : ''}
       ${t.sug ? `<div class="small" style="margin-top:2px">Looks like <b>${esc(t.sug.no)}</b> (${fmtDate(t.sug.date)}${t.sug.memo ? ' · ' + esc(t.sug.memo) : ''}) <span class="muted">· ${esc(t.sug.reason)}</span></div>` : ''}</div>
       <div class="rc-amt num ${t.amount < 0 ? 'neg' : ''}">${money(t.amount)}</div>
-      ${edit ? `<div class="rc-btns">${t.sug ? `<button class="btn sm primary" data-act="bank.accept" data-id="${t.id}" data-j="${t.sug.journalId}">Match</button>` : `<button class="btn sm" data-act="bank.match" data-id="${t.id}">Match…</button>`}
+      ${edit ? `<div class="rc-btns">${t.rule && post ? `<button class="btn sm primary" data-act="bank.rule" data-id="${t.id}">Apply rule</button>` : ''}${t.sug ? `<button class="btn sm primary" data-act="bank.accept" data-id="${t.id}" data-j="${t.sug.journalId}">Match</button>` : `<button class="btn sm" data-act="bank.match" data-id="${t.id}">Match…</button>`}
         ${post ? `<button class="btn sm" data-act="bank.entry" data-id="${t.id}">Create entry</button>${others ? `<button class="btn sm" data-act="bank.xfer" data-id="${t.id}">Transfer</button>` : ''}` : ''}
         <button class="btn sm ghost" data-act="bank.ignore" data-id="${t.id}">Skip</button></div>` : ''}</div>`).join('') : '<div class="empty">Every statement line is matched or skipped.</div>';
   const right = ledger.length ? ledger.map(j => `<div class="rc-row"><div class="rc-main"><div class="small muted">${fmtDate(day(j.entry_date))} · ${esc(j.journal_no)}</div><b style="font-weight:500">${esc(j.memo || j.source_label)}</b><div class="small muted">${esc(j.source_label)}</div></div><div class="rc-amt num ${j.net_kobo < 0 ? 'neg' : ''}">${money(naira(j.net_kobo))}</div></div>`).join('') : '<div class="empty">Everything in the books is on the statement.</div>';
@@ -27,7 +28,7 @@ function bankReconPage(id) {
       ${post ? `<button class="btn primary" data-act="bank.signoff" data-id="${id}" data-back="1" ${done ? '' : 'disabled title="Match or skip every line and bring the difference to zero first"'}>Finish</button>` : ''}</div>
     <div class="rc-figs">${fig('Balance per bank statement', naira(r.statement_balance_kobo))}${fig('Balance in TriOp (ledger)', naira(r.ledger_balance_kobo))}${fig('Adjusted statement balance', naira(r.adjusted_balance_kobo))}${fig('Difference', diff, diff ? 'bad' : 'ok')}</div>
     <div class="rc-cols"><div class="card"><div class="card-h"><h3>On the bank statement, not in TriOp (${lines.length})</h3></div><div class="card-b">${left}</div></div>
-    <div class="card"><div class="card-h"><h3>In TriOp, not on the statement (${ledger.length})</h3></div><div class="card-b">${right}</div></div></div>`;
+    <div class="card"><div class="card-h"><h3>In TriOp, not on the statement (${ledger.length})</h3></div><div class="card-b">${right}</div></div></div><div style="margin-top:16px">${recSignCard(id)}</div>`;
 }
 ACT['bank.xfer'] = el => {
   const t = DB.get('bankTxns', el.dataset.id); const own = DB.get('bankAccts', t.acct); const o = DB.q('bankAccts').filter(x => x.active && x.id !== t.acct);

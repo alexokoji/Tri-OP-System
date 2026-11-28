@@ -43,6 +43,14 @@ A double-entry ledger (append-only journals in kobo, reversals, open and closed 
 
 Still open: loan repayment has no approval step.
 
+## The QuickBooks-style flow (built at the accountant's request; statement upload, no live bank feed)
+
+- **Bank rules.** Words in a statement line (contains, starts with, is exactly), money in or out, an optional bank and amount range, then an income or expense account, or a transfer to another bank. A rule only suggests (the line shows "Apply rule"), or posts by itself when marked automatic. Rules run after every statement import and on demand.
+- **Pay several bills at once.** Choose approved bills, a bank and a date: the run schedules each bill's balance, gives a CSV for the bank (beneficiary, bank, account, amount, narration), and one "Mark paid" posts every payment. A run can be cancelled before it is paid. Suppliers without approved bank details are refused.
+- **Recurring journals and bills.** Weekly, monthly, quarterly or yearly. Each due date makes an ordinary manual journal or vendor bill that goes through the usual approval; nothing posts by itself. A daily job creates what is due, and "Make one now" and "Create due now" are on the Journals tab.
+- **Undo a reconciliation sign-off.** The latest sign-off of a bank account can be undone with a reason and an executive's approval. It stays in the history, marked undone, and the earlier sign-off becomes the last one.
+- **Posted after close.** The report "Edited after close" (Reports, Ledgers) lists entries dated in a month that were posted after the month had been closed, who posted them, and the reason the month was reopened.
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.
