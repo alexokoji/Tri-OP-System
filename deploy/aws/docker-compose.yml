@@ -4,7 +4,7 @@ name: triop
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:${PG_MAJOR:-16}-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: triop

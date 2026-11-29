@@ -3,13 +3,14 @@
 #   no domain  -> uses <this server's public IP>.sslip.io, which gets a free HTTPS certificate with no domain purchase
 #   (default)  -> a clean system: a normal sign-in form, no demo data. You are asked for the company name and the first
 #                 Super Administrator, who then creates everyone else under Admin console > Users.
+#   --migrating -> installs the app only, no company and no administrator: ./migrate-from-render.sh brings the real ones across.
 #   --demo     -> fills the system with made-up demo data and lists demo logins on the sign-in screen (for showcasing only).
 # Safe to run again: an existing .env (and its secrets) is kept.
 . "$(dirname "$0")/lib.sh"
 need_docker
 
-domain=""; demo=false
-for a in "$@"; do case "$a" in --demo) demo=true;; --real) ;; -*) echo "Unknown option $a"; exit 2;; *) domain="$a";; esac; done
+domain=""; demo=false; migrating=false
+for a in "$@"; do case "$a" in --demo) demo=true;; --real) ;; --migrating) migrating=true;; -*) echo "Unknown option $a"; exit 2;; *) domain="$a";; esac; done
 
 fresh=false
 if [ ! -f .env ]; then
@@ -42,7 +43,7 @@ here=$(pwd)
 mkdir -p "$HOME/backups"
 
 # A clean system needs its company and first Super Administrator.
-if [ "$(env_get DEMO_MODE)" != true ] && [ "$($DC exec -T db psql -U triop -d triop -tAc 'select count(*) from companies' 2>/dev/null | tr -d '[:space:]')" = 0 ]; then
+if ! $migrating && [ "$(env_get DEMO_MODE)" != true ] && [ "$($DC exec -T db psql -U triop -d triop -tAc 'select count(*) from companies' 2>/dev/null | tr -d '[:space:]')" = 0 ]; then
   echo
   if [ -t 0 ]; then
     echo "Now the company and the first Super Administrator (they create everyone else in the app)."

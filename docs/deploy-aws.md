@@ -7,6 +7,7 @@ Plan for about **90 minutes** the first time. You do not need to know AWS. Every
 **Contents**
 
 1. [What you get, and what it costs](#1-what-you-get-and-what-it-costs)
+   (moving an existing Render system: see [6f](#6f-moving-the-live-system-from-render-copy-the-database-across))
 2. [Before you start](#2-before-you-start)
 3. [Protect your account from charges](#3-protect-your-account-from-charges)
 4. [Create the backup bucket and the server's permission](#4-create-the-backup-bucket-and-the-servers-permission)
@@ -219,6 +220,30 @@ Set `BACKUP_BUCKET=` to your bucket name (just the name, not `s3://`). Save with
 You should see `copied to s3://your-bucket` and `backup finished`. Open the bucket in the S3 console and confirm the `db/`, `files/` and `env/` folders exist.
 
 > **Save a copy of `.env` in a password manager now** (`cat .env`). It holds `DATA_ENCRYPTION_KEY`, which protects salary, ID and bank details. Without it a backup cannot be read.
+
+---
+
+## 6f. Moving the live system from Render (copy the database across)
+
+Use this when the system is already running on Render and you want its data on AWS. Do it **after** steps 1 to 6c, but install with the migrating switch so no new company or administrator is created:
+
+```bash
+cd Tri-OP-System/deploy/aws
+./install.sh --migrating            # or ./install.sh --migrating ops.yourcompany.com
+./migrate-from-render.sh
+```
+
+It asks for three things, typed without echo so they stay out of your history:
+
+1. **Render's external database URL.** Render dashboard, your database, **Connections**, **External Database URL**. In the same page, under **Networking / Access Control**, allow this server's address (the Elastic IP) for the duration of the copy.
+2. **`DATA_ENCRYPTION_KEY` from Render.** Your web service, **Environment**. Without the same key, salary, ID and bank details cannot be read on AWS.
+3. **`TRIPAY_WEBHOOK_SECRET` from Render** (optional). Carrying it across means Tri-Pay does not have to be given a new secret.
+
+What it does, in order: connects to Render and reads its PostgreSQL version; copies the database with `pg_dump` (a file in `~/backups`, kept); loads it into this server (the same code path as `./restore.sh`); puts the Render keys in `.env`; rewrites the company's public address in the database to this server's address (so links, QR codes and emails point to AWS); restarts the app; and finally compares the **row count of every table** on Render and on AWS and tells you if anything differs. If Render runs a newer PostgreSQL than this server's default (16), it offers to rebuild this server's still-empty database on the same version first.
+
+Run it twice: once as a **rehearsal** (people keep using Render; open the AWS address and check the data), then on cut-over day stop writes on Render (suspend its web service), run it again for a fresh copy, check the row counts say they match, and point the website, Tri-Pay and staff to the new address. Each run replaces this server's database, so it is safe to repeat.
+
+What it does **not** move: uploaded files (the database only keeps their records; see the note the script prints), and settings that live in Render's Environment tab (email, SMS, Tri-Pay URL and key, WhatsApp, Google). Copy those into `.env` and run `docker compose up -d`.
 
 ---
 
