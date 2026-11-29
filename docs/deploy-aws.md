@@ -269,7 +269,8 @@ All commands run on the server in `Tri-OP-System/deploy/aws`.
 | I want to… | Run |
 |---|---|
 | See health, memory, disk, last backups | `./status.sh` |
-| Install a new version of the code | `./update.sh` (takes a backup first, then pulls, rebuilds, restarts) |
+| Install a new version of the code | `./update.sh` (takes a backup first, pulls, rebuilds, restarts, and goes back by itself if the new version does not start) |
+| Have new versions install by themselves after each push to GitHub | `./autodeploy.sh on` (checks every 5 minutes; `off` to stop, `status` to look). See `docs/aws-launch-runbook.md` |
 | Take a backup now | `./backup.sh` |
 | Read the app's log | `docker compose logs -f --tail=100 app` (Ctrl+C to stop) |
 | Restart the app | `docker compose restart app` |
