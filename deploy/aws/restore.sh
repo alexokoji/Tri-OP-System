@@ -11,7 +11,8 @@ echo "This REPLACES the current Tri-OP database with $dump."
 read -r -p "Type RESTORE to continue: " ok; [ "$ok" = RESTORE ] || { echo "Cancelled."; exit 1; }
 
 $DC up -d db
-until $DC exec -T db pg_isready -U triop -d triop >/dev/null 2>&1; do sleep 2; done
+for i in $(seq 1 60); do $DC exec -T db pg_isready -U triop -d triop >/dev/null 2>&1 && break; sleep 2; done
+$DC exec -T db pg_isready -U triop -d triop >/dev/null 2>&1 || { echo "The database did not start. Its log:" >&2; $DC logs --tail=25 db >&2; exit 1; }
 $DC stop app
 psql_() { $DC exec -T db psql -v ON_ERROR_STOP=1 -U triop -d postgres "$@"; }
 psql_ -c "DROP DATABASE IF EXISTS triop WITH (FORCE)" -c "CREATE DATABASE triop"

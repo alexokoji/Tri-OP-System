@@ -52,11 +52,16 @@ if [ "$major" -gt "$local_major" ]; then
   read -r -p "   Type REBUILD to continue: " ok; [ "$ok" = REBUILD ] || { echo "Cancelled."; exit 1; }
   env_set PG_MAJOR "$major"
   $DC down
-  docker volume rm triop_dbdata >/dev/null
-  $DC up -d db
+  docker volume rm triop_dbdata >/dev/null 2>&1 || true
+  local_major=$major
 else
   echo "   Same major version ($local_major). Nothing to change."
 fi
+# PostgreSQL 18 and newer keep their data one folder up; an older mount makes the container refuse to start.
+if [ "$local_major" -ge 18 ]; then env_set DB_MOUNT /var/lib/postgresql; else env_set DB_MOUNT /var/lib/postgresql/data; fi
+$DC up -d db
+for i in $(seq 1 30); do $DC exec -T db pg_isready -U triop -d triop >/dev/null 2>&1 && break; sleep 2; done
+$DC exec -T db pg_isready -U triop -d triop >/dev/null 2>&1 || { echo "The database did not start. Its log:" >&2; $DC logs --tail=25 db >&2; exit 1; }
 
 echo "== 3/6  Copying the database from Render (this can take a few minutes)"
 dump="$dir/render-$stamp.dump"

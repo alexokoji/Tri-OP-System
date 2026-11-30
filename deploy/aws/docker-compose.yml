@@ -13,7 +13,8 @@ services:
     # Small settings for a 1 GB server.
     command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=40", "-c", "work_mem=4MB", "-c", "effective_cache_size=384MB"]
     volumes:
-      - dbdata:/var/lib/postgresql/data
+      # PostgreSQL 18 and newer keep their data one folder up (DB_MOUNT=/var/lib/postgresql in .env); 16 and 17 use .../data.
+      - dbdata:${DB_MOUNT:-/var/lib/postgresql/data}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U triop -d triop"]
       interval: 5s
