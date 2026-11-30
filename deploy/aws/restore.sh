@@ -21,7 +21,12 @@ $DC exec -T db psql -v ON_ERROR_STOP=1 -U triop -d triop <<'SQL'
 DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'triop_app') THEN CREATE ROLE triop_app NOLOGIN; END IF; END $$;
 GRANT triop_app TO triop;
 SQL
-$DC exec -T db pg_restore -U triop -d triop --no-owner --exit-on-error < "$dump"
+# Default-privilege entries for the host's own admin account (Render has one called postgres) refer to a role this server does not have, and
+# only affect objects that account would create later, so they are left out. Everything else is restored, and any other error stops the restore.
+$DC exec -T db sh -c 'cat > /tmp/restore.dump' < "$dump"
+$DC exec -T db sh -c "pg_restore --list /tmp/restore.dump | grep -v ' DEFAULT ACL ' > /tmp/restore.list"
+$DC exec -T db pg_restore -U triop -d triop --no-owner --exit-on-error -L /tmp/restore.list /tmp/restore.dump
+$DC exec -T db rm -f /tmp/restore.dump /tmp/restore.list
 if [ -n "$files" ]; then
   $DC up -d app
   $DC exec -T app sh -c 'mkdir -p /data/files && cd /data/files && tar xzf -' < "$files"
