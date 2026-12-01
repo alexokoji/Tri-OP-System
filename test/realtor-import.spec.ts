@@ -36,4 +36,26 @@ describe('Importing existing realtors from CSV', () => {
     // only the TARP admin may import
     expect((await c.post('sales1@triconna.demo', '/realtors/import', { csv })).status).toBe(403);
   });
+
+  it('brings pipeline people in with the onboarding steps already done, and puts them in the stage those steps imply', async () => {
+    const head = 'name,phone,email,level,stage,onboarding_batch,address,referral_code,tripay_realtor_ref,upline_phone,joined_on,physical_onboarding,form_b,cbt_1,cbt_2,cbt_3,site_tour,documents_verification,form_c';
+    const csv = [head,
+      'Pipe None,08031240001,,,,Batch 7,,,,,2026-10-01,,,,,,,,',
+      'Pipe Some,08031240002,,,,Batch 7,,,,,2026-10-01,yes,yes,2026-10-20,,,,,',
+      'Pipe All,08031240003,,,,Batch 7,,,,,2026-10-01,yes,yes,yes,yes,yes,yes,yes,yes',
+      'Pipe Told,08031240004,,,Entry,Batch 7,,,,,,yes,,,,,,,',
+    ].join('\n');
+    const r = await c.post(TARP, '/realtors/import', { csv });
+    expect(r.body).toMatchObject({ created: 4, failed: [] });
+    const get = async (n: string) => (await c.get(TARP, `/realtors?q=${encodeURIComponent(n)}`)).body.data.find((x: any) => x.name === n);
+    expect((await get('Pipe None')).stage).toBe('entry_registered');
+    const some = await get('Pipe Some'); expect(some.stage).toBe('onboarding');
+    expect((await get('Pipe All')).stage).toBe('ready_for_induction');
+    expect((await get('Pipe Told')).stage).toBe('entry_registered');                      // a stage in the file wins over what the steps imply
+    const list = (await c.get(TARP, `/realtors/${some.id}`)).body.checklist as any[];
+    expect(list.map((i) => i.key)).toEqual(['physical_onboarding', 'form_b', 'cbt_1', 'cbt_2', 'cbt_3', 'site_tour', 'documents_verification', 'form_c']);
+    expect(list.filter((i) => i.done).map((i) => i.key)).toEqual(['physical_onboarding', 'form_b', 'cbt_1']);
+    expect(list.find((i) => i.key === 'cbt_1').done_on).toBe('2026-10-20');                // a date in the file is kept
+    expect(list.find((i) => i.key === 'form_b').done_on).toBe('2026-10-01');               // "yes" means done on the joined date
+  });
 });

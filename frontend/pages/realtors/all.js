@@ -21,17 +21,19 @@ function rltAll() {
       { k: 'stage', l: 'Stage', r: r => stagePill(r.stage), x: r => r.stage }, { k: 'code', l: 'Referral code', r: r => r.code ? `<code>${esc(r.code)}</code>` : '—', x: r => r.code },
       { k: 'uplineName', l: 'Upline', r: r => esc(r.uplineName || '—') }, { k: 'batch', l: 'Batch', r: r => esc(r.batch || '—') }, { k: 'created', l: 'Added', sv: r => r.created, r: r => fmtDate(isoDate(r.created)), x: r => fmtDate(isoDate(r.created)) }] });
 }
+/* The file's columns: who they are, then one column per onboarding step (yes, or the date it was done), so a person in the pipeline arrives with their progress. */
+const RLT_IMPORT_COLS = ['name', 'phone', 'email', 'level', 'stage', 'onboarding_batch', 'address', 'referral_code', 'tripay_realtor_ref', 'upline_phone', 'joined_on', 'physical_onboarding', 'form_b', 'cbt_1', 'cbt_2', 'cbt_3', 'site_tour', 'documents_verification', 'form_c'];
 ACT['rlt.import'] = () => importDialog({
-  title: 'Import realtors from CSV', cols: ['name', 'phone', 'email', 'level', 'stage', 'onboarding_batch', 'address', 'referral_code', 'tripay_realtor_ref', 'upline_phone', 'joined_on'],
-  example: 'Ada Obi,08031234567,ada@mail.example,Associate,,Batch 3,12 Allen Ave Ikeja,ADA123,TP-001,,2024-05-20',
+  title: 'Import realtors from CSV', cols: RLT_IMPORT_COLS,
+  example: 'Ada Obi,08031234567,ada@mail.example,,,Batch 3,12 Allen Ave Ikeja,,,,2024-05-20,yes,yes,yes,,,,,',
   validate: r => {
     if (!r.name || !r.phone) return { err: 'Name and phone are required' };
     const lv = String(r.level || '').trim().toLowerCase(); if (lv && !['associate', 'maverick'].includes(lv)) return { err: 'Level must be Associate or Maverick (or empty)' };
     if (DB.q('realtors').some(x => phoneNorm(x.phone) === phoneNorm(r.phone))) return { err: 'Already registered (same phone)' };
-    return { rec: { name: r.name, phone: r.phone, email: r.email || '', level: r.level || '', stage: r.stage || '', onboarding_batch: r.onboarding_batch || '', address: r.address || '', referral_code: r.referral_code || '', tripay_realtor_ref: r.tripay_realtor_ref || '', upline_phone: r.upline_phone || '', joined_on: r.joined_on || '' } };
+    return { rec: Object.fromEntries(RLT_IMPORT_COLS.map(c => [c, (r[c] || '').trim()])) };
   },
   commit: async recs => {
-    const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"'; const cols = ['name', 'phone', 'email', 'level', 'stage', 'onboarding_batch', 'address', 'referral_code', 'tripay_realtor_ref', 'upline_phone', 'joined_on'];
+    const q = x => '"' + String(x ?? '').replace(/"/g, '""') + '"'; const cols = RLT_IMPORT_COLS;
     const csv = cols.join(',') + '\n' + recs.map(r => cols.map(c => q(r[c])).join(',')).join('\n');
     const s = await apiAct(() => API.post('/realtors/import', { csv }), { reload: ['realtors'], render: false }); if (!s) return false;
     return `${s.created} realtors imported` + (s.duplicates ? `, ${s.duplicates} skipped as duplicates` : '') + (s.failed.length ? `, ${s.failed.length} rejected: ${s.failed.slice(0, 3).map(f => 'row ' + f.row + ' (' + f.error + ')').join('; ')}` : '');

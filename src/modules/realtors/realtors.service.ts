@@ -88,7 +88,9 @@ export class RealtorsService implements OnModuleInit {
   /**
    * Brings in realtors that already exist (from a spreadsheet). Each row keeps its real stage and level: an Associate or Maverick row arrives already
    * inducted with its checklist ticked; nobody is sent to Tri-Pay and no one is notified. Columns: name, phone, email, level (Associate or Maverick),
-   * stage, onboarding_batch, address, how_heard, referral_code, tripay_realtor_ref, upline_phone, joined_on. Rows with a phone already registered are skipped.
+   * stage, onboarding_batch, address, how_heard, referral_code, tripay_realtor_ref, upline_phone, joined_on, and one optional column per onboarding step
+   * (physical_onboarding, form_b, cbt_1, cbt_2, cbt_3, site_tour, documents_verification, form_c: yes, or the date it was done). A person in the pipeline arrives
+   * with those steps ticked and, when no stage is given, in the stage the ticks imply. Rows with a phone already registered are skipped.
    */
   async importCsv(csv: string, actorId: string) {
     const rows = parseCsv(csv);
@@ -106,7 +108,13 @@ export class RealtorsService implements OnModuleInit {
         if (level && !['associate', 'maverick'].includes(level)) throw new BadRequestException('Level must be Associate or Maverick (or empty)');
         const stageIn = (r.stage ?? '').trim().toLowerCase();
         if (stageIn && !STAGES[stageIn]) throw new BadRequestException(`Unknown stage "${r.stage}"`);
-        let stage = level === 'maverick' ? 'maverick' : level === 'associate' ? 'inducted' : STAGES[stageIn] ?? 'entry_registered';
+        // Onboarding steps done so far: "yes" (done on the joined date, or today) or the date itself.
+        const joinedOn = /^\d{4}-\d{2}-\d{2}$/.test((r.joined_on ?? '').trim()) ? r.joined_on.trim() : null;
+        const ticks: Record<string, string | null> = {};
+        for (const i of ONBOARDING_ITEMS) { const v = (r[i.key] ?? '').trim(); ticks[i.key] = !v ? null : /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : /^(y|yes|true|1|done|x|✓)$/i.test(v) ? (joinedOn ?? today()) : null; }
+        const doneCount = Object.values(ticks).filter(Boolean).length;
+        const implied = doneCount === ONBOARDING_ITEMS.length ? 'ready_for_induction' : doneCount ? 'onboarding' : 'entry_registered';
+        let stage = level === 'maverick' ? 'maverick' : level === 'associate' ? 'inducted' : stageIn ? STAGES[stageIn] : implied;
         if (level && stageIn && ['inactive', 'exited'].includes(STAGES[stageIn])) stage = STAGES[stageIn];
         const everInducted = ['inducted', 'maverick'].includes(stage) || (!!level && ['inactive', 'exited'].includes(stage));
         const before = ['inactive'].includes(stage) ? (level === 'maverick' ? 'maverick' : level === 'associate' ? 'inducted' : null) : null;
@@ -120,7 +128,7 @@ export class RealtorsService implements OnModuleInit {
                                  inducted_at, tripay_realtor_ref, referral_code, created_by, home_address, created_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'organic','none',$9,$10, CASE WHEN $11::boolean THEN coalesce($12::date, now()) END, $13,$14,$15,$16, coalesce($12::timestamptz, now())) RETURNING id`,
           [this.db.companyId, name, r.phone, phone, email, r.how_heard?.trim() || null, r.onboarding_batch?.trim() || null, upline?.id ?? null, stage, before, everInducted, joined, ref, code, actorId, r.address?.trim() || null]);
-        for (const i of ONBOARDING_ITEMS) await this.db.query(`INSERT INTO onboarding_items (realtor_id, company_id, item_key, done_on, done_by) VALUES ($1,$2,$3,$4,$5)`, [row.id, this.db.companyId, i.key, everInducted ? (joined ?? today()) : null, everInducted ? actorId : null]);
+        for (const i of ONBOARDING_ITEMS) { const when = everInducted ? (joined ?? today()) : ticks[i.key]; await this.db.query(`INSERT INTO onboarding_items (realtor_id, company_id, item_key, done_on, done_by) VALUES ($1,$2,$3,$4,$5)`, [row.id, this.db.companyId, i.key, when, when ? actorId : null]); }
         await this.db.query(`INSERT INTO realtor_stage_history (company_id, realtor_id, from_stage, to_stage, reason, actor_id) VALUES ($1,$2,NULL,$3,'Imported from an existing record',$4)`, [this.db.companyId, row.id, stage, actorId]);
         return 'created' as const;
       });
