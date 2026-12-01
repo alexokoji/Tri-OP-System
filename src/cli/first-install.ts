@@ -58,7 +58,7 @@ async function main() {
     const r = await firstInstall(app.get(DbService), app.get(ProvisioningService), app.get(AuditService), {
       companyName: f['company-name'], companyCode: f['company-code'], adminName: f['admin-name'], adminEmail: f['admin-email'], adminPassword: f['admin-password'],
     });
-    console.log(`\nCreated ${r.company.name} (${r.company.code}).\n\n  Sign in at /app/ with\n    email:    ${r.admin.email}\n    password: ${r.generated ? r.password + '   (temporary: change it after signing in)' : '(the one you supplied)'}\n\nThe Super Administrator is asked to set up an authenticator app (two-factor) on the first sign-in.\nCreate everyone else under Admin > Users.`);
+    console.log(`\nCreated ${r.company.name} (${r.company.code}).\n\n  Sign in at the site address with\n    email:    ${r.admin.email}\n    password: ${r.generated ? r.password + '   (temporary: change it after signing in)' : '(the one you supplied)'}\n\nThe Super Administrator is asked to set up an authenticator app (two-factor) on the first sign-in.\nCreate everyone else under Admin > Users.`);
   } finally { await app.close(); }
 }
 

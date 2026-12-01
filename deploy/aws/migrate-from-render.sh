@@ -105,7 +105,7 @@ fi
 
 echo
 files=$($DC exec -T db psql -U triop -d triop -Atqc "select count(*) from files" 2>/dev/null | tr -d '[:space:]' || true)
-echo "Done. Open https://$(env_get DOMAIN)/app/ and sign in with your existing Render accounts."
+echo "Done. Open https://$(env_get DOMAIN)/ and sign in with your existing Render accounts."
 echo
 echo "Still to do by hand:"
 echo "  - Uploaded files: the database holds ${files:-0} file records, but the files themselves are not in the database."

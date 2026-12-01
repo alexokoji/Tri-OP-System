@@ -58,7 +58,7 @@ if ! $migrating && [ "$(env_get DEMO_MODE)" != true ] && [ "$($DC exec -T db psq
 fi
 
 echo
-echo "Tri-OP is running:  https://$(env_get DOMAIN)/app/"
+echo "Tri-OP is running:  https://$(env_get DOMAIN)/"
 if [ "$(env_get DEMO_MODE)" = true ]; then echo "Demo mode: pick an account on the sign-in screen (password TriOP-Demo-2026!)."
 else echo "Sign in with the Super Administrator details printed above."; fi
 echo "Keep a copy of .env somewhere safe (password manager). DATA_ENCRYPTION_KEY cannot be recovered if lost."

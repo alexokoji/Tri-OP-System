@@ -42,7 +42,7 @@ deploy_latest() {
   git -C "$REPO" merge --ff-only origin/master
   if $DC up -d --build && wait_healthy; then
     docker image prune -f >/dev/null
-    echo "Updated to $(echo "$new" | cut -c1-7). https://$(env_get DOMAIN)/app/"
+    echo "Updated to $(echo "$new" | cut -c1-7). https://$(env_get DOMAIN)/"
     return 0
   fi
   echo "The new version did not start. Going back to $(echo "$prev" | cut -c1-7)." >&2

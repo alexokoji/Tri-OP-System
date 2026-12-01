@@ -136,7 +136,7 @@ export class DocumentsService {
     return 'TRC-' + Array.from(b, (x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
   }
 
-  /** `baseUrl` is the web address of the app, used to build the link in the QR code (https://host/app/). */
+  /** `baseUrl` is the web address of the app, used to build the link in the QR code (https://host/). */
   async issue(input: IssueInput, user: AuthUser | null, baseUrl?: string) {
     let template: { id: string | null; name: string; body: string } | null = null;
     if (input.type !== 'custom' || !input.body_html) {
@@ -155,7 +155,7 @@ export class DocumentsService {
     const body = sanitizeHtml(fillTemplate(input.body_html ? sanitizeHtml(input.body_html) : template!.body, ctx));
     const code = input.code ?? this.newCode();
     const refNo = await this.numbering.next('document', 'DOC');
-    const base = baseUrl || co.baseUrl || (co.publicBase ? `${co.publicBase.replace(/\/$/, '')}/app` : 'http://localhost:3000/app');
+    const base = baseUrl || co.baseUrl || (co.publicBase ? co.publicBase.replace(/\/$/, '') : 'http://localhost:3000');
     const verifyUrl = `${base.replace(/\/$/, '')}/#/verify/${code}`;
     const relatedType = input.related_type ?? (payment ? 'payment' : sale ? 'sale' : client ? 'client' : null);
     const relatedId = input.related_id ?? payment?.id ?? sale?.id ?? client?.id ?? null;

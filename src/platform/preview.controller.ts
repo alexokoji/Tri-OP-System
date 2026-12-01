@@ -4,11 +4,11 @@ import { cfg } from '../config';
 import { DEMO_PASSWORD, DEMO_USERS } from '../seed/demo.seed';
 import { Public } from './auth/decorators';
 
-/** Landing page for the company preview: what's built, how to try it, and the demo logins (demo mode only). */
+/** The company preview page (at /preview; the site address itself opens the app): what's built, how to try it, and the demo logins (demo mode only). */
 @ApiExcludeController()
 @Controller()
 export class PreviewController {
-  @Public() @Get() @Header('content-type', 'text/html; charset=utf-8')
+  @Public() @Get('preview') @Header('content-type', 'text/html; charset=utf-8')
   home() {
     const showDemo = cfg.demoMode && !cfg.hideDemoAccounts;
     const rows = DEMO_USERS.map((u) => `<tr><td><code>${u.email}</code></td><td>${u.name}</td><td>${u.role}</td></tr>`).join('');
@@ -30,7 +30,7 @@ ol li{margin:4px 0}.tbl{overflow-x:auto}
 <header><div class="wrap"><h1>Tri-OP backend preview</h1><p>Triconna Real Estate · API only (the interface is still being designed)</p></div></header>
 <main><div class="wrap">
 <p>This is the live backend of the Tri-OP Management System running on synthetic data. Use the interactive API explorer to try the real endpoints with the demo accounts below.</p>
-<p><a class="btn" href="/app/">Open the web app</a><a class="btn" href="/docs">Open the API explorer</a><a class="btn" href="/health">Health</a><a class="btn" href="/openapi.json">OpenAPI spec</a></p>
+<p><a class="btn" href="/">Open the web app</a><a class="btn" href="/docs">Open the API explorer</a><a class="btn" href="/health">Health</a><a class="btn" href="/openapi.json">OpenAPI spec</a></p>
 ${showDemo ? '' : '<p class="warn">Demo accounts are disabled in this environment.</p>'}
 <h2>What is working so far</h2>
 <div class="card"><ul>

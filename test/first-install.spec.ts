@@ -52,10 +52,10 @@ describe('Hiding the demo accounts on a demo server', () => {
     const c = await boot();
     try {
       expect((await c.http.get('/public/demo-accounts')).body.accounts.length).toBeGreaterThan(10);
-      expect((await c.http.get('/')).text).toContain('admin@triconna.demo');
+      expect((await c.http.get('/preview')).text).toContain('admin@triconna.demo');
       process.env.HIDE_DEMO_ACCOUNTS = 'true';
       expect((await c.http.get('/public/demo-accounts')).body.accounts).toEqual([]);
-      expect((await c.http.get('/')).text).not.toContain('admin@triconna.demo');
+      expect((await c.http.get('/preview')).text).not.toContain('admin@triconna.demo');
       expect((await c.get('md@triconna.demo', '/me')).status).toBe(200);
     } finally { delete process.env.HIDE_DEMO_ACCOUNTS; await c.app.close(); }
   });

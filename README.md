@@ -12,7 +12,7 @@ npm run dev          # builds, then starts on :3000 in demo mode with synthetic 
 npm test             # backend tests against an in-memory Postgres
 ```
 
-Open <http://localhost:3000/app/> for the web interface, <http://localhost:3000/> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
+Open <http://localhost:3000/> for the web interface, <http://localhost:3000/preview> for the preview page, or <http://localhost:3000/docs> for the interactive API explorer. Demo logins are listed on the preview page (password `TriOP-Demo-2026!`).
 
 | Variable | Purpose |
 |---|---|
@@ -66,11 +66,11 @@ Every requirement in the Developer Brief (P1, P2 and P3) is built, backend and s
 | Dashboards (DSH) | Executive, sales, department and personal dashboards with drill-down, filters and exports, scheduled reports by email |
 | Files, email and SMS | Private file uploads served only to people who may open the record; email by SMTP or SendGrid; SMS by Termii, Africa's Talking or Twilio; delivery queue, retries and suppression. WhatsApp Business (Meta Cloud API or Twilio) with approved templates, inbound replies logged on the client or realtor, opt-outs, bulk messages to realtors and a notification channel. Google Drive links on clients, plots, sales, tickets, projects and employee documents. Not verified against live providers. See `docs/files-email-sms.md` and `docs/channels.md` |
 
-The web interface in [`frontend/`](frontend/README.md) covers all of the above and is served at `/app`.
+The web interface in [`frontend/`](frontend/README.md) covers all of the above and is served at the site address (`/`; the old `/app` address redirects there).
 
 ## Putting it online (preview for a client)
 
-The app is one container: the API, and the web interface at `/app`. Data is synthetic when `DEMO_MODE=true` (sample company, people and records are created on the first start, and the sign-in page lists the demo accounts).
+The app is one container: the API, and the web interface at `/`. Data is synthetic when `DEMO_MODE=true` (sample company, people and records are created on the first start, and the sign-in page lists the demo accounts).
 
 **Use a real PostgreSQL database (`DATABASE_URL`).** Without one the server uses an embedded database that lives inside the process: it needs about 700 MB of memory and its data is lost on every restart or redeploy. With PostgreSQL the server uses about 170 to 230 MB, starts in a few seconds, and keeps its data. This path has been checked with a clean production install against PostgreSQL 16 as an ordinary database owner (not a superuser) with the right to create one role (`CREATEROLE`), through a full page-by-page test for every demo role and a restart that kept the data and did not duplicate the demo content. The database user must be allowed to create the `triop_app` role on the first start; if your host's user cannot, the first start stops with a role error.
 

@@ -27,7 +27,7 @@ class RegisterQuery extends createZodDto(z.object({
 
 const hits = new Map<string, number[]>();
 
-const appBase = (req: any) => `${req.protocol}://${req.get('host')}/app`;
+const appBase = (req: any) => `${req.protocol}://${req.get('host')}`;
 
 @ApiTags('Documents') @ApiBearerAuth() @Controller()
 export class DocumentsController {

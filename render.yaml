@@ -1,6 +1,6 @@
 # One-click test deployment on Render: web app plus managed PostgreSQL.
 # Starts empty (no demo accounts); run src/cli/first-install.ts once to create the company and first administrator.
-# Open the app at <your-url>/app/ ; the API explorer is at <your-url>/docs.
+# Open the app at <your-url>/ ; the API explorer is at <your-url>/docs.
 databases:
   - name: tri-op-db
     plan: free

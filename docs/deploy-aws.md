@@ -249,7 +249,7 @@ What it does **not** move: uploaded files (the database only keeps their records
 
 ## 7. Check it works and share it with the client
 
-1. Open the address printed by the installer, for example `https://3-250-10-20.sslip.io/app/`. The first load can take up to a minute while the certificate is issued; refresh once if you see a warning.
+1. Open the address printed by the installer, for example `https://3-250-10-20.sslip.io/`. The first load can take up to a minute while the certificate is issued; refresh once if you see a warning.
 2. You see a normal **sign-in form** (email and password), with no list of demo users. Sign in as the Super Administrator, then open **Admin console, Users, Add user** and create a test user for yourself. Sign in as that user in a private window to see their view.
 3. Open `/docs` on the same address to see the API documentation, and `/health` to see `"status":"ok"`.
 4. Run `./status.sh` on the server: all three containers should say *running* / *healthy*, and `Health:` should print the JSON.

@@ -16,9 +16,19 @@ export async function createApp(opts: { logger?: boolean; seed?: boolean; startJ
   app.enableCors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true, credentials: true });
   app.set('trust proxy', 1);
 
-  // The web interface (static files in frontend/) is served at /app.
+  // The web interface (static files in frontend/) is the site itself: the address with nothing after it opens the sign-in screen, or the
+  // dashboard when the person is already signed in. It used to live at /app, so that address (and every link or QR code made with it) is sent on to /.
   const web = [process.env.FRONTEND_DIR, resolve(__dirname, '../frontend'), resolve(__dirname, '../../frontend')].find((d) => d && existsSync(resolve(d, 'index.html')));
-  if (web) app.useStaticAssets(web, { prefix: '/app' });
+  if (web) {
+    // The old offline copy that browsers hold for /app/ removes itself the next time it checks for an update.
+    app.use('/app/sw.js', (_req: any, res: any) => res.type('application/javascript').set('Cache-Control', 'no-store').send(
+      `self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('triop-')).map(x=>caches.delete(x)))).then(()=>self.registration.unregister())));`));
+    // The leading slashes are collapsed so a link like /app//example.com cannot send people to another site.
+    app.use('/app', (req: any, res: any) => res.redirect(302, '/' + String(req.url).replace(/^\/+/, '')));
+    // Notes for developers live in the same folder; they are not part of the site.
+    app.use((req: any, res: any, next: any) => (/\.md$/i.test(req.path) ? res.status(404).end() : next()));
+    app.useStaticAssets(web);
+  }
 
   patchNestJsSwagger();
   const doc = SwaggerModule.createDocument(app, new DocumentBuilder()

@@ -33,4 +33,4 @@ if [ -n "$files" ]; then
 fi
 $DC up -d
 wait_healthy
-echo "Restored. Open https://$(env_get DOMAIN)/app/ and check the data."
+echo "Restored. Open https://$(env_get DOMAIN)/ and check the data."
