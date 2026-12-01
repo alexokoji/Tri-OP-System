@@ -5,11 +5,14 @@ const RLT_STAGE_IN = { entry_registered: 'Entry registered', onboarding: 'Onboar
 const RLT_STAGE_OUT = Object.fromEntries(Object.entries(RLT_STAGE_IN).map(([k, v]) => [v, k]));
 const RLT_SRC_IN = { referral: 'Referral', consultant_campaign: 'Ads: Consultant campaign', triconna_ads: 'Ads: Triconna brand', walk_in: 'Walk-in', organic: 'Organic' };
 const RLT_SRC_OUT = Object.fromEntries(Object.entries(RLT_SRC_IN).map(([k, v]) => [v, k]));
-/* The screen's six onboarding items -> the backend's nine checklist keys (an item is done when all its keys are). */
-const RLT_ITEMS = { formB: ['form_b'], physical: ['physical_onboarding'], cbt: ['cbt', 'online_cbt'], tour: ['site_tour'], formC: ['form_c'], docs: ['doc_photo', 'doc_id', 'doc_address'] };
+/* The checklist screen's items -> the backend's checklist keys, in the order the work is done (an item is done when all its keys are). */
+const RLT_ITEMS = { physical: ['physical_onboarding'], formB: ['form_b'], cbt1: ['cbt_1'], cbt2: ['cbt_2'], cbt3: ['cbt_3'], tour: ['site_tour'], docs: ['documents_verification'], formC: ['form_c'] };
 const EVT_KIND_IN = { onboarding_session: 'Onboarding', cbt: 'CBT', site_tour: 'Site tour' };
 const EVT_KIND_OUT = Object.fromEntries(Object.entries(EVT_KIND_IN).map(([k, v]) => [v, k]));
-const EVT_ITEM = { Onboarding: 'physical', CBT: 'cbt', 'Site tour': 'tour' };
+/* A CBT event says which CBT it is (CBT #1, #2 or #3); that is also the label of the event type. */
+const evtType = e => e.kind === 'cbt' ? 'CBT #' + (e.cbt_no || 1) : EVT_KIND_IN[e.kind] || capWords(e.kind);
+const isCbtEvent = e => /^CBT/.test(e.type);
+const EVT_TYPES = ['Onboarding', 'CBT #1', 'CBT #2', 'CBT #3', 'Site tour'];
 const RLT_DETAIL = {}, EVT_DETAIL = {};   // drawer details fetched on open, kept across list reloads
 
 function rltChecklist(items) {
@@ -35,7 +38,7 @@ COLL.campaigns = async () => (await API.list('/realtors/campaigns')).map(c => ({
 }));
 const localDay = t => isoDate(new Date(t)); const localTime = t => new Date(t).toTimeString().slice(0, 5);
 COLL.events = async () => (await API.list('/realtors/events', { from: addDays(today(), -730), to: addDays(today(), 365) })).map(e => ({
-  id: e.id, title: e.title, type: EVT_KIND_IN[e.kind] || capWords(e.kind), venue: e.location || '', date: localDay(e.starts_at), time: localTime(e.starts_at), batch: e.batch || '',
+  id: e.id, title: e.title, type: evtType(e), venue: e.location || '', date: localDay(e.starts_at), time: localTime(e.starts_at), batch: e.batch || '',
   invited: e.invited, attended: e.attended, created: ms(e.created_at), ...(EVT_DETAIL[e.id] || {}),
 }));
 /* The company's public form key: the Form A links carry it so the public page can submit. */

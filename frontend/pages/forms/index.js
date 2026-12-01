@@ -8,6 +8,28 @@ const FIELD_LABEL = Object.fromEntries(FIELD_KINDS.map(k => [k[0], k[1]]));
 const LEAD_LINKS = [['name', 'Name'], ['phone', 'Phone'], ['email', 'Email'], ['budget', 'Budget (₦)'], ['property_interest', 'Estate of interest'], ['location', 'Location'], ['ready', 'Ready for inspection now?']];
 const TICKET_LINKS = [['subject', 'Subject'], ['description', 'Description'], ['client_name', 'Client name'], ['client_phone', 'Client phone'], ['client_email', 'Client email']];
 const FORM_ACTIONS = [['none', 'Just keep the responses'], ['crm_lead', 'Create a lead in Sales & CRM'], ['cx_ticket', 'Open a ticket in Customer Experience']];
+const FRM_OPS = [['is', 'is'], ['is_not', 'is not'], ['contains', 'contains'], ['gt', 'is more than'], ['lt', 'is less than'], ['is_empty', 'is empty'], ['not_empty', 'is filled in']];
+const FRM_OP_LABEL = Object.fromEntries(FRM_OPS);
+const FRM_PIXEL_EVENTS = [['Lead', 'Lead (someone enquired)'], ['CompleteRegistration', 'Complete registration'], ['Contact', 'Contact'], ['Schedule', 'Schedule (booked a visit)'], ['SubmitApplication', 'Submit application'], ['Subscribe', 'Subscribe'], ['ViewContent', 'View content']];
+const frmNeedsValue = op => !['is_empty', 'not_empty'].includes(op);
+/* Conditions use the same rules as the server, which checks them again when the form is sent. */
+const frmNorm = x => typeof x === 'boolean' ? (x ? 'yes' : 'no') : String(x ?? '').trim().toLowerCase();
+const frmEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
+function frmRuleHolds(r, v) {
+  const a = Array.isArray(v) ? v : null, want = frmNorm(r.value);
+  switch (r.op) {
+    case 'is_empty': return frmEmpty(v); case 'not_empty': return !frmEmpty(v);
+    case 'is': return a ? a.some(x => frmNorm(x) === want) : !frmEmpty(v) && frmNorm(v) === want;
+    case 'is_not': return a ? !a.some(x => frmNorm(x) === want) : frmNorm(v) !== want;
+    case 'contains': return a ? a.some(x => frmNorm(x) === want) : frmNorm(v).includes(want);
+    case 'gt': return !frmEmpty(v) && Number.isFinite(Number(v)) && Number.isFinite(Number(r.value)) && Number(v) > Number(r.value);
+    case 'lt': return !frmEmpty(v) && Number.isFinite(Number(v)) && Number.isFinite(Number(r.value)) && Number(v) < Number(r.value);
+  } return false;
+}
+const frmShown = (si, vals) => !si || !si.rules || !si.rules.length || (si.match === 'any' ? si.rules.some(r => frmRuleHolds(r, vals[r.field])) : si.rules.every(r => frmRuleHolds(r, vals[r.field])));
+/* The fields to draw now: a question that is not shown counts as unanswered for the ones below it. */
+function frmVisible(ui, vals) { const seen = {}; const out = []; for (const f of ui) { if (f.sh && !frmShown(f.sh, seen)) continue; out.push(f); if (f.n) seen[f.n] = vals[f.n]; } return out; }
+const frmRuleText = (f, r) => { const q = f.fields.find(x => x.id === r.field); return (q ? q.label : r.field) + ' ' + (FRM_OP_LABEL[r.op] || r.op) + (frmNeedsValue(r.op) ? ' "' + (['yes', 'no'].includes(r.value) && q && q.type === 'checkbox' ? (r.value === 'yes' ? 'Ticked' : 'Not ticked') : r.value) + '"' : ''); };
 const frmW = () => perm('forms', 'manage') && !readOnlyUser();
 const withForms = items => perm('forms', 'view') ? items.concat([{ k: 'forms', l: 'Forms' }]) : items;
 const frmLink = slug => location.href.split('#')[0] + '#/f/form/' + slug;
@@ -80,7 +102,7 @@ function frmBuilder(id) {
   const [stL, stT] = FRM_STATUS[f.status]; const links = frmLinks(f);
   const rows = f.fields.map((x, i) => {
     const kind = FIELD_KINDS.find(k => k[0] === x.type) || FIELD_KINDS[0];
-    const sub = [FIELD_LABEL[x.type], x.required ? 'Required' : '', x.options && x.options.length ? x.options.join(' · ') : '', x.map ? 'Linked to ' + ((links.find(l => l[0] === x.map) || [])[1] || x.map) : ''].filter(Boolean).join(' · ');
+    const sub = [FIELD_LABEL[x.type], x.required ? 'Required' : '', x.options && x.options.length ? x.options.join(' · ') : '', x.map ? 'Linked to ' + ((links.find(l => l[0] === x.map) || [])[1] || x.map) : '', x.show_if && x.show_if.rules && x.show_if.rules.length ? 'Shown only if ' + x.show_if.rules.map(r => frmRuleText(f, r)).join(x.show_if.match === 'any' ? ' or ' : ' and ') : ''].filter(Boolean).join(' · ');
     return lrow({ ic: kind[2], title: esc(x.label), sub: esc(sub), right: w ? `<button class="iconbtn" data-act="frm.up" data-id="${id}" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="iconbtn" data-act="frm.down" data-id="${id}" data-i="${i}" aria-label="Move down" ${i === f.fields.length - 1 ? 'disabled' : ''}>↓</button><button class="iconbtn" data-act="frm.edit" data-id="${id}" data-i="${i}" aria-label="Edit">${icon('edit', 'sm')}</button><button class="iconbtn" data-act="frm.dupq" data-id="${id}" data-i="${i}" aria-label="Duplicate" title="Duplicate">${icon('layers', 'sm')}</button><button class="iconbtn" data-act="frm.delq" data-id="${id}" data-i="${i}" aria-label="Remove">${icon('trash', 'sm')}</button>` : '' });
   }).join('');
   const adders = w ? `<div class="tagrow" style="margin-top:14px">${FIELD_KINDS.map(k => `<button class="btn sm" data-act="frm.add" data-id="${id}" data-t="${k[0]}">${icon('plus', 'sm')} ${k[1]}</button>`).join('')}</div>` : '';
@@ -91,8 +113,61 @@ function frmBuilder(id) {
     + `<div class="grid g21" style="align-items:start"><div class="stack">${card('Questions', (rows || emptyState('No questions yet. Add the first one below.', 'file')) + adders, { ic: 'edit' })}</div>
     <div class="stack">${card('Form Link', share, { ic: 'share' })}
     ${card('Settings', kv([['Name', esc(f.title)], ['Area', esc(FORM_MODULES[f.module])], ['Description', esc(f.desc || '—')], ['Button says', esc(set.submit_label || 'Submit')], ['After sending', esc(set.success_message || 'Thank you. We have received your response.')], ['Each response', esc((FORM_ACTIONS.find(a => a[0] === (set.action || 'none')) || [])[1])], ['Tell', esc(notify || 'The person who built it')]]), { ic: 'settings', acts: w ? `<button class="btn sm" data-act="frm.settings" data-id="${id}">${icon('edit', 'sm')} Change</button>` : '' })}
+    ${frmAfterCard(f, w)}
     ${w ? card('Danger Zone', `<div class="row wrap"><button class="btn" data-act="frm.dup" data-id="${id}">${icon('layers', 'sm')} Duplicate Form</button><button class="btn" data-act="frm.del" data-id="${id}">${icon('trash', 'sm')} Delete Form</button></div><p class="small muted" style="margin-top:8px">Deleting a form closes its link. Its responses are kept.</p>`, { ic: 'shield' }) : ''}</div></div>`);
 }
+
+/* ---------- after sending: where people go next, and the Meta Pixel ---------- */
+const frmTargetText = t => !t ? '' : t.type === 'file' ? 'the file "' + esc(t.file_name || 'file') + '"' : esc(t.url || '');
+function frmAfterCard(f, w) {
+  const set = f.settings, r = set.redirect, rules = set.redirect_rules || [], px = set.meta_pixel && set.meta_pixel.pixel_id;
+  const ruleRows = rules.map((x, i) => `<div class="row" style="justify-content:space-between;gap:8px;padding:6px 0"><span class="small">If <b>${esc(frmRuleText(f, x.when))}</b>, go to ${frmTargetText(x.to)}</span>${w ? `<button class="iconbtn" data-act="frm.rule.del" data-id="${f.id}" data-i="${i}" aria-label="Remove rule">${icon('x', 'sm')}</button>` : ''}</div>`).join('');
+  return card('After Sending & Tracking', kv([
+    ['Send people to', r ? `<span style="word-break:break-all">${frmTargetText(r)}</span> after ${r.delay ?? 3} seconds` : 'Nowhere. They see the thank-you message.'],
+    ['Depending on the answer', rules.length ? rules.length + (rules.length === 1 ? ' rule' : ' rules') : 'No rules'],
+    ['Meta Pixel', px ? esc(px) + ' · ' + esc(set.meta_pixel.event || 'Lead') : 'Off'],
+  ]) + (ruleRows ? `<div style="margin-top:6px">${ruleRows}</div>` : '') + (w ? `<div class="row wrap" style="margin-top:10px"><button class="btn sm" data-act="frm.redirect" data-id="${f.id}">${icon('arrowur', 'sm')} Redirect</button><button class="btn sm" data-act="frm.rule.add" data-id="${f.id}">${icon('plus', 'sm')} Answer Rule</button><button class="btn sm" data-act="frm.pixel" data-id="${f.id}">${icon('target', 'sm')} Meta Pixel</button></div>` : '')
+    + '<p class="small muted" style="margin-top:8px">A redirect is optional. Use it to open a WhatsApp group, a booking page or a file once someone has sent the form.</p>', { ic: 'arrowur' });
+}
+/* A link or a file, as chosen in the redirect forms below. The file is uploaded when the form is saved. */
+const frmTargetFields = (pre, cur) => [
+  { n: pre + 'type', l: 'Send them to', t: 'select', blank: false, o: [['url', 'A web link (for example a WhatsApp group)'], ['file', 'A file (opens a PDF or picture)']] },
+  { n: pre + 'url', l: 'Web address', ph: 'https://chat.whatsapp.com/…', show: v => (v[pre + 'type'] || 'url') === 'url' },
+  { n: pre + 'file', l: 'File', t: 'file', max: 8000000, accept: '.pdf,image/*,.doc,.docx', hint: cur && cur.file_name ? 'Current file: ' + esc(cur.file_name) + '. Choose another to replace it.' : 'PDF, picture or document, up to 8 MB.', show: v => v[pre + 'type'] === 'file' },
+];
+async function frmTargetOut(v, pre, cur) {
+  if ((v[pre + 'type'] || 'url') === 'url') { const u = String(v[pre + 'url'] || '').trim(); if (!/^https?:\/\/\S+$/i.test(u)) throw new Error('Enter a full web address that starts with https://'); return { type: 'url', url: u }; }
+  if (v[pre + 'file']) return { type: 'file', file_ref: await finUpload(v[pre + 'file'], v[pre + 'file_name']) };
+  if (cur && cur.type === 'file' && cur.file_id) return { type: 'file', file_id: cur.file_id };
+  throw new Error('Choose the file to send people to');
+}
+ACT['frm.redirect'] = el => {
+  const f = frmOf(el.dataset.id); const cur = f.settings.redirect;
+  openForm({ title: 'Send People Somewhere After Sending', fields: [{ n: 'on', l: 'Redirect after the form is sent', t: 'check' }, ...frmTargetFields('', cur).map(x => ({ ...x, show: v => v.on && (x.show ? x.show(v) : true) })),
+    { n: 'delay', l: 'Wait before going (seconds)', t: 'select', blank: false, o: [0, 2, 3, 5, 10, 20, 30].map(n => [n, n === 0 ? 'Go straight away' : n + ' seconds']), show: v => v.on, hint: 'The thank-you message shows while they wait.' }],
+    vals: { on: !!cur, type: cur ? cur.type : 'url', url: cur && cur.url || '', delay: cur && cur.delay != null ? cur.delay : 3 }, submit: 'Save',
+    onSubmit: v => { apiAct(async () => { const redirect = v.on ? { ...(await frmTargetOut(v, '', cur)), delay: Number(v.delay) } : null; return API.patch('/forms/' + f.id, { settings: { redirect } }); }, { reload: ['forms'], ok: 'Saved' }); } });
+};
+ACT['frm.rule.add'] = el => {
+  const f = frmOf(el.dataset.id); const qs = f.fields.filter(x => !['heading', 'paragraph'].includes(x.type));
+  if (!qs.length) return toast('Add a question first.', 'warn');
+  const optsOf = id => { const q = qs.find(p => p.id === id); return q && (q.options && q.options.length ? q.options : q.type === 'checkbox' ? [['yes', 'Ticked'], ['no', 'Not ticked']] : null); };
+  openForm({ title: 'Answer Rule', fields: [{ n: 'q', l: 'If the answer to…', t: 'select', req: true, blank: false, o: qs.map(x => [x.id, x.label]) }, { n: 'op', l: 'is', t: 'select', blank: false, o: FRM_OPS, half: true },
+    { n: 'vs', l: 'This', t: 'select', blank: 'Choose…', o: v => optsOf(v.q) || [], show: v => frmNeedsValue(v.op || 'is') && optsOf(v.q || qs[0].id) }, { n: 'vt', l: 'This', ph: 'Type the value', show: v => frmNeedsValue(v.op || 'is') && !optsOf(v.q || qs[0].id) },
+    { t: 'sep', l: 'then send them to' }, ...frmTargetFields('t_', null)], vals: { q: qs[0].id, op: 'is', t_type: 'url' }, submit: 'Add Rule',
+    onSubmit: v => { apiAct(async () => {
+      const val = frmNeedsValue(v.op) ? String((optsOf(v.q) ? v.vs : v.vt) || '').trim() : ''; if (frmNeedsValue(v.op) && !val) throw new Error('Say what the answer should be');
+      const rule = { when: { field: v.q, op: v.op, ...(val ? { value: val } : {}) }, to: await frmTargetOut(v, 't_', null) };
+      return API.patch('/forms/' + f.id, { settings: { redirect_rules: (f.settings.redirect_rules || []).concat([rule]) } }); }, { reload: ['forms'], ok: 'Rule added' }); } });
+};
+ACT['frm.rule.del'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; apiAct(() => API.patch('/forms/' + f.id, { settings: { redirect_rules: (f.settings.redirect_rules || []).filter((_, k) => k !== i) } }), { reload: ['forms'], ok: 'Rule removed' }); };
+ACT['frm.pixel'] = el => {
+  const f = frmOf(el.dataset.id); const cur = f.settings.meta_pixel || {};
+  openForm({ title: 'Meta Pixel', fields: [{ n: 'id', l: 'Pixel ID', ph: 'For example 123456789012345', hint: 'In Meta Events Manager open your Pixel and copy its ID (digits only). Leave empty to switch tracking off.' },
+    { n: 'event', l: 'Event to record when the form is sent', t: 'select', blank: false, o: FRM_PIXEL_EVENTS, hint: 'The pixel records that the page was opened and that this event happened. The answers people give are not sent to Meta.' }],
+    vals: { id: cur.pixel_id || '', event: cur.event || 'Lead' }, submit: 'Save',
+    onSubmit: v => { const id = String(v.id || '').trim(); if (id && !/^\d{5,20}$/.test(id)) { toast('The Pixel ID is the number from Meta Events Manager (digits only).', 'warn'); return false; } frmSave(f.id, { settings: { meta_pixel: id ? { pixel_id: id, event: v.event } : null } }, id ? 'Meta Pixel saved' : 'Meta Pixel switched off'); } });
+};
 const frmSave = (id, patch, ok) => apiAct(() => API.patch('/forms/' + id, patch), { reload: ['forms'], ok });
 ACT['frm.status'] = el => { const s = el.dataset.s; frmSave(el.dataset.id, { status: s }, s === 'published' ? 'Published. The link is live.' : s === 'closed' ? 'Form closed' : 'Form is now a draft'); };
 ACT['frm.up'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; if (i < 1) return; const a = f.fields.slice(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; frmSave(f.id, { fields: a }); };
@@ -100,19 +175,39 @@ ACT['frm.down'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; if 
 ACT['frm.delq'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; confirmDlg('Remove this question? Responses already received keep their answer.', () => frmSave(f.id, { fields: f.fields.filter((_, k) => k !== i) }, 'Question removed'), { title: 'Remove question', yes: 'Remove', danger: true }); };
 ACT['frm.dupq'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; const x = { ...f.fields[i], id: frmNewId(f, f.fields[i].label), map: undefined }; const a = f.fields.slice(); a.splice(i + 1, 0, x); frmSave(f.id, { fields: a }, 'Question duplicated'); };
 const frmNewId = (f, label) => { const base = (String(label || 'q').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'q$1') || 'q').slice(0, 30); let id = base, n = 2; const ids = new Set(f.fields.map(x => x.id)); while (ids.has(id)) id = base + '_' + n++; return id; };
-function frmQuestionForm(f, x, type, onSave) {
+function frmQuestionForm(f, x, type, onSave, pos) {
   const links = frmLinks(f); const choice = ['select', 'radio', 'checkboxes'].includes(type); const display = ['heading', 'paragraph'].includes(type);
+  /* A question can depend only on the questions above it. */
+  const prior = f.fields.slice(0, pos === undefined ? f.fields.length : pos).filter(q => !['heading', 'paragraph'].includes(q.type));
+  const optsOf = id => { const q = prior.find(p => p.id === id); return !q ? null : q.options && q.options.length ? q.options : q.type === 'checkbox' ? [['yes', 'Ticked'], ['no', 'Not ticked']] : null; };
+  const cond = n => [
+    { n: 'c' + n + '_f', l: n === 1 ? 'Show this question only if…' : 'and / or…', t: 'select', blank: n === 1 ? 'Always show it' : 'No second condition', o: prior.map(q => [q.id, q.label]), half: true, show: v => n === 1 || v.c1_f },
+    { n: 'c' + n + '_o', l: 'The answer', t: 'select', blank: false, o: FRM_OPS, half: true, show: v => v['c' + n + '_f'] && (n === 1 || v.c1_f) },
+    { n: 'c' + n + '_vs', l: 'Is', t: 'select', blank: 'Choose…', o: v => optsOf(v['c' + n + '_f']) || [], show: v => v['c' + n + '_f'] && frmNeedsValue(v['c' + n + '_o'] || 'is') && optsOf(v['c' + n + '_f']) },
+    { n: 'c' + n + '_vt', l: 'Is', ph: 'Type the value to compare with', show: v => v['c' + n + '_f'] && frmNeedsValue(v['c' + n + '_o'] || 'is') && !optsOf(v['c' + n + '_f']) },
+  ];
+  const conds = prior.length ? [{ t: 'sep', l: 'Conditional logic' }, ...cond(1), ...cond(2), { n: 'match', l: 'When there are two conditions', t: 'select', blank: false, o: [['all', 'Both must be true'], ['any', 'Either one is enough']], show: v => v.c1_f && v.c2_f }] : [];
+  const rs = x && x.show_if && x.show_if.rules || [];
+  const rv = (r, n) => r ? { ['c' + n + '_f']: r.field, ['c' + n + '_o']: r.op, ['c' + n + '_vs']: r.value || '', ['c' + n + '_vt']: r.value || '' } : { ['c' + n + '_o']: 'is' };
   openForm({ title: (x ? 'Edit ' : 'Add ') + FIELD_LABEL[type].toLowerCase(), fields: [
     { n: 'label', l: display ? (type === 'heading' ? 'Heading' : 'Text') : 'Question', req: true, t: type === 'paragraph' ? 'textarea' : 'text' },
     ...(display ? [] : [{ n: 'required', l: 'Required', t: 'check' }, { n: 'help', l: 'Help text (shown under the question)' }]),
     ...(['text', 'textarea', 'email', 'phone', 'number'].includes(type) ? [{ n: 'placeholder', l: 'Placeholder' }] : []),
     ...(choice ? [{ n: 'options', l: 'Choices (one on each line)', t: 'textarea', req: true }] : []),
     ...(!display && links.length ? [{ n: 'map', l: 'Use this answer as', t: 'select', blank: 'Not used', o: links, hint: f.settings.action === 'crm_lead' ? 'The lead needs a name, and a phone or an email.' : 'The ticket needs a subject or a description.' }] : []),
-  ], vals: { label: x ? x.label : '', required: x ? !!x.required : false, help: x ? x.help || '' : '', placeholder: x ? x.placeholder || '' : '', options: x && x.options ? x.options.join('\n') : '', map: x ? x.map || '' : '' }, submit: x ? 'Save' : 'Add Question',
-  onSubmit: v => { const out = { id: x ? x.id : frmNewId(f, v.label), type, label: v.label.trim() }; if (v.required) out.required = true; if (v.help) out.help = v.help.trim(); if (v.placeholder) out.placeholder = v.placeholder.trim(); if (choice) out.options = String(v.options).split('\n').map(s => s.trim()).filter(Boolean); if (v.map) out.map = v.map; onSave(out); } });
+    ...conds,
+  ], vals: { label: x ? x.label : '', required: x ? !!x.required : false, help: x ? x.help || '' : '', placeholder: x ? x.placeholder || '' : '', options: x && x.options ? x.options.join('\n') : '', map: x ? x.map || '' : '', ...rv(rs[0], 1), ...rv(rs[1], 2), match: x && x.show_if && x.show_if.match || 'all' }, submit: x ? 'Save' : 'Add Question',
+  onSubmit: v => {
+    const out = { id: x ? x.id : frmNewId(f, v.label), type, label: v.label.trim() }; if (v.required) out.required = true; if (v.help) out.help = v.help.trim(); if (v.placeholder) out.placeholder = v.placeholder.trim(); if (choice) out.options = String(v.options).split('\n').map(s => s.trim()).filter(Boolean); if (v.map) out.map = v.map;
+    const mk = n => { const fld = v['c' + n + '_f']; if (!fld || (n === 2 && !v.c1_f)) return null; const op = v['c' + n + '_o'] || 'is'; const val = frmNeedsValue(op) ? String((optsOf(fld) ? v['c' + n + '_vs'] : v['c' + n + '_vt']) || '').trim() : ''; return { field: fld, op, ...(val ? { value: val } : {}) }; };
+    const rules = [mk(1), mk(2)].filter(Boolean);
+    if (rules.some(r => frmNeedsValue(r.op) && !r.value)) { toast('Say what the answer should be for the condition.', 'warn'); return false; }
+    out.show_if = rules.length ? { match: v.match || 'all', rules } : null;
+    onSave(out);
+  } });
 }
 ACT['frm.add'] = el => { const f = frmOf(el.dataset.id); frmQuestionForm(f, null, el.dataset.t, q => frmSave(f.id, { fields: f.fields.concat([q]) }, 'Question added')); };
-ACT['frm.edit'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; const x = f.fields[i]; frmQuestionForm(f, x, x.type, q => frmSave(f.id, { fields: f.fields.map((y, k) => k === i ? q : y) }, 'Saved')); };
+ACT['frm.edit'] = el => { const f = frmOf(el.dataset.id), i = +el.dataset.i; const x = f.fields[i]; frmQuestionForm(f, x, x.type, q => frmSave(f.id, { fields: f.fields.map((y, k) => k === i ? q : y) }, 'Saved'), i); };
 ACT['frm.settings'] = el => {
   const f = frmOf(el.dataset.id); const s = f.settings;
   openForm({ title: 'Form Settings', wide: true, fields: [{ n: 'title', l: 'Form name', req: true }, { n: 'module', l: 'Area', t: 'select', blank: false, o: Object.entries(FORM_MODULES), half: true }, { n: 'description', l: 'Description (shown above the questions)', t: 'textarea' },
@@ -131,7 +226,8 @@ ACT['frm.del'] = el => { const f = frmOf(el.dataset.id); confirmDlg(`Delete <b>$
 ACT['frm.preview'] = el => { const f = frmOf(el.dataset.id); openModal({ title: 'Preview: ' + esc(f.title), wide: true, body: frmFormBody(f, 'pv') + '<p class="small muted" style="margin-top:12px">This is how the form looks. Nothing is sent from the preview.</p>', foot: '<button class="btn" data-act="ov.close">Close</button>' }); };
 
 /* ---------- drawing a form (preview and the public page) ---------- */
-const frmUiFields = fields => fields.map(x => {
+const frmUiFields = fields => fields.map(x => Object.assign(frmUiField(x), { sh: x.show_if || null }));
+const frmUiField = x => {
   const base = { n: x.id, l: x.label, req: !!x.required, hint: x.help ? esc(x.help) : undefined, ph: x.placeholder };
   switch (x.type) {
     case 'heading': return { t: 'sep', l: x.label }; case 'paragraph': return { t: 'html', html: `<p class="muted" style="white-space:pre-wrap">${esc(x.label)}</p>` };
@@ -139,8 +235,19 @@ const frmUiFields = fields => fields.map(x => {
     case 'select': return { ...base, t: 'select', o: x.options, blank: 'Choose…' }; case 'radio': return { ...base, t: 'radio', o: x.options }; case 'checkboxes': return { ...base, t: 'multi', o: x.options }; case 'checkbox': return { ...base, t: 'check' };
     default: return { ...base, t: 'text' };
   }
-});
-const frmFormBody = (f, idp) => `<form id="${idp}form" novalidate>${formHtml(frmUiFields(f.fields), {}, idp)}</form>`;
+};
+/* The questions shown right now follow the answers: each form keeps its field list and the ids it is showing, so a change redraws only when that changes. */
+const FRM_LIVE = {}, FRM_VIS = {};
+const frmVisKey = vis => vis.map(f => f.n || f.l).join('|');
+const frmFormBody = (f, idp, vals = {}) => { const ui = frmUiFields(f.fields); FRM_LIVE[idp] = ui; const vis = frmVisible(ui, vals); FRM_VIS[idp] = frmVisKey(vis); return `<form id="${idp}form" novalidate>${formHtml(vis, vals, idp)}</form>`; };
+function frmLive(form) {
+  const idp = form.id.replace(/form$/, ''), ui = FRM_LIVE[idp]; if (!ui || !ui.some(f => f.sh)) return;
+  const cur = readForm(form, ui, true) || {}; const vis = frmVisible(ui, cur); const key = frmVisKey(vis); if (key === FRM_VIS[idp]) return;
+  FRM_VIS[idp] = key; const a = document.activeElement; const name = a && a.name, at = a && a.selectionStart;
+  form.innerHTML = formHtml(vis, cur, idp);
+  if (name) { const el = form.querySelector('[name="' + name + '"]'); if (el) { el.focus(); try { if (at != null) el.setSelectionRange(at, at); } catch (e) { } } }
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const form = e.target.closest && e.target.closest('#pfform, #pvform'); if (form) frmLive(form); }));
 
 /* ---------- responses ---------- */
 function frmResponses(id) {
@@ -167,20 +274,38 @@ ACT['frm.sub.st'] = el => { const s = DB.get('formSubs', el.dataset.id); apiAct(
 ACT['frm.sub.del'] = el => { const s = DB.get('formSubs', el.dataset.id); confirmDlg('Delete this response? This cannot be undone.', () => { closeAllOverlays(); apiAct(() => API.del('/forms/' + s.formId + '/submissions/' + s.id), { reload: ['formSubs', 'forms'], ok: 'Response deleted' }); }, { title: 'Delete response', yes: 'Delete', danger: true }); };
 
 /* ---------- the public page: #/f/form/<slug> ---------- */
-const PUBFORM = { slug: '', info: null, sent: null };
+const PUBFORM = { slug: '', info: null, sent: null, go: null };
 function publicBuiltForm(slug) {
-  if (PUBFORM.slug !== slug) { PUBFORM.slug = slug; PUBFORM.info = null; PUBFORM.sent = null; fetch(API_BASE + '/public/forms/' + encodeURIComponent(slug)).then(async r => { const d = await r.json().catch(() => null); PUBFORM.info = r.ok ? d : { error: true }; }).catch(() => { PUBFORM.info = { error: true }; }).then(() => render()); }
-  if (PUBFORM.sent) return publicShell(card('Thank you', `<p style="white-space:pre-wrap">${esc(PUBFORM.sent)}</p>`), '');
+  if (PUBFORM.slug !== slug) { PUBFORM.slug = slug; PUBFORM.info = null; PUBFORM.sent = null; PUBFORM.go = null; fetch(API_BASE + '/public/forms/' + encodeURIComponent(slug)).then(async r => { const d = await r.json().catch(() => null); PUBFORM.info = r.ok ? d : { error: true }; if (r.ok && d && d.meta_pixel) frmPixelInit(d.meta_pixel.pixel_id); }).catch(() => { PUBFORM.info = { error: true }; }).then(() => render()); }
+  if (PUBFORM.sent) return publicShell(card('Thank you', `<p style="white-space:pre-wrap">${esc(PUBFORM.sent)}</p>${PUBFORM.go ? `<p class="muted" style="margin-top:12px">Taking you on…</p><p style="margin-top:8px"><a class="btn primary" href="${esc(PUBFORM.go.url)}">Continue now</a></p>` : ''}`), '');
   const i = PUBFORM.info; if (!i) return publicShell('<p class="muted">Loading…</p>', '');
   if (i.error) return publicShell(card('Form unavailable', '<p>This form link is not valid or the form is not open. Please ask for the current link.</p>'), '');
   if (i.closed) return publicShell(card(esc(i.title), `<p>${esc(i.message)}</p>`), '');
   return publicShell(`<div class="card white"><h2 style="font-size:24px;letter-spacing:-.02em;margin-bottom:6px">${esc(i.title)}</h2>${i.description ? `<p class="muted" style="margin-bottom:16px;white-space:pre-wrap">${esc(i.description)}</p>` : ''}${frmFormBody(i, 'pf')}<div style="position:absolute;left:-9999px" aria-hidden="true"><input id="pf-website" tabindex="-1" autocomplete="off"></div><p style="margin-top:16px"><button class="btn primary" data-act="pubform.submit">${esc(i.submit_label || 'Submit')}</button></p></div>`, '');
 }
+/* ---------- Meta Pixel on the public form: records the page view and, when the form is sent, the chosen event. Answers are never sent to Meta. ---------- */
+function frmPixelInit(id) {
+  if (!/^\d{5,20}$/.test(String(id)) || window.__frmPixel === id) return; window.__frmPixel = id;
+  !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = true; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = true; t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+  window.fbq('init', String(id)); window.fbq('track', 'PageView');
+}
+const frmPixelTrack = ev => { try { if (window.fbq && window.__frmPixel) window.fbq('track', ev || 'Lead'); } catch (e) { } };
+/* Only a web link, or a file served by this site, is ever followed. */
+const frmSafeGo = u => { u = String(u || ''); return /^https?:\/\/\S+$/i.test(u) ? u : /^\/public\/forms\/[0-9a-f]+\/file\/[0-9a-f-]{36}$/i.test(u) ? API_BASE + u : ''; };
 ACT['pubform.submit'] = el => {
-  const i = PUBFORM.info; if (!i || !$('#pfform')) return; const v = readForm($('#pfform'), frmUiFields(i.fields)); if (!v) { toast('Please check the highlighted answers.', 'warn'); return; }
+  const i = PUBFORM.info; if (!i || !$('#pfform')) return;
+  const ui = FRM_LIVE.pf || frmUiFields(i.fields); const cur = readForm($('#pfform'), ui, true) || {}; const v = readForm($('#pfform'), frmVisible(ui, cur));      // only the questions shown are checked and sent
+  if (!v) { toast('Please check the highlighted answers.', 'warn'); return; }
   el.disabled = true;
   fetch(API_BASE + '/public/forms/' + encodeURIComponent(PUBFORM.slug) + '/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers: v, website: ($('#pf-website') || {}).value || undefined }) })
-    .then(async r => { const d = await r.json().catch(() => null); if (!r.ok) throw new Error((d && (Array.isArray(d.message) ? d.message[0] : d.message)) || 'Could not send'); PUBFORM.sent = d.message || 'Thank you. We have received your response.'; render(); }).catch(e => { el.disabled = false; toast(e.message, 'bad'); });
+    .then(async r => {
+      const d = await r.json().catch(() => null); if (!r.ok) throw new Error((d && (Array.isArray(d.message) ? d.message[0] : d.message)) || 'Could not send');
+      PUBFORM.sent = d.message || 'Thank you. We have received your response.';
+      if (i.meta_pixel) frmPixelTrack(i.meta_pixel.event);
+      const url = d.redirect && frmSafeGo(d.redirect.url);
+      if (url) { PUBFORM.go = { url }; const wait = Math.max(Number(d.redirect.delay) || 0, i.meta_pixel ? 2 : 0); if (wait <= 0) { location.assign(url); return; } setTimeout(() => location.assign(url), wait * 1000); }
+      render();
+    }).catch(e => { el.disabled = false; toast(e.message, 'bad'); });
 };
 
 /* ---------- the Forms tab in each module ---------- */

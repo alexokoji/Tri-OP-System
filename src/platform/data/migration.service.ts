@@ -287,11 +287,13 @@ export class MigrationService {
       const src = /referral/.test(t) ? 'referral' : /\bads?\b/.test(t) ? 'ads' : /other/.test(t) ? 'others' : /general/.test(t) ? 'general' : '';
       return { tab: 'entry', source: src };
     };
-    const ITEMS = ['form_b', 'physical_onboarding', 'cbt', 'online_cbt', 'site_tour', 'form_c', 'doc_photo', 'doc_id', 'doc_address'];
+    const ITEMS = ['physical_onboarding', 'form_b', 'cbt_1', 'cbt_2', 'cbt_3', 'site_tour', 'documents_verification', 'form_c'];
+    // Older sheets used the earlier column names.
+    const ALIASES: Record<string, string[]> = { cbt_1: ['cbt'], cbt_2: ['online_cbt'], documents_verification: ['documents', 'docs'] };
     return {
       kind: 'migration.realtors', label: 'TARP Community General Sheet',
       about: 'Realtor pipeline. Tabs: Entry (General, Referral, Ads, Others) become Entry registered, keeping the source; Onboarding Status becomes the onboarding checklist; Associates and Mavericks are sent to Tri-Pay. Test rows and duplicates between tabs are removed and the "p:" prefix is stripped from phone numbers.',
-      columns: ['name', 'phone', 'email', 'tab', 'source', 'referral_code', 'how_heard', 'form_b', 'physical_onboarding', 'cbt', 'site_tour', 'form_c'], example: ['Tunde Bakare', 'p:08034445566', 'tunde@example.com', 'Entry', 'General', '', 'Instagram', '', '', '', '', ''],
+      columns: ['name', 'phone', 'email', 'tab', 'source', 'referral_code', 'how_heard', 'physical_onboarding', 'form_b', 'cbt_1', 'cbt_2', 'cbt_3', 'site_tour', 'documents_verification', 'form_c'], example: ['Tunde Bakare', 'p:08034445566', 'tunde@example.com', 'Entry', 'General', '', 'Instagram', '', '', '', '', '', '', '', ''],
       plan: async (sheets) => {
         const plan = newPlan();
         type Rec = { s: string; n: number; name: string; phone: string; raw: string; email: string; tab: string; source: string; ref: string; heard: string; items: string[] };
@@ -308,7 +310,7 @@ export class MigrationService {
           const srcText = (pick(r, 'source', 'entry_type', 'entry') || tabSource).toLowerCase();
           const sourceKey = /referral/.test(srcText) ? 'referral' : /\bads?\b|advert/.test(srcText) ? 'ads' : /other|walk/.test(srcText) ? 'others' : 'general';
           const rec: Rec = { s, n, name, phone, raw, email: pick(r, 'email'), tab: /associate|maverick/i.test(pick(r, 'level', 'status')) ? (/maverick/i.test(pick(r, 'level', 'status')) ? 'maverick' : 'associate') : tab, source: sourceKey,
-            ref: pick(r, 'referral_code', 'referred_by', 'ref'), heard: pick(r, 'how_heard', 'heard'), items: ITEMS.filter((k) => truthy(pick(r, k, k.replace(/_/g, ''), `${k}_done`))) };
+            ref: pick(r, 'referral_code', 'referred_by', 'ref'), heard: pick(r, 'how_heard', 'heard'), items: ITEMS.filter((k) => truthy(pick(r, k, k.replace(/_/g, ''), `${k}_done`, ...(ALIASES[k] ?? [])))) };
           const prev = byPhone.get(phone);
           if (prev) {
             dups++; plan.warn(s, n, label, `Duplicate of row ${prev.n} (${prev.s}); the more advanced entry is kept`);

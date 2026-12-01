@@ -172,7 +172,7 @@ describe('Platform: data administration', () => {
     const rs = await q(`SELECT name, phone, phone_norm, stage, source FROM realtors WHERE phone_norm LIKE '+23480355500%' ORDER BY phone_norm`);
     expect(rs.map((r) => `${r.name}:${r.stage}:${r.source}`)).toEqual(['Kemi Ade:entry_registered:referral', 'Dup Person:entry_registered:referral', 'Seun Ola:onboarding:organic', 'Ada Associate:inducted:organic', 'Mo Maverick:maverick:organic']);
     expect(rs.every((r) => !/^p:/i.test(r.phone))).toBe(true);
-    expect((await q(`SELECT item_key FROM onboarding_items WHERE realtor_id = (SELECT id FROM realtors WHERE phone_norm = '+2348035550003') ORDER BY 1`)).map((r) => r.item_key)).toEqual(['cbt', 'form_b']);
+    expect((await q(`SELECT item_key FROM onboarding_items WHERE realtor_id = (SELECT id FROM realtors WHERE phone_norm = '+2348035550003') ORDER BY 1`)).map((r) => r.item_key)).toEqual(['cbt_1', 'form_b']);
     const ev = await q(`SELECT payload FROM outbox WHERE topic = 'realtor.inducted' AND payload->>'migrated' = 'true'`);
     expect(ev.map((e) => e.payload.name).sort()).toEqual(['Ada Associate', 'Mo Maverick']);
     const again = await upload('admin@triconna.demo', 'migration.realtors', file, 'tarp.xlsx', 'dry_run=false&skip_errors=true');

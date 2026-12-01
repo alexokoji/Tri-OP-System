@@ -100,4 +100,86 @@ describe('Form builder', () => {
     expect(t).toMatchObject({ subject: 'Allocation letter missing', channel: 'web', requester_name: 'Tunde Bello' });
     expect(String(t.description ?? '')).toContain('Plot number: B12');
   });
+
+  describe('conditional logic, redirects and the Meta Pixel', () => {
+    // Each submission comes from its own visitor address, so the public form's limit of 20 a minute per address is not what these tests measure.
+    let visitor = 0;
+    const send = (slug: string, answers: any, extra: any = {}) => c.http.post(`/public/forms/${slug}/submit`).set('X-Forwarded-For', `10.77.${Math.floor(visitor / 250)}.${(visitor++ % 250) + 1}`).send({ answers, ...extra });
+    const publish = async (title: string, fields: any[], settings: any = {}) => {
+      const f = (await c.post(SM, '/forms', { title, module: 'general', fields, settings })).body;
+      expect((await c.patch(SM, `/forms/${f.id}`, { status: 'published' })).status).toBe(200);
+      return f;
+    };
+    const walkIn = [F('walkin', 'radio', 'Are you a walk-in client?', { options: ['Yes', 'No'], required: true }),
+      F('who', 'text', 'Who received you?', { required: true, show_if: { rules: [{ field: 'walkin', op: 'is', value: 'Yes' }] } }),
+      F('ref', 'text', 'Referral code', { required: true, show_if: { rules: [{ field: 'walkin', op: 'is', value: 'No' }] } })];
+
+    it('asks only the questions whose conditions hold, and ignores answers to the others', async () => {
+      const f = await publish('Walk-in or not', walkIn);
+      expect((await pub(f.slug)).body.fields.find((x: any) => x.id === 'who').show_if.rules[0]).toMatchObject({ field: 'walkin', op: 'is', value: 'Yes' });
+      expect((await send(f.slug, { walkin: 'Yes' })).status).toBe(400);                                       // "Who received you?" is now required
+      expect((await send(f.slug, { walkin: 'Yes', who: 'Tola' })).status).toBe(201);                         // the referral code is not asked
+      expect((await send(f.slug, { walkin: 'No' })).status).toBe(400);
+      expect((await send(f.slug, { walkin: 'No', ref: 'TRC1', who: 'ignored' })).status).toBe(201);
+      const subs = (await c.get(SM, `/forms/${f.id}/submissions`)).body.data;
+      const mine = subs.find((x: any) => x.data.some((d: any) => d.id === 'ref'));
+      expect(mine.data.map((d: any) => d.id).sort()).toEqual(['ref', 'walkin']);                              // the hidden answer was dropped
+    });
+
+    it('supports several rules, "any" or "all", and a question that depends on a hidden one', async () => {
+      const f = await publish('Chained', [F('a', 'select', 'Plan', { options: ['Cash', 'Instalment'], required: true }), F('n', 'number', 'Months', { show_if: { rules: [{ field: 'a', op: 'is', value: 'Instalment' }] }, required: true }),
+        F('big', 'text', 'Why so long?', { required: true, show_if: { match: 'all', rules: [{ field: 'a', op: 'is', value: 'Instalment' }, { field: 'n', op: 'gt', value: '12' }] } }),
+        F('any', 'text', 'Either', { required: true, show_if: { match: 'any', rules: [{ field: 'a', op: 'is', value: 'Cash' }, { field: 'n', op: 'lt', value: '3' }] } })]);
+      expect((await send(f.slug, { a: 'Cash' })).status).toBe(400);                                           // "Either" shows for Cash
+      expect((await send(f.slug, { a: 'Cash', any: 'x' })).status).toBe(201);
+      expect((await send(f.slug, { a: 'Instalment', n: 6 })).status).toBe(201);                              // 6 months: neither "big" nor "any"
+      expect((await send(f.slug, { a: 'Instalment', n: 24 })).status).toBe(400);                             // 24 months: "big" is required
+      expect((await send(f.slug, { a: 'Instalment', n: 24, big: 'plot size' })).status).toBe(201);
+    });
+
+    it('refuses conditions that point at a question below, at one that does not exist, or with no value', async () => {
+      const mk = (fields: any[]) => c.post(SM, '/forms', { title: 'Bad logic', module: 'general', fields });
+      expect((await mk([F('b', 'text', 'B', { show_if: { rules: [{ field: 'a', op: 'is', value: 'x' }] } }), F('a', 'text', 'A')])).status).toBe(400);
+      expect((await mk([F('b', 'text', 'B', { show_if: { rules: [{ field: 'nope', op: 'is', value: 'x' }] } })])).status).toBe(400);
+      expect((await mk([F('a', 'text', 'A'), F('b', 'text', 'B', { show_if: { rules: [{ field: 'a', op: 'is' }] } })])).status).toBe(400);
+      expect((await mk([F('a', 'text', 'A'), F('b', 'text', 'B', { show_if: { rules: [{ field: 'a', op: 'not_empty' }] } })])).status).toBe(201);
+    });
+
+    it('sends people to a link after they submit, by answer where rules say so, and refuses unsafe links', async () => {
+      expect((await c.post(SM, '/forms', { title: 'Bad link', module: 'general', fields: walkIn, settings: { redirect: { type: 'url', url: 'javascript:alert(1)' } } })).status).toBe(400);
+      expect((await c.post(SM, '/forms', { title: 'Bad link', module: 'general', fields: walkIn, settings: { redirect: { type: 'url', url: 'not a link' } } })).status).toBe(400);
+      expect((await c.post(SM, '/forms', { title: 'Bad rule', module: 'general', fields: walkIn, settings: { redirect_rules: [{ when: { field: 'gone', op: 'is', value: 'x' }, to: { type: 'url', url: 'https://example.org' } }] } })).status).toBe(400);
+      const f = await publish('Join the group', walkIn.slice(0, 1), { redirect: { type: 'url', url: 'https://chat.whatsapp.com/ABC123', delay: 5 },
+        redirect_rules: [{ when: { field: 'walkin', op: 'is', value: 'No' }, to: { type: 'url', url: 'https://example.org/online-buyers' } }] });
+      expect(JSON.stringify((await pub(f.slug)).body)).not.toContain('whatsapp');                              // targets are not shown before submitting
+      const yes = await send(f.slug, { walkin: 'Yes' }); expect(yes.body.redirect).toEqual({ url: 'https://chat.whatsapp.com/ABC123', delay: 5 });
+      const no = await send(f.slug, { walkin: 'No' }); expect(no.body.redirect.url).toBe('https://example.org/online-buyers');
+      const plain = await publish('No redirect', walkIn.slice(0, 1)); expect((await send(plain.slug, { walkin: 'Yes' })).body.redirect).toBeNull();
+    });
+
+    it('sends people to a file kept with the form, and only that form\'s own file', async () => {
+      const token = await c.as(SM);
+      const up = await c.http.post('/files').set('authorization', `Bearer ${token}`).attach('file', Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'), { filename: 'brochure.pdf', contentType: 'application/pdf' });
+      expect(up.status).toBe(201);
+      const f = await publish('Get the brochure', walkIn.slice(0, 1), { redirect: { type: 'file', file_ref: up.body.ref } });
+      const saved = (await c.get(SM, `/forms/${f.id}`)).body.settings.redirect;
+      expect(saved).toMatchObject({ type: 'file', file_name: 'brochure.pdf' }); expect(saved.file_id).toBeTruthy(); expect(saved.file_ref).toBeUndefined();
+      const r = (await send(f.slug, { walkin: 'Yes' })).body.redirect; expect(r.url).toBe(`/public/forms/${f.slug}/file/${saved.file_id}`);
+      const file = await c.http.get(r.url); expect(file.status).toBe(200); expect(String(file.headers['content-type'])).toContain('application/pdf'); expect(String(file.headers['content-disposition'])).toContain('brochure.pdf');
+      const other = await publish('Other form', walkIn.slice(0, 1));
+      expect((await c.http.get(`/public/forms/${other.slug}/file/${saved.file_id}`)).status).toBe(404);          // another form cannot hand out this file
+      expect((await c.http.get(`/public/forms/${f.slug}/file/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}`)).status).toBe(404);
+      expect((await c.patch(SM, `/forms/${f.id}`, { settings: { redirect: { type: 'file', file_id: '11111111-1111-4111-8111-111111111111' } } })).status).toBe(400);   // not this form's file
+      const dup = (await c.post(SM, `/forms/${f.id}/duplicate`)).body; expect((await c.get(SM, `/forms/${dup.id}`)).body.settings.redirect).toBeNull();           // the copy must choose its own
+    });
+
+    it('carries the Meta Pixel to the public page only when it is set, and checks it', async () => {
+      expect((await c.post(SM, '/forms', { title: 'Bad pixel', module: 'general', fields: walkIn.slice(0, 1), settings: { meta_pixel: { pixel_id: 'abc"><script>' } } })).status).toBe(400);
+      expect((await c.post(SM, '/forms', { title: 'Bad event', module: 'general', fields: walkIn.slice(0, 1), settings: { meta_pixel: { pixel_id: '123456789012345', event: 'Purchase' } } })).status).toBe(400);
+      const f = await publish('Tracked', walkIn.slice(0, 1), { meta_pixel: { pixel_id: '123456789012345', event: 'CompleteRegistration' } });
+      expect((await pub(f.slug)).body.meta_pixel).toEqual({ pixel_id: '123456789012345', event: 'CompleteRegistration' });
+      const plain = await publish('Untracked', walkIn.slice(0, 1)); expect((await pub(plain.slug)).body.meta_pixel).toBeNull();
+      const off = await publish('Pixel off', walkIn.slice(0, 1), { meta_pixel: { pixel_id: '' } }); expect((await pub(off.slug)).body.meta_pixel).toBeNull();
+    });
+  });
 });

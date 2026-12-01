@@ -1,7 +1,7 @@
 import { JobsService } from '../src/platform/jobs/jobs.service';
 import { boot, Ctx, freshPlot } from './helpers';
 
-const ITEMS = ['form_b', 'physical_onboarding', 'cbt', 'online_cbt', 'site_tour', 'form_c', 'doc_photo', 'doc_id', 'doc_address'];
+const ITEMS = ['physical_onboarding', 'form_b', 'cbt_1', 'cbt_2', 'cbt_3', 'site_tour', 'documents_verification', 'form_c'];
 const TARP = 'tarp.admin@triconna.demo', RD = 'rd.manager@triconna.demo', OPS = 'opsdirector@triconna.demo';
 let seq = 0;
 const phone = () => `0905${String(1000000 + ++seq * 7)}`;
@@ -129,7 +129,7 @@ describe('Realtor network (TARP)', () => {
       expect(first.body.items.find((i: any) => i.key === 'form_b')).toMatchObject({ done: true, done_on: '2026-10-01' });
       await complete(r.id);
       expect((await c.get(TARP, `/realtors/${r.id}`)).body.stage).toBe('ready_for_induction');
-      const back = await c.post(TARP, `/realtors/${r.id}/checklist/doc_id`, { done: false });
+      const back = await c.post(TARP, `/realtors/${r.id}/checklist/documents_verification`, { done: false });
       expect(back.body.stage).toBe('onboarding');
       expect((await c.post(TARP, `/realtors/${r.id}/checklist/not_an_item`, {})).status).toBe(400);
     });

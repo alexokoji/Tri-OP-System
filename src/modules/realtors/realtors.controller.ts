@@ -30,7 +30,7 @@ class CampaignPatchDto extends createZodDto(z.object({
 }).partial()) {}
 class EventDto extends createZodDto(z.object({
   kind: z.enum(['onboarding_session', 'cbt', 'site_tour']), title: z.string().min(2), starts_at: z.string().datetime(), ends_at: z.string().datetime().optional(),
-  location: z.string().optional(), batch: z.string().optional(),
+  location: z.string().optional(), batch: z.string().optional(), cbt_no: z.number().int().min(1).max(3).optional(),
 })) {}
 class InviteDto extends createZodDto(z.object({ realtor_ids: z.array(z.string().uuid()).optional(), batch: z.string().optional(), stage: z.string().optional() })) {}
 class AttendanceDto extends createZodDto(z.object({ attendance: z.array(z.object({ realtor_id: z.string().uuid(), attended: z.boolean() })).min(1) })) {}

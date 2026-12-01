@@ -8,18 +8,18 @@ import { NotificationsService } from '../../platform/notifications/notifications
 import { OutboxService } from '../../platform/outbox/outbox.service';
 
 export const ONBOARDING_ITEMS = [
-  { key: 'form_b', name: 'Form B' },
   { key: 'physical_onboarding', name: 'Physical onboarding' },
-  { key: 'cbt', name: 'CBT' },
-  { key: 'online_cbt', name: 'Online CBT' },
-  { key: 'site_tour', name: 'Site tour or inspection' },
+  { key: 'form_b', name: 'Form B' },
+  { key: 'cbt_1', name: 'CBT #1' },
+  { key: 'cbt_2', name: 'CBT #2' },
+  { key: 'cbt_3', name: 'CBT #3' },
+  { key: 'site_tour', name: 'Site tour' },
+  { key: 'documents_verification', name: 'Documents verification' },
   { key: 'form_c', name: 'Form C' },
-  { key: 'doc_photo', name: 'Document: photo' },
-  { key: 'doc_id', name: 'Document: ID' },
-  { key: 'doc_address', name: 'Document: proof of address' },
 ];
 const PIPELINE = ['entry_registered', 'onboarding', 'ready_for_induction'];
-const EVENT_ITEM: Record<string, string> = { onboarding_session: 'physical_onboarding', cbt: 'cbt', site_tour: 'site_tour' };
+/** The checklist item an event ticks: a CBT event says which of the three CBTs it is. */
+const eventItem = (e: { kind: string; cbt_no?: number | null }) => e.kind === 'cbt' ? `cbt_${e.cbt_no ?? 1}` : e.kind === 'onboarding_session' ? 'physical_onboarding' : 'site_tour';
 
 export interface SourceInput { referral_code?: string; campaign_slug?: string; walk_in?: boolean; received_by?: string }
 export interface ResolvedSource {
@@ -299,9 +299,9 @@ export class RealtorsService implements OnModuleInit {
 
   // ───────── Events, invitations, attendance, reminders ─────────
 
-  async createEvent(input: { kind: string; title: string; starts_at: string; ends_at?: string; location?: string; batch?: string }, actorId: string) {
-    const e = await this.db.one(`INSERT INTO realtor_events (company_id, kind, title, starts_at, ends_at, location, batch, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [this.db.companyId, input.kind, input.title, input.starts_at, input.ends_at ?? null, input.location ?? null, input.batch ?? null, actorId]);
+  async createEvent(input: { kind: string; title: string; starts_at: string; ends_at?: string; location?: string; batch?: string; cbt_no?: number }, actorId: string) {
+    const e = await this.db.one(`INSERT INTO realtor_events (company_id, kind, title, starts_at, ends_at, location, batch, created_by, cbt_no) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [this.db.companyId, input.kind, input.title, input.starts_at, input.ends_at ?? null, input.location ?? null, input.batch ?? null, actorId, input.kind === 'cbt' ? input.cbt_no ?? 1 : null]);
     if (input.batch) await this.invite(e.id, { batch: input.batch });
     return e;
   }
@@ -365,10 +365,10 @@ export class RealtorsService implements OnModuleInit {
       const u = await this.db.query(`UPDATE realtor_event_invites SET status = $3 WHERE event_id = $1 AND realtor_id = $2`, [eventId, a.realtor_id, a.attended ? 'attended' : 'absent']);
       if (!u.rowCount) throw new BadRequestException(`Realtor ${a.realtor_id} was not invited to this event`);
       if (a.attended) {
-        const done = await this.db.one(`SELECT done_on FROM onboarding_items WHERE realtor_id = $1 AND item_key = $2`, [a.realtor_id, EVENT_ITEM[e.kind]]);
+        const done = await this.db.one(`SELECT done_on FROM onboarding_items WHERE realtor_id = $1 AND item_key = $2`, [a.realtor_id, eventItem(e)]);
         const stage = (await this.db.one(`SELECT stage, induction_requested_at FROM realtors WHERE id = $1`, [a.realtor_id]))!;
         if (!done?.done_on && PIPELINE.includes(stage.stage) && !stage.induction_requested_at) {
-          await this.setItem(a.realtor_id, EVENT_ITEM[e.kind], true, { done_on: new Date(e.starts_at).toISOString().slice(0, 10), note: `Attended: ${e.title}` }, actorId);
+          await this.setItem(a.realtor_id, eventItem(e), true, { done_on: new Date(e.starts_at).toISOString().slice(0, 10), note: `Attended: ${e.title}` }, actorId);
           ticked++;
         }
       }

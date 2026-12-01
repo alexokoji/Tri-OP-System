@@ -77,6 +77,15 @@ export class FilesService {
     return { data, name: r.name as string, contentType: r.content_type as string };
   }
 
+  /** For a public page that sends people to a file kept with one record (a published form's brochure): only that record's own file. */
+  async downloadOwned(id: string, ownerType: string, ownerId: string) {
+    const r = await this.row(id);
+    if (r.owner_type !== ownerType || r.owner_id !== ownerId) throw new NotFoundException('File not found');
+    let data: Buffer;
+    try { data = await this.storage.provider.get(r.storage_key); } catch (e) { if (e instanceof StorageNotFound) throw new NotFoundException('The stored file is missing'); throw e; }
+    return { data, name: r.name as string, contentType: r.content_type as string };
+  }
+
   async download(user: AuthUser, id: string) {
     const r = await this.row(id);
     if (!(await this.canOpen(user, r))) throw new NotFoundException('File not found');
