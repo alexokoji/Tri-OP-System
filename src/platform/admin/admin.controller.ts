@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, ForbiddenException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { randomBytes } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
@@ -69,7 +69,7 @@ export class AdminController {
   @Get('users') @Can('admin', 'manage_users')
   async users() {
     return { data: await this.db.rows(
-      `SELECT u.id, u.email, u.full_name, u.phone, u.status, u.department_id, u.line_manager_id, u.totp_enabled, u.expires_at, u.created_at,
+      `SELECT u.id, u.email, u.full_name, u.phone, u.status, u.department_id, u.line_manager_id, u.totp_enabled, u.expires_at, u.created_at, u.is_root_admin,
               coalesce(array_agg(r.key) FILTER (WHERE r.key IS NOT NULL), '{}') AS roles
          FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id LEFT JOIN roles r ON r.id = ur.role_id WHERE NOT u.is_service GROUP BY u.id ORDER BY u.full_name`) };
   }
@@ -92,8 +92,9 @@ export class AdminController {
 
   @Patch('users/:id') @Can('admin', 'manage_users')
   async patchUser(@Param('id') id: string, @Body() dto: UserPatchDto) {
-    const before = await this.db.one(`SELECT id, email, full_name, status, department_id, line_manager_id FROM users WHERE id = $1`, [id]);
+    const before = await this.db.one(`SELECT id, email, full_name, status, department_id, line_manager_id, is_root_admin FROM users WHERE id = $1`, [id]);
     if (!before) throw new NotFoundException('User not found');
+    if (before.is_root_admin && id !== this.db.userId && (dto.status === 'disabled' || (dto.role_keys && !dto.role_keys.includes('super_admin')))) throw new ConflictException('The main administrator cannot be disabled or lose the Super Admin role');
     const { role_keys, ...cols } = dto;
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(cols)) { if (v !== undefined) { p.push(v); sets.push(`${k} = $${p.length}`); } }
@@ -111,8 +112,9 @@ export class AdminController {
   @Patch('users/:id/password') @Can('admin', 'manage_users') @NoTx()
   async resetUserPassword(@Param('id') id: string, @Body() dto: UserPasswordDto, @CurrentUser() actor: AuthUser) {
     if (id === actor.id) throw new ConflictException('Use your personal password settings to change your own password');
-    const user = (await this.db.system(`SELECT id, email, is_service FROM users WHERE id = $1 AND company_id = $2`, [id, actor.companyId])).rows[0];
+    const user = (await this.db.system(`SELECT id, email, is_service, is_root_admin FROM users WHERE id = $1 AND company_id = $2`, [id, actor.companyId])).rows[0];
     if (!user || user.is_service) throw new NotFoundException('User not found');
+    if (user.is_root_admin) throw new ForbiddenException('The main administrator\'s password can only be changed by that person, in their own settings');
     const problem = passwordProblem(dto.password);
     if (problem) throw new BadRequestException(problem);
     await this.db.system(`UPDATE users SET password_hash = $3, failed_logins = 0, locked_until = NULL WHERE id = $1 AND company_id = $2`, [id, actor.companyId, await hashPassword(dto.password)]);
@@ -124,8 +126,9 @@ export class AdminController {
   @Delete('users/:id') @Can('admin', 'manage_users')
   async deleteUser(@Param('id') id: string, @CurrentUser() actor: AuthUser) {
     if (id === actor.id) throw new ConflictException('You cannot delete your own account');
-    const user = await this.db.one(`SELECT id, email, full_name, is_service FROM users WHERE id = $1`, [id]);
+    const user = await this.db.one(`SELECT id, email, full_name, is_service, is_root_admin FROM users WHERE id = $1`, [id]);
     if (!user || user.is_service) throw new NotFoundException('User not found');
+    if (user.is_root_admin) throw new ConflictException('This is the main administrator account and can never be deleted');
     await this.db.query(`UPDATE users SET line_manager_id = NULL WHERE line_manager_id = $1`, [id]);
     await this.db.query(`UPDATE departments SET head_user_id = NULL WHERE head_user_id = $1`, [id]);
     const removed = await this.db.attempt(() => this.db.query(`DELETE FROM users WHERE id = $1`, [id]));

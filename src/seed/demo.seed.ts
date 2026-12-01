@@ -85,6 +85,7 @@ export async function seedDemo(app: INestApplication) {
         `INSERT INTO users (company_id, email, full_name, password_hash, department_id, line_manager_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
         [co.id, u.email, u.name, pw, u.dept ? depts[u.dept] : null, u.manager ? ids[u.manager] : null, u.role === 'auditor' ? new Date(Date.now() + 90 * 864e5).toISOString() : null]);
       ids[u.email] = row!.id;
+      if (u.email === 'admin@triconna.demo') await db.query(`UPDATE users SET is_root_admin = true WHERE id = $1`, [row!.id]);
       await db.query(`INSERT INTO user_roles (user_id, role_id, company_id) SELECT $1, id, $2 FROM roles WHERE key = $3`, [row!.id, co.id, u.role]);
     }
     for (const [dept, head] of [['Sales', 'hod.sales'], ['Customer Experience', 'cxlead'], ['HR', 'hr'], ['Realtors Development', 'rd.manager'], ['Operations', 'pm'], ['Finance', 'finance1']]) {

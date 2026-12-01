@@ -41,6 +41,7 @@ export async function firstInstall(db: DbService, provisioning: ProvisioningServ
     const u = await db.one(`INSERT INTO users (company_id, email, full_name, password_hash) VALUES ($1,$2,$3,$4) RETURNING id, email, full_name`, [co.id, a.adminEmail, a.adminName, hash]);
     const n = await db.query(`INSERT INTO user_roles (user_id, role_id, company_id) SELECT $1, id, $2 FROM roles WHERE key = 'super_admin'`, [u!.id, co.id]);
     if (!n.rowCount) throw new Error('The super_admin role was not created');
+    await db.query(`UPDATE users SET is_root_admin = true WHERE id = $1`, [u!.id]);          // the main administrator: cannot be deleted, and the only one who can delete other users for good
     await audit.record({ action: 'system.first_install', entity: 'company', entityId: co.id, after: { company: co.code, admin: u!.email } });
     return u!;
   });

@@ -8,7 +8,7 @@ COLL.adminUsers = async () => {
   const rname = k => DB.get('roles', k)?.name || capWords(k);
   return rows.map(u => ({ id: u.id, name: u.full_name, email: u.email, phone: u.phone || '', status: u.status, off: u.status !== 'active', deptId: u.department_id || '', dept: DB.get('depts', u.department_id)?.name || '',
     manager: u.line_manager_id || '', totp: !!u.totp_enabled, expires: day(u.expires_at), roles: u.roles || [], role: screenRole(u.roles), roleKey: ROLE_RANK.find(r => (u.roles || []).includes(r)) || (u.roles || [])[0] || '',
-    roleLabel: (u.roles || []).map(rname).join(', ') || 'No role', tfaRequired: (u.roles || []).some(k => DB.get('roles', k)?.tfa), created: ms(u.created_at) }));
+    roleLabel: (u.roles || []).map(rname).join(', ') || 'No role', tfaRequired: (u.roles || []).some(k => DB.get('roles', k)?.tfa), isRoot: !!u.is_root_admin, created: ms(u.created_at) }));
 };
 /* Roles with their permission grants (GET /admin/roles) and the permissions catalog */
 COLL.adminRoles = async () => perm('admin', 'manage_roles') ? (await API.list('/admin/roles')).map(r => ({ id: r.id, key: r.key, name: r.name, description: r.description || '', tfa: !!r.requires_mfa, groupWide: !!r.group_wide, system: !!r.is_system, users: r.users, permissions: r.permissions || [] })) : [];
