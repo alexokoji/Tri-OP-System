@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ForbiddenException, Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -29,8 +29,13 @@ export class PlotRequestsController {
 
   private scope(u: AuthUser, action = 'view') { return this.policy.scopeSql(u, this.policy.require(u, 'plot_requests', action), 's.officer_id', 1); }
 
-  @Post('sales/:id/requests') @Can('plot_requests', 'create')
-  async create(@Param('id') id: string, @Body() dto: RequestDto, @CurrentUser() u: AuthUser) { await this.svc.assertSale(id, this.scope(u, 'create')); return this.svc.create(id, dto as any, u); }
+  /** Sales raise any of the three. Finance may only ask for a revocation with its refund (specification 10.4: refunds and cancellations, from the contract). */
+  @Post('sales/:id/requests') @Can('plot_requests', 'view')
+  async create(@Param('id') id: string, @Body() dto: RequestDto, @CurrentUser() u: AuthUser) {
+    const action = this.policy.can(u, 'plot_requests', 'create') ? 'create' : (dto.type === 'revocation' && this.policy.can(u, 'plot_requests', 'refund')) ? 'refund' : null;
+    if (!action) throw new ForbiddenException('Missing permission plot_requests.create');
+    await this.svc.assertSale(id, this.scope(u, action)); return this.svc.create(id, dto as any, u);
+  }
 
   @Get('sale-requests') @Can('plot_requests', 'view')
   async list(@Query() q: { sale_id?: string; status?: string; type?: string }, @CurrentUser() u: AuthUser) { return { data: await this.svc.list(q, this.scope(u)) }; }

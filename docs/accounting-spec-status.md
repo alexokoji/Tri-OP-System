@@ -93,6 +93,16 @@ Not done, on purpose or for lack of data: a net-salary bank upload file (the sys
 
 Not changed: Liability and Equity accounts can no longer be added from the form (they are not in the type list you gave), but the ones already in the chart stay and can be edited.
 
+## Alignment pass against the PDF, wording and layout (built)
+
+- **Payables** has the PDF's four sub-pages: Suppliers, Bills, Payments, Aging. "Vendor" is now "Supplier" everywhere in Accounting. Client invoices no longer sit on this page (they are under Receivables, Invoices).
+- **Assets** has two sub-pages: Assets (the overview of every asset group) and Fixed Assets (the register, Run depreciation with month, preview and post, Dispose).
+- **Bank** opens on the balances table of 11.2 with the As-at date and the buttons Record payment, Record receipt, Transfer and Upload statement. Clicking a bank opens that bank's own page: balance, money in and out this month, its ledger lines, its statement lines, and Reconcile, Upload statement and Cash book. The reconcile screen buttons read Match, Create, Transfer, Skip, Finish. The payment form has a Department on each line.
+- **Receivables** sub-pages are exactly Clients, Sales contracts, Invoices, Receipts, Aging. Statement of Account opens from a client or a contract, and is also in Reports under Clients. Refund or cancellation is on the contract.
+- **Journals**: the list reads Number, Date, Description, Debit, Credit, Created by, Status, and filters by status, dates and created by. The form follows 7.2: Date, Description, Reference, lines (Account, Line description, Debit, Credit, Estate, Department), totals bar, Type, Attachments.
+- **Payroll Journal** list shows staff, gross, PAYE, employee pension, employer pension, other deductions and net pay.
+- **Page header** no longer says "double-entry ledger". The Equity page is the table of 15.1 without extra cards.
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

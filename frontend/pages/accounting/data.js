@@ -4,7 +4,7 @@
 /* People who keep the asset register (HR, property) see the Accounting area for the Fixed assets tab only. */
 if (MOD_PERMS.accounting.indexOf('assets') < 0) MOD_PERMS.accounting.push('assets');
 /* Approval requests raised here, and the records to reload after they are decided */
-Object.assign(APPROVAL_LABEL, { vendor: 'New vendor', vendor_bill: 'Vendor bill', payroll_journal: 'Payroll journal', period_reopen: 'Period reopen' });
+Object.assign(APPROVAL_LABEL, { vendor: 'New vendor', vendor_bill: 'Supplier bill', payroll_journal: 'Payroll journal', period_reopen: 'Period reopen' });
 if (typeof APPR_COLL !== 'undefined') Object.assign(APPR_COLL, { vendor: 'vendors', vendor_bill: 'bills', payroll_journal: 'payrollJournals', period_reopen: 'periods' });
 
 COLL.accounts = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/accounts')).map(a => ({ id: a.id, code: a.code, name: a.name, type: a.type, active: a.active }));
@@ -125,7 +125,7 @@ NEEDS.accounting = (parts) => {
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy()), 'alTaxCodes', 'accSubTypes'] : [], {
-    journals: ['approvals', 'recurring', 'estates', 'depts'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
+    journals: ['approvals', 'recurring', 'estates', 'depts'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : parts[1] === 'acct' && parts[2] ? [bankLedgerColl(parts[2])].concat(tbNeeds()) : tbNeeds()),
     statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub), 'estates', 'depts'] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts', 'itEst'].concat(alNeeds('tax')),
     assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);

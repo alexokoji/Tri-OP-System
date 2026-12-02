@@ -196,4 +196,14 @@ describe('Accounting specification details', () => {
     expect((await c.get(SALES, `/accounting/receivables/contracts/${withPlan.id}/schedule`)).status).toBe(403);
     expect((await c.get(FIN1, '/accounting/receivables/contracts/00000000-0000-4000-8000-000000000000/schedule')).status).toBe(404);
   });
+
+  it('lets Finance ask for a refund and cancellation from the contract, but not a transfer', async () => {
+    const sale = (await c.get(FIN1, '/accounting/receivables/contracts')).body.data.find((x: any) => ['active', 'completed'].includes(x.status) && x.paid_kobo > 0);
+    const other = (await c.get(FIN1, '/accounting/receivables/contracts')).body.data.find((x: any) => x.client_id !== sale.client_id);
+    expect((await c.post(FIN1, `/sales/${sale.id}/requests`, { type: 'transfer', to_client_id: other.client_id, reason: 'Sold on' })).status).toBe(403);
+    const r = await c.post(FIN1, `/sales/${sale.id}/requests`, { type: 'revocation', reason: 'Client asked to cancel', charges_kobo: N(100) });
+    expect(r.status).toBe(201); expect(r.body.type).toBe('revocation');
+    expect((await c.get(FIN1, '/sale-requests')).body.data.some((x: any) => x.id === r.body.id)).toBe(true);
+    expect((await c.post(STAFF, `/sales/${sale.id}/requests`, { type: 'revocation', reason: 'No' })).status).toBe(403);
+  });
 });

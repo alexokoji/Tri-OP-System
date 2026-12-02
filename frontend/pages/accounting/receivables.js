@@ -1,7 +1,9 @@
 'use strict';
 /* Receivables (specification section 10): clients, sales contracts and their instalment schedule, invoices, receipts, refunds, the statement of account (20.7) and the aging (20.8). Contracts are made in Sales & CRM and Tri-Pay; a client's statement is also on their profile in Customer Experience. */
 
-const RV_SUBS = [{ k: 'clients', l: 'Clients' }, { k: 'contracts', l: 'Sales contracts' }, { k: 'invoices', l: 'Invoices' }, { k: 'receipts', l: 'Receipts' }, { k: 'refunds', l: 'Refunds' }, { k: 'statement', l: 'Statement of account' }, { k: 'aging', l: 'Aging' }];
+/* The sub-pages of specification 10: Clients, Sales contracts, Invoices, Receipts, Aging. A client's statement of account opens from the client (Clients, then the client, then Statement); it is also in Reports. */
+const RV_SUBS = [{ k: 'clients', l: 'Clients' }, { k: 'contracts', l: 'Sales contracts' }, { k: 'invoices', l: 'Invoices' }, { k: 'receipts', l: 'Receipts' }, { k: 'aging', l: 'Aging' }];
+const RV_PAGES = RV_SUBS.concat([{ k: 'statement', l: 'Statement of account' }]);
 const rvUI = () => (UI.rv = UI.rv || { clientId: '', saleId: '', from: '', to: today(), asAt: today() });
 
 COLL.rvSettings = async () => !perm('accounting', 'view') ? [] : [{ id: 'rvs', ...(await API.get('/accounting/receivables/settings')) }];
@@ -10,17 +12,17 @@ COLL.rvContracts = async () => !perm('accounting', 'view') ? [] : (await API.get
   receivable: naira(c.receivable_kobo), recognised: !!c.recognised_at, recognisedAt: c.recognised_at ? day(c.recognised_at) : '', pct: c.commission_pct == null ? null : Number(c.commission_pct), accrued: naira(c.commission_accrued_kobo), cost: c.cost_kobo == null ? null : naira(c.cost_kobo), date: day(c.created_at), created: ms(c.created_at) }));
 COLL.rvReceipts = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/receivables/receipts')).data.map(r => ({
   id: r.id, no: r.receipt_ref || r.external_ref, saleNo: r.sale_no, saleId: r.sale_id, client: r.client_name, amount: naira(r.amount_kobo), channel: r.channel, status: r.status, date: r.paid_on ? day(r.paid_on) : day(r.confirmed_at || new Date().toISOString()), bank: r.bank_name ? r.bank_code + ' · ' + r.bank_name : (r.bank_code || ''), ref: r.bank_reference || '', deposit: !!r.held_as_deposit }));
-const rvSub = parts => RV_SUBS.some(s => s.k === parts) ? parts : 'clients';
+const rvSub = parts => RV_PAGES.some(s => s.k === parts) ? parts : 'clients';
 function rvStatementColl() { const u = rvUI(); return accSpecColl('rvst:' + [u.clientId, u.saleId, u.from, u.to].join(':'), '/accounting/receivables/statement', { client_id: u.clientId || undefined, sale_id: u.saleId || undefined, from: u.from || undefined, to: u.to || undefined }); }
 const rvAgingColl = () => accSpecColl('rvag:' + rvUI().asAt, '/accounting/receivables/aging', { as_at: rvUI().asAt });
 function rvNeeds(sub) {
   const u = rvUI(); sub = rvSub(sub);
   const base = ['rvSettings', 'rvContracts', accChartColl(accFy())];
   if (sub === 'receipts') return base.concat('rvReceipts');
-  if (sub === 'clients' || sub === 'contracts') return base;
+  if (sub === 'clients') return base;
+  if (sub === 'contracts') return base.concat(['sales', 'saleRequests', 'bankAccts', 'clients']);
   if (sub === 'statement' && u.clientId) return base.concat(rvStatementColl());
   if (sub === 'invoices') return base.concat(['invoices', 'approvals', 'alTaxCodes']);
-  if (sub === 'refunds') return base.concat(['saleRequests', 'sales', 'clients']);
   if (sub === 'aging') return base.concat(rvAgingColl());
   return base;
 }
@@ -29,8 +31,8 @@ const rvStatus = c => !['active', 'completed'].includes(c.status) ? spill(c.stat
 function rvPage(sub) {
   sub = rvSub(sub); const S = DB.get('rvSettings', 'rvs');
   const note = S ? `<div class="alert info" style="margin-bottom:12px">${icon('scale', 'sm')}<span>A sale becomes income <b>${esc(S.label.toLowerCase())}</b>. Until then, money the client pays is held as a customer deposit (2030): <b>${money(naira(S.deposits_held_kobo))}</b> across ${S.unrecognised_sales} sale${S.unrecognised_sales === 1 ? '' : 's'}. ${perm('accounting', 'close') ? `<button class="btn sm" data-act="rv.mode" style="margin-left:8px">Change</button>` : ''}</span></div>` : '';
-  const body = { clients: rvClients, contracts: rvContracts, invoices: rvInvoices, receipts: rvReceipts, refunds: rvRefunds, statement: rvStatement, aging: rvAging }[sub]();
-  return note + `<div class="fx-seg">${seg(RV_SUBS, sub, { base: 'accounting/receivables' })}</div>` + body;
+  const body = (sub === 'statement' ? '<p class="small" style="margin-bottom:8px"><a href="#/accounting/receivables/clients">← Back to the clients</a></p>' : '') + { clients: rvClients, contracts: rvContracts, invoices: rvInvoices, receipts: rvReceipts, statement: rvStatement, aging: rvAging }[sub]();
+  return note + `<div class="fx-seg">${seg(RV_SUBS, sub === 'statement' ? '' : sub, { base: 'accounting/receivables' })}</div>` + body;
 }
 
 ACT['rv.mode'] = () => { const S = DB.get('rvSettings', 'rvs'); openForm({ title: 'When is a sale income?', submit: 'Save', fields: [{ n: 'mode', l: 'A sale becomes income', t: 'select', req: true, blank: false, o: S.options.map(o => [o.value, o.label]), v: S.sale_recognition }, { n: 'h', t: 'html', html: () => '<p class="small muted">Until then, money a client pays is a customer deposit (2030), a liability: the company still owes them a plot. This applies to sales made from now on; sales already recognised stay as they are.</p>' }],
@@ -62,13 +64,12 @@ function openRvClient(id) {
 /* ---------- invoices for one-off charges (documentation fee, survey fee, rent): the same invoices as in Finance ---------- */
 function rvInvoices() { return perm('invoices', 'view') ? finInvoices() : emptyState('You do not have access to invoices.', 'receipt'); }
 
-/* ---------- refunds and cancellations: asked for on the sale in Sales & CRM, approved, then paid; listed here so Finance sees what is owed back ---------- */
-function rvRefunds() {
-  const sales = DB.q('sales'); const rows = () => DB.q('saleRequests').filter(r => r.type === 'revocation').map(r => { const s = sales.find(x => x.id === r.saleId) || {}; return { ...r, saleNo: s.no || '', client: s.clientId ? ((DB.get('clients', s.clientId) || {}).name || '') : '' }; });
-  return fxTable({ id: 'rvrefunds', title: 'Refunds and cancellations', rows, ph: 'Search refunds', sort: { k: 'ts', dir: -1 },
-    filters: [{ k: 'status', l: 'Status', o: [...new Set(DB.q('saleRequests').filter(r => r.type === 'revocation').map(r => r.status))], get: r => r.status }],
-    cols: [{ k: 'no', l: 'Request' }, { k: 'sale', l: 'Sale', r: r => `<div class="cellmain"><b>${esc(r.saleNo)}</b><span>${esc(r.client)}</span></div>`, x: r => r.saleNo }, { k: 'reason', l: 'Reason', r: r => esc(r.reason || '') }, { k: 'refund', l: 'Refund to client', num: true, r: r => money(r.refund), x: r => r.refund }, { k: 'charges', l: 'Charges kept', num: true, r: r => r.charges ? money(r.charges) : '–', x: r => r.charges || 0 }, { k: 'ts', l: 'Asked', r: r => fmtDate(day(r.ts)), sv: r => r.ts }, { k: 'status', l: 'Status', r: r => spill(capWords(String(r.status).replace(/_/g, ' '))), x: r => r.status }],
-    empty: 'No sale has been cancelled or revoked yet.' }, { ic: 'receipt', pill: fxCount(rows().length, 'request', 'requests') }) + '<p class="small muted" style="margin-top:8px">A refund is asked for on the sale in Sales & CRM: the amount paid less the charges the contract allows. The Operations Director approves it, then Finance pays it from the bank chosen there.</p>';
+/* Refunds and cancellations (10.4), per contract: the refund is what was paid less the charges the contract allows; the Operations Director approves it, then it is paid. */
+function rvFillRefunds(id) {
+  const slot = document.getElementById('rv-refunds'); if (!slot) return;
+  const reqs = DB.q('saleRequests').filter(r => r.saleId === id && r.type === 'revocation');
+  const c = DB.get('rvContracts', id); const live = c && ['active', 'completed'].includes(c.status); const open = reqs.some(r => r.status === 'pending');
+  slot.innerHTML = reqs.length || (live && (perm('plot_requests', 'create') || perm('plot_requests', 'refund'))) ? `<h4>Refund or cancellation</h4>${reqs.map(r => `<div class="row" style="justify-content:space-between;gap:10px;padding:6px 0"><span>${esc(r.no)} · refund ${money(r.refund)}${r.charges ? ' · charges kept ' + money(r.charges) : ''}<div class="small muted">${esc(r.reason || '')}</div></span>${spill(capWords(String(r.status).replace(/_/g, ' ')))}</div>`).join('')}${live && !open && (perm('plot_requests', 'create') || perm('plot_requests', 'refund')) ? `<button class="btn sm" data-act="sale.revoke" data-id="${esc(id)}">Cancel the contract and refund</button>` : ''}` : '';
 }
 
 /* ---------- contracts ---------- */
@@ -86,10 +87,10 @@ function openContract(id) {
   openDrawer(() => {
     const c = DB.get('rvContracts', id); if (!c) return null; const live = ['active', 'completed'].includes(c.status);
     return { title: esc(c.no) + ' · ' + esc(c.client), body: `<div class="row" style="margin-bottom:12px">${rvStatus(c)}</div>${kv([['Plot', esc(c.plot)], ['Price', `<b>${money(c.price)}</b>`], ['Received', money(c.paid)], c.held ? ['Held as customer deposit (2030)', money(c.held)] : null, c.recognised ? ['Owed by the client (1100)', money(c.receivable)] : null, c.recognised ? ['Recognised', fmtDate(c.recognisedAt)] : null, ['Plot cost', c.cost == null ? '<span class="muted">not set</span>' : money(c.cost)], ['Realtor commission', c.pct == null ? '<span class="muted">not set</span>' : c.pct + '%' + (c.accrued ? ' · ' + money(c.accrued) + ' accrued' : '')]])}
-      ${!c.recognised && live ? `<div class="alert info" style="margin-top:12px"><span>Allocating records the sale: deposits held become sales income, the unpaid balance becomes what the client owes, the plot's cost moves to cost of sales${c.pct ? ' and the ' + c.pct + '% commission is accrued' : ''}.</span></div>` : ''}<div class="sec" id="rv-sched"><h4>Instalment schedule</h4><p class="small muted">Loading…</p></div>`,
+      ${!c.recognised && live ? `<div class="alert info" style="margin-top:12px"><span>Allocating records the sale: deposits held become sales income, the unpaid balance becomes what the client owes, the plot's cost moves to cost of sales${c.pct ? ' and the ' + c.pct + '% commission is accrued' : ''}.</span></div>` : ''}<div class="sec" id="rv-refunds"></div><div class="sec" id="rv-sched"><h4>Instalment schedule</h4><p class="small muted">Loading…</p></div>`,
       foot: (!c.recognised && live && accCan('post') ? `<button class="btn primary" data-act="rv.allocate" data-id="${id}">Allocate and record the sale</button>` : '') + (accCan('post') && !c.accrued && live ? `<button class="btn" data-act="rv.terms" data-id="${id}">Commission %</button>` : '') + `<button class="btn" data-act="rv.stmt" data-id="${id}">Statement</button>` };
   }, { wide: true });
-  rvLoadSchedule(id);
+  rvLoadSchedule(id); setTimeout(() => rvFillRefunds(id), 0);
 }
 /* the instalment schedule (specification 10.1), loaded when the contract opens */
 async function rvLoadSchedule(id) {

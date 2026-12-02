@@ -4,10 +4,13 @@ const ASSET_CATS = ['Vehicle', 'Equipment', 'IT equipment', 'Furniture', 'Proper
 const ASSET_RELOAD = ['assets', 'assetSummary', 'journals', 'bankAccts'];
 const ASSET_FUNDING = [['bank', 'Paid from a bank account'], ['payable', 'Owed to the supplier (accounts payable)'], ['opening', 'Brought in with opening balances'], ['none', 'Already on the books (register only)']];
 const yearsLabel = m => m % 12 === 0 ? (m / 12) + ' yr' : m + ' mo';
+/* Assets (specification 12): the overview of every asset group, then the Fixed Assets register with Run depreciation and Dispose. */
+const ASSET_SUBS = [{ k: 'overview', l: 'Assets' }, { k: 'fixed', l: 'Fixed Assets' }];
+function accAssetsPage(sub) { sub = sub === 'fixed' ? 'fixed' : 'overview'; return `<div class="fx-seg">${seg(ASSET_SUBS, sub, { base: 'accounting/assets' })}</div>` + (sub === 'fixed' ? accAssets() : alAssetsOverview()); }
 function accAssets() {
   const s = DB.q('assetSummary')[0] || { active: 0, assigned: 0, cost: 0, nbv: 0, month: monthKey(today()), pending: 0, pendingAssets: 0, posted: [] };
   const manage = perm('assets', 'manage'), assign = perm('assets', 'assign'), post = accCan('post');
-  const tools = (post ? `<button class="btn sm" data-act="depr.post">Post depreciation</button>` : '') + (manage ? `<button class="btn sm primary" data-act="asset.new">${icon('plus', 'sm')} Add asset</button>` : '');
+  const tools = (post ? `<button class="btn sm" data-act="depr.post">Run depreciation</button>` : '') + (manage ? `<button class="btn sm primary" data-act="asset.new">${icon('plus', 'sm')} Add asset</button>` : '');
   const posted = s.posted.length ? 'Posted for ' + monthLabel(s.month) + ' (' + moneyShort(sum(s.posted, p => p.amount)) + ')' : 'Not yet posted for ' + monthLabel(s.month);
   return `<div class="grid g3 fx-tiles">${tile({ cls: 'lime', ic: 'layers', title: 'Cost', value: moneyShort(s.cost), sub: s.active + ' assets · ' + s.assigned + ' assigned to staff' })}${tile({ ic: 'trend', title: 'Net book value', value: moneyShort(s.nbv), sub: 'Accumulated depreciation ' + moneyShort(s.acc) })}${tile({ cls: 'dark', ic: 'calendar', title: 'Depreciation due this month', value: moneyShort(s.pending), sub: posted + (s.pendingAssets ? ' · ' + s.pendingAssets + ' assets to depreciate' : '') })}</div>` +
     (() => { const act = DB.q('assets').filter(a => a.status === 'active'); const cats = ASSET_CATS.map(c => ({ l: c, v: sum(act.filter(a => a.category === c), a => a.nbv) })).filter(x => x.v > 0).sort(by(x => x.v, -1)); const held = act.filter(a => a.assignedTo).length;
@@ -71,7 +74,7 @@ ACT['asset.dispose'] = el => {
 };
 ACT['depr.post'] = () => {
   const months = [0, 1, 2].map(i => monthKey(addMonths(monthKey(today()) + '-01', -i)));
-  openForm({ title: 'Post depreciation', submit: 'Preview', fields: [{ n: 'm', l: 'Month', t: 'select', req: true, blank: false, o: months.map(m => [m, monthLabel(m)]), v: months[0] }, { n: 'h', t: 'html', html: '<p class="small muted">Straight-line depreciation of every asset in use, posted as one journal dated at the end of the month. Months an asset missed are caught up.</p>' }],
+  openForm({ title: 'Run depreciation', submit: 'Preview', fields: [{ n: 'm', l: 'Month', t: 'select', req: true, blank: false, o: months.map(m => [m, monthLabel(m)]), v: months[0] }, { n: 'h', t: 'html', html: '<p class="small muted">Straight-line depreciation of every asset in use, posted as one journal dated at the end of the month. Months an asset missed are caught up.</p>' }],
     onSubmit: async v => {
       let pv; try { pv = await API.get('/accounting/asset-depreciation/preview', { month: v.m }); } catch (e) { return toast(e.message, 'bad'); }
       if (!pv.count) return toast(pv.posted.length ? 'Depreciation for ' + monthLabel(v.m) + ' has already been posted.' : 'No asset has depreciation to post for ' + monthLabel(v.m) + '.', 'warn');

@@ -6,7 +6,8 @@ const TB_PROOF_LABELS = [['invoice', 'Invoice'], ['receipt', 'Receipt'], ['pos_s
 const TB_ST = { pending: ['Awaiting approval', 'warn'], approved: ['Posted', 'ok'], rejected: ['Rejected', 'bad'], returned: ['Returned', 'bad'] };
 const tbGroups = { operations: 'Operations', development: 'Development', cash: 'Petty cash' };
 
-COLL.tbBalances = async () => !perm('accounting', 'view') ? [] : [{ id: 'tbb', ...(await API.get('/accounting/bank/balances')) }];
+COLL.tbBalances = async () => !perm('accounting', 'view') ? [] : [{ id: 'tbb', ...(await API.get('/accounting/bank/balances', UI.tbAsAt ? { as_at: UI.tbAsAt } : {})) }];
+ACT['tb.asat'] = el => { UI.tbAsAt = el.value || ''; DB.invalidate('tbBalances'); render(); };
 COLL.tbPayments = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/bank/payments')).data.map(p => ({
   id: p.id, no: p.payment_no, date: day(p.pay_date), bankCode: p.paid_from_code, bank: p.bank_name, group: p.bank_group, payee: p.payee, method: p.method, total: naira(p.total_kobo), wht: naira(p.wht_kobo), charge: naira(p.bank_charge_kobo),
   status: p.status, by: p.created_by_name, approvalId: p.approval_id || '', md: !!p.md_exception, proof: p.proof, created: ms(p.created_at) }));
@@ -15,7 +16,7 @@ COLL.tbTransfers = async () => !perm('accounting', 'view') ? [] : (await API.get
 COLL.tbMissing = async () => !perm('accounting', 'view') ? [] : [{ id: 'tbm', ...(await API.get('/accounting/bank/missing-proof')) }];
 if (typeof APPROVAL_LABEL !== 'undefined') Object.assign(APPROVAL_LABEL, { bank_payment: 'Bank payment', bank_payment_md: 'Bank payment (development bank, other use)', bank_transfer: 'Transfer between banks' });
 if (typeof APPR_COLL !== 'undefined') Object.assign(APPR_COLL, { bank_payment: 'tbPayments', bank_payment_md: 'tbPayments', bank_transfer: 'tbTransfers' });
-const tbNeeds = () => ['tbBalances', 'tbPayments', 'tbTransfers', 'tbMissing', 'approvals', 'rvContracts', accChartColl(accFy())];
+const tbNeeds = () => ['depts', 'tbBalances', 'tbPayments', 'tbTransfers', 'tbMissing', 'approvals', 'rvContracts', accChartColl(accFy())];
 const tbBanks = () => (DB.q(accChartColl(accFy())) || []).filter(a => a.sub_type === 'bank');
 const tbProofTag = p => p.proof && p.proof.missing && !['rejected', 'returned'].includes(p.status) ? ` <span class="pill bad" title="Needs ${esc(p.proof.required_text)}">Proof missing</span>` : '';
 
@@ -23,12 +24,12 @@ const tbProofTag = p => p.proof && p.proof.missing && !['rejected', 'returned'].
 function bankTreasury() {
   if (!perm('accounting', 'view')) return '';
   const B = DB.get('tbBalances', 'tbb'); if (!B) return '';
-  const row = a => `<tr class="clk" data-act="acc.ledger" data-id="${a.code}"><td>${a.code}</td><td>${esc(a.name)}</td><td class="num">${a.wrong_side ? `<span class="red">${xpMoney(a.ledger_kobo)}</span>` : xpMoney(a.ledger_kobo)}</td><td class="num">${a.statement_kobo == null ? '—' : xpMoney(a.statement_kobo)}</td><td class="num">${a.unmatched ? a.unmatched + (a.unmatched === 1 ? ' line' : ' lines') : (a.statement_kobo == null ? '' : '0')}</td><td>${a.last_reconciled ? fmtDate(a.last_reconciled) : '—'}</td></tr>`;
+  const row = a => `<tr class="clk" data-act="bank.open" data-id="${a.code}"><td>${a.code}</td><td>${esc(a.name)}</td><td class="num">${a.wrong_side ? `<span class="red">${xpMoney(a.ledger_kobo)}</span>` : xpMoney(a.ledger_kobo)}</td><td class="num">${a.statement_kobo == null ? '—' : xpMoney(a.statement_kobo)}</td><td class="num">${a.unmatched ? a.unmatched + (a.unmatched === 1 ? ' line' : ' lines') : (a.statement_kobo == null ? '' : '0')}</td><td>${a.last_reconciled ? fmtDate(a.last_reconciled) : '—'}</td></tr>`;
   const group = g => { const list = B.accounts.filter(a => a.group === g); if (!list.length) return ''; return `<tr><th colspan="6">${tbGroups[g].toUpperCase()}</th></tr>${list.map(row).join('')}<tr class="sub"><td colspan="2">${tbGroups[g]} total</td><td class="num">${xpMoney(list.reduce((s, a) => s + a.ledger_kobo, 0))}</td><td colspan="3"></td></tr>`; };
   const post = accCan('post');
-  const acts = post ? `<button class="btn sm primary" data-act="tb.pay">${icon('plus', 'sm')} Record payment</button><button class="btn sm" data-act="tb.receipt">${icon('plus', 'sm')} Record receipt</button><button class="btn sm" data-act="tb.transfer">Transfer</button>` : '';
-  const balances = `<section class="card" style="margin-bottom:14px"><div class="ch"><span class="ci">${icon('wallet')}</span><h3>Cash and bank balances</h3><span class="sp"></span>${acts}</div>
-    <p class="small muted" style="margin:0 0 8px">Balances are live from the ledger as at ${fmtDate(B.as_at)}. Statement is the last uploaded bank statement balance. Click an account to see its postings.</p>
+  const acts = `<label class="chip">As at <input type="date" value="${esc(B.as_at)}" max="${today()}" data-on="tb.asat" aria-label="As at"></label>` + (post ? `<button class="btn sm primary" data-act="tb.pay">${icon('plus', 'sm')} Record payment</button><button class="btn sm" data-act="tb.receipt">${icon('plus', 'sm')} Record receipt</button><button class="btn sm" data-act="tb.transfer">Transfer</button><button class="btn sm" data-act="bank.import">${icon('upload', 'sm')} Upload statement</button>` : '') + (accCan('view') ? `<button class="btn sm ghost" data-act="rules.open">Bank rules</button>` : '') + (post ? `<button class="btn sm ghost" data-act="bank.addacct">Bank account</button>` : '');
+  const balances = `<section class="card" style="margin-bottom:14px"><div class="ch"><span class="ci">${icon('wallet')}</span><h3>Bank accounts</h3><span class="sp"></span>${acts}</div>
+    <p class="small muted" style="margin:0 0 8px">Balances are live from the ledger as at ${fmtDate(B.as_at)}. Statement is the last uploaded bank statement balance. Click a bank to open its page.</p>
     <table class="tbl fx-rep"><thead><tr><th>Code</th><th>Account</th><th class="num">Ledger balance</th><th class="num">Statement</th><th class="num">Unmatched</th><th>Last reconciled</th></tr></thead><tbody>${group('operations')}${group('development')}${group('cash')}
     <tr class="sub"><th colspan="2">TOTAL CASH AND BANK</th><th class="num">${xpMoney(B.totals.all_kobo)}</th><th colspan="3"></th></tr></tbody></table>
     ${perm('accounting', 'close') ? `<p class="small muted" style="margin-top:8px">Development banks are for estate development only. Anything else is ${B.development_bank_rule === 'block' ? '<b>blocked</b>' : '<b>sent to the Managing Director</b>'}. <button class="btn sm ghost" data-act="tb.rule">Change</button></p>` : ''}</section>`;
@@ -47,7 +48,7 @@ ACT['tb.rule'] = () => { const B = DB.get('tbBalances', 'tbb'); openForm({ title
 
 /* ---------- record a payment ---------- */
 let PF = null;
-const pfBlank = () => ({ account_code: '6200', description: '', amount: '', vat: false, estate: '' });
+const pfBlank = () => ({ account_code: '6200', description: '', amount: '', vat: false, estate: '', dept: '' });
 function pfBody() {
   const banks = (DB.q(accChartColl(accFy())) || []).filter(a => ['bank', 'cash'].includes(a.sub_type)); const accts = (DB.q(accChartColl(accFy())) || []).filter(a => a.type === 'expense' || a.code === '1210'); const ests = DB.q('estates');
   const dev = (banks.find(b => b.code === PF.bank) || {}).bank_group === 'development'; const inp = 'style="border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:100%"';
@@ -57,7 +58,7 @@ function pfBody() {
   <div class="fgrid" style="margin-top:10px"><div class="fld"><label>Payee <span class="req">*</span></label><input data-pf="payee" value="${esc(PF.payee)}" placeholder="Supplier, staff or other" ${inp}></div><div class="fld"><label>Method</label><select data-pf="method" ${inp}>${opts(TB_METHODS, PF.method)}</select></div></div>
   <div class="fld" style="margin-top:10px"><label>Bank reference</label><input data-pf="ref" value="${esc(PF.ref)}" placeholder="The reference on the alert or transfer receipt" ${inp}></div>
   ${dev ? '<div class="alert info" style="margin-top:10px"><span>This is a development bank. Charge the payment to 1210 Estate Development in Progress and choose the estate.</span></div>' : ''}
-  <table class="tbl" style="margin-top:12px"><thead><tr><th>What was it for</th><th>Account</th><th class="num">Amount (₦)</th><th>Estate</th><th></th></tr></thead><tbody>${PF.lines.map((l, i) => `<tr><td><input data-pf="ldesc" data-i="${i}" value="${esc(l.description)}" ${inp}><label class="small"><input type="checkbox" data-pf="lvat" data-i="${i}" ${l.vat ? 'checked' : ''}> VAT included</label></td><td><select data-pf="lacct" data-i="${i}" ${inp}>${opts(accts.map(a => [a.code, a.code + ' · ' + a.name]), l.account_code)}</select></td><td><input type="number" min="0" step="0.01" data-pf="lamt" data-i="${i}" value="${l.amount}" style="text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:130px"></td><td><select data-pf="lest" data-i="${i}" ${inp}>${opts(ests.map(e => [e.id, e.name]), l.estate, 'None')}</select></td><td><button class="btn sm ghost" data-act="tb.pf.del" data-i="${i}" aria-label="Remove line">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table>
+  <table class="tbl" style="margin-top:12px"><thead><tr><th>What was it for</th><th>Account</th><th class="num">Amount (₦)</th><th>Estate</th><th>Department</th><th></th></tr></thead><tbody>${PF.lines.map((l, i) => `<tr><td><input data-pf="ldesc" data-i="${i}" value="${esc(l.description)}" ${inp}><label class="small"><input type="checkbox" data-pf="lvat" data-i="${i}" ${l.vat ? 'checked' : ''}> VAT included</label></td><td><select data-pf="lacct" data-i="${i}" ${inp}>${opts(accts.map(a => [a.code, a.code + ' · ' + a.name]), l.account_code)}</select></td><td><input type="number" min="0" step="0.01" data-pf="lamt" data-i="${i}" value="${l.amount}" style="text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:130px"></td><td><select data-pf="lest" data-i="${i}" ${inp}>${opts(ests.map(e => [e.id, e.name]), l.estate, 'None')}</select></td><td><select data-pf="ldept" data-i="${i}" ${inp}>${opts((DB.q('depts') || []).map(d => [d.id, d.name]), l.dept, 'None')}</select></td><td><button class="btn sm ghost" data-act="tb.pf.del" data-i="${i}" aria-label="Remove line">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table>
   <div class="row" style="margin-top:10px"><button class="btn sm" data-act="tb.pf.add">${icon('plus', 'sm')} Add line</button><span class="sp"></span><span id="pf-total" class="pill">Total: ${money(total)}${wht ? ' · WHT ' + money(wht) + ' · to the bank ' + money(total - wht) : ''}</span></div>
   <div class="fgrid" style="margin-top:10px"><div class="fld"><label>Withholding tax (%)</label><input type="number" min="0" max="100" step="0.01" data-pf="wht" value="${PF.wht}" placeholder="0" ${inp}></div><div class="fld"><label>Bank charge (₦)</label><input type="number" min="0" step="0.01" data-pf="charge" value="${PF.charge}" placeholder="Posted to 6800 Bank Charges" ${inp}></div></div>
   <div class="fgrid" style="margin-top:10px"><div class="fld"><label>Proof (needed to approve: ${need})</label><input type="file" accept="image/*,application/pdf" data-pf="file1"></div><div class="fld"><label>Label</label><select data-pf="label1" ${inp}>${opts(TB_PROOF_LABELS, PF.label1)}</select></div></div>
@@ -68,7 +69,7 @@ const pfFoot = () => '<button class="btn" data-act="ov.close">Cancel</button><bu
 const pfRepaint = () => { const e = OV.stack[OV.stack.length - 1]; paintOverlay(e, { title: 'Record payment', body: pfBody(), foot: pfFoot() }); };
 function pfRead(e) {
   const t = e.target, k = t.dataset && t.dataset.pf; if (!k || !PF) return;
-  const L = { ldesc: 'description', lamt: 'amount', lacct: 'account_code', lest: 'estate' };
+  const L = { ldesc: 'description', lamt: 'amount', lacct: 'account_code', lest: 'estate', ldept: 'dept' };
   if (k in L) PF.lines[+t.dataset.i][L[k]] = t.value; else if (k === 'lvat') PF.lines[+t.dataset.i].vat = t.checked; else if (k === 'file1' || k === 'file2') PF[k] = t.files[0] || null; else PF[k] = t.value;
   if (['bank', 'method'].includes(k)) pfRepaint();
   const el = $('#pf-total'); if (el) { const total = sum(PF.lines, l => Number(l.amount) || 0), wht = Math.round(total * (Number(PF.wht) || 0)) / 100; el.textContent = 'Total: ' + money(total) + (wht ? ' · WHT ' + money(wht) + ' · to the bank ' + money(total - wht) : ''); }
@@ -84,7 +85,7 @@ ACT['tb.pf.submit'] = () => {
   const lines = PF.lines.filter(l => Number(l.amount) > 0); if (!lines.length) return toast('Add at least one line with an amount.', 'warn');
   apiAct(async () => {
     const r = await API.post('/accounting/bank/payments', { paid_from_code: PF.bank, pay_date: PF.date, payee: PF.payee.trim(), method: PF.method, bank_reference: PF.ref || undefined, wht_pct: Number(PF.wht) || undefined, bank_charge_kobo: PF.charge ? kobo(PF.charge) : undefined,
-      lines: lines.map(l => ({ account_code: l.account_code, description: l.description || undefined, amount_kobo: kobo(l.amount), vat_included: !!l.vat, estate_id: l.estate || undefined })) });
+      lines: lines.map(l => ({ account_code: l.account_code, description: l.description || undefined, amount_kobo: kobo(l.amount), vat_included: !!l.vat, estate_id: l.estate || undefined, department_id: l.dept || undefined })) });
     for (const [f, lab] of [[PF.file1, PF.label1], [PF.file2, PF.label2]]) if (f) await API.post('/accounting/expenses/attachments', { doc_type: 'bank_payment', doc_id: r.id, file: await xpFile(f), label: lab });
     return r;
   }, { reload: ['tbPayments', 'tbMissing', 'approvals'], ok: r => 'Payment ' + (r && r.payment_no || '') + ' is waiting for approval' }).then(r => { if (r) closeAllOverlays(); });

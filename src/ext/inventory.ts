@@ -40,16 +40,16 @@ export const permissions: {
 } = {
   modules: {
     inspections: ['view', 'create', 'edit'],      // INV-09: book, move, cancel and record site inspections
-    plot_requests: ['view', 'create'],            // workflow 3: request a plot transfer, plan restructure or revocation (approval is decided in the approvals inbox)
+    plot_requests: ['view', 'create', 'refund'],  // workflow 3: request a plot transfer, plan restructure or revocation (approval is decided in the approvals inbox)
   },
   grants: {
-    super_admin: { inspections: ['view', 'create', 'edit'], plot_requests: ['view', 'create'] },
+    super_admin: { inspections: ['view', 'create', 'edit'], plot_requests: ['view', 'create', 'refund'] },
     group_executive: { inspections: ['view'], plot_requests: ['view'] },
     company_executive: { inspections: ['view'], plot_requests: ['view'] },
     operations_director: { inspections: ['view'], plot_requests: ['view'] },
     auditor: { inspections: ['view'], plot_requests: ['view'] },
     head_of_department: { inspections: ['view'] },
-    finance_officer: { plot_requests: ['view'] },                                     // revocations carry refunds that Finance pays and posts
+    finance_officer: { plot_requests: ['view', 'refund'] },                                  // revocations carry refunds that Finance asks for from the contract (Receivables), then pays and posts
     // Sales managers also delete leads and clients (soft delete). Module grants replace the role's list, so the existing actions are repeated.
     sales_manager: { crm: ['view', 'create', 'edit', 'delete', 'assign', 'convert', 'export'], inspections: ['view', 'create', 'edit'], plot_requests: ['view', 'create'] },
     sales_executive: { inspections: ['view', 'create', 'edit'], plot_requests: ['view'] },
