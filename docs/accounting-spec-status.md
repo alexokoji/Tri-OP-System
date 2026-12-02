@@ -89,6 +89,8 @@ Not done, on purpose or for lack of data: a net-salary bank upload file (the sys
 - **Requisitions**: What is it for is now the expense (an expense account's name) chosen from a list, with Add a new category on the form; optional detail after it. After approval the accountant can Put in progress (and back to Approved), Mark as disbursed, or Reject with a reason (a rejected requisition tells the staff member why). Once disbursed, Add proof of payment; the staff member and the accountant can both open it.
 - **Claims**: each line has a description (what the expense or purchase was), a category with a box to type a new one, and either an estate or a department (not both). A receipt is needed for every line, whatever the amount, and the same for petty cash vouchers and advance retirement. After approval the accountant can Put in progress, Mark as disbursed or Reject with a reason (rejecting takes back the entry posted at approval); proof of payment is added after disbursement. Claim approvals refresh their list when the drawer opens.
 
+- **Receivables page** now has the sub-pages of specification 10: Clients (what each client bought, paid, holds as deposit and owes, with the client's profile one click away), Invoices (the one-off charge invoices from Finance), Receipts, Refunds (revocations with the refund and the charges kept, read-only; they are asked for on the sale) and Aging. Sales contracts and statements of account stay out of Accounting, as you asked.
+
 Not changed: Liability and Equity accounts can no longer be added from the form (they are not in the type list you gave), but the ones already in the chart stay and can be edited.
 
 ## Proposed order (follows the spec's build order)

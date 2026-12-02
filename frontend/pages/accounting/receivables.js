@@ -1,7 +1,7 @@
 'use strict';
 /* Receivables (specification section 10): when a sale becomes income, receipts and the aging (20.8). Sales contracts live in Sales & CRM and Tri-Pay; a client's statement of account is on the client's profile in Customer Experience. */
 
-const RV_SUBS = [{ k: 'receipts', l: 'Receipts' }, { k: 'aging', l: 'Aging' }];
+const RV_SUBS = [{ k: 'clients', l: 'Clients' }, { k: 'invoices', l: 'Invoices' }, { k: 'receipts', l: 'Receipts' }, { k: 'refunds', l: 'Refunds' }, { k: 'aging', l: 'Aging' }];
 const rvUI = () => (UI.rv = UI.rv || { clientId: '', saleId: '', from: '', to: today(), asAt: today() });
 
 COLL.rvSettings = async () => !perm('accounting', 'view') ? [] : [{ id: 'rvs', ...(await API.get('/accounting/receivables/settings')) }];
@@ -16,6 +16,9 @@ function rvNeeds(sub) {
   const u = rvUI(); sub = rvSub(sub);
   const base = ['rvSettings', 'rvContracts', accChartColl(accFy())];
   if (sub === 'receipts') return base.concat('rvReceipts');
+  if (sub === 'clients') return base;
+  if (sub === 'invoices') return base.concat(['invoices', 'approvals', 'alTaxCodes']);
+  if (sub === 'refunds') return base.concat(['saleRequests', 'sales', 'clients']);
   if (sub === 'aging') return base.concat(rvAgingColl());
   return base;
 }
@@ -24,7 +27,7 @@ const rvStatus = c => !['active', 'completed'].includes(c.status) ? spill(c.stat
 function rvPage(sub) {
   sub = rvSub(sub); const S = DB.get('rvSettings', 'rvs');
   const note = S ? `<div class="alert info" style="margin-bottom:12px">${icon('scale', 'sm')}<span>A sale becomes income <b>${esc(S.label.toLowerCase())}</b>. Until then, money the client pays is held as a customer deposit (2030): <b>${money(naira(S.deposits_held_kobo))}</b> across ${S.unrecognised_sales} sale${S.unrecognised_sales === 1 ? '' : 's'}. ${perm('accounting', 'close') ? `<button class="btn sm" data-act="rv.mode" style="margin-left:8px">Change</button>` : ''}</span></div>` : '';
-  const body = { receipts: rvReceipts, aging: rvAging }[sub]();
+  const body = { clients: rvClients, invoices: rvInvoices, receipts: rvReceipts, refunds: rvRefunds, aging: rvAging }[sub]();
   return note + rvWaiting() + `<div class="fx-seg">${seg(RV_SUBS, sub, { base: 'accounting/receivables' })}</div>` + body;
 }
 
@@ -41,6 +44,36 @@ function rvWaiting() {
 ACT['rv.allocate'] = el => { const c = DB.get('rvContracts', el.dataset.id); confirmDlg(`Record ${esc(c.no)} as a sale of ${money(c.price)}? ${c.held ? money(c.held) + ' held as a deposit becomes income. ' : ''}This cannot be edited afterwards, only reversed.`, () => {
   apiAct(() => API.post('/accounting/receivables/contracts/' + c.id + '/allocate', {}), { reload: ['rvContracts', 'rvSettings', accChartColl(accFy()), accSumColl(accFy()), 'journals', 'sales'], ok: 'Sale recorded' });
 }, { title: 'Allocate and record the sale', yes: 'Record the sale' }); };
+
+
+/* ---------- clients: what each one has bought, paid and still owes (a client's full statement is on their profile in Customer Experience) ---------- */
+function rvClients() {
+  const rows = () => { const m = new Map(); DB.q('rvContracts').filter(c => ['active', 'completed'].includes(c.status)).forEach(c => { const x = m.get(c.clientId) || { id: c.clientId, client: c.client, n: 0, price: 0, paid: 0, held: 0, owes: 0 }; x.n++; x.price += c.price; x.paid += c.paid; x.held += c.held; x.owes += Math.max(0, c.price - c.paid); m.set(c.clientId, x); }); return [...m.values()]; };
+  return fxTable({ id: 'rvclients', title: 'Clients', rows, ph: 'Search clients', sort: { k: 'owes', dir: -1 }, onRow: c => openRvClient(c.id),
+    filters: [{ k: 'owing', l: 'Balance', o: [['owing', 'Owes money'], ['clear', 'Fully paid']], get: c => c.owes > 0 ? 'owing' : 'clear' }],
+    cols: [{ k: 'client', l: 'Client' }, { k: 'n', l: 'Contracts', num: true }, { k: 'price', l: 'Contract value', num: true, r: c => money(c.price), x: c => c.price }, { k: 'paid', l: 'Paid', num: true, r: c => money(c.paid), x: c => c.paid }, { k: 'held', l: 'Held as deposit', num: true, r: c => c.held ? money(c.held) : '–', x: c => c.held }, { k: 'owes', l: 'Owes', num: true, r: c => c.owes ? `<b>${money(c.owes)}</b>` : '–', x: c => c.owes }],
+  }, { ic: 'users', pill: fxCount(rows().length, 'client', 'clients') });
+}
+function openRvClient(id) {
+  const cs = DB.q('rvContracts').filter(c => c.clientId === id && ['active', 'completed'].includes(c.status)); if (!cs.length) return;
+  openDrawer(() => ({ title: esc(cs[0].client),
+    body: `${kv([['Contract value', money(sum(cs, c => c.price))], ['Paid', money(sum(cs, c => c.paid))], ['Still owed', `<b>${money(sum(cs, c => Math.max(0, c.price - c.paid)))}</b>`], ['Held as deposit', money(sum(cs, c => c.held))]])}
+      <div class="sec"><h4>Contracts</h4><table class="tbl"><thead><tr><th>Sale</th><th>Plot</th><th class="num">Price</th><th class="num">Paid</th><th class="num">Balance</th><th></th></tr></thead><tbody>${cs.map(c => `<tr><td>${esc(c.no)}</td><td>${esc(c.plot)}</td><td class="num">${money(c.price)}</td><td class="num">${money(c.paid)}</td><td class="num">${money(Math.max(0, c.price - c.paid))}</td><td>${rvStatus(c)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="small muted">The instalment schedule and the statement of account are on this client's profile in Customer Experience.</p>`,
+    foot: `<button class="btn" data-act="ov.close">Close</button><a class="btn primary" href="#/cx/client/${esc(id)}" data-act="ov.close">Open the client's profile</a>` }), { wide: true });
+}
+
+/* ---------- invoices for one-off charges (documentation fee, survey fee, rent): the same invoices as in Finance ---------- */
+function rvInvoices() { return perm('invoices', 'view') ? finInvoices() : emptyState('You do not have access to invoices.', 'receipt'); }
+
+/* ---------- refunds and cancellations: asked for on the sale in Sales & CRM, approved, then paid; listed here so Finance sees what is owed back ---------- */
+function rvRefunds() {
+  const sales = DB.q('sales'); const rows = () => DB.q('saleRequests').filter(r => r.type === 'revocation').map(r => { const s = sales.find(x => x.id === r.saleId) || {}; return { ...r, saleNo: s.no || '', client: s.clientId ? ((DB.get('clients', s.clientId) || {}).name || '') : '' }; });
+  return fxTable({ id: 'rvrefunds', title: 'Refunds and cancellations', rows, ph: 'Search refunds', sort: { k: 'ts', dir: -1 },
+    filters: [{ k: 'status', l: 'Status', o: [...new Set(DB.q('saleRequests').filter(r => r.type === 'revocation').map(r => r.status))], get: r => r.status }],
+    cols: [{ k: 'no', l: 'Request' }, { k: 'sale', l: 'Sale', r: r => `<div class="cellmain"><b>${esc(r.saleNo)}</b><span>${esc(r.client)}</span></div>`, x: r => r.saleNo }, { k: 'reason', l: 'Reason', r: r => esc(r.reason || '') }, { k: 'refund', l: 'Refund to client', num: true, r: r => money(r.refund), x: r => r.refund }, { k: 'charges', l: 'Charges kept', num: true, r: r => r.charges ? money(r.charges) : '–', x: r => r.charges || 0 }, { k: 'ts', l: 'Asked', r: r => fmtDate(day(r.ts)), sv: r => r.ts }, { k: 'status', l: 'Status', r: r => spill(capWords(String(r.status).replace(/_/g, ' '))), x: r => r.status }],
+    empty: 'No sale has been cancelled or revoked yet.' }, { ic: 'receipt', pill: fxCount(rows().length, 'request', 'requests') }) + '<p class="small muted" style="margin-top:8px">A refund is asked for on the sale in Sales & CRM: the amount paid less the charges the contract allows. The Operations Director approves it, then Finance pays it from the bank chosen there.</p>';
+}
 
 /* ---------- receipts ---------- */
 function rvReceipts() {

@@ -76,7 +76,7 @@ COLL.crmTargets = async () => {
 const REQ_LABEL = { transfer: 'Plot transfer', restructure: 'Plan restructure', revocation: 'Revocation' };
 const REQ_STATUS = { pending: 'Waiting for approval', applied: 'Approved and applied', rejected: 'Rejected', returned: 'Returned' };
 COLL.saleRequests = async () => (!perm('plot_requests', 'view') ? [] : await API.list('/sale-requests')).map(r => ({
-  id: r.id, no: r.request_no, saleId: r.sale_id, type: r.type, status: r.status, reason: r.reason, toClient: r.to_client_name || '', planName: r.new_plan_name || '', refund: naira(r.refund_kobo), releasePlot: r.release_plot,
+  id: r.id, no: r.request_no, saleId: r.sale_id, type: r.type, status: r.status, reason: r.reason, toClient: r.to_client_name || '', planName: r.new_plan_name || '', refund: naira(r.refund_kobo), charges: naira(r.charges_kobo || 0), releasePlot: r.release_plot,
   by: r.requested_by, byName: r.requested_by_name || '', ts: ms(r.created_at), decidedAt: ms(r.decided_at), note: r.decision_note || '', approvalId: r.approval_id || '',
   letterType: r.letter_type || '', letterStatus: r.letter_status, letterCode: r.letter_code || '', result: r.result || {},
 }));
