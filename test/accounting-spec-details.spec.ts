@@ -206,4 +206,14 @@ describe('Accounting specification details', () => {
     expect((await c.get(FIN1, '/sale-requests')).body.data.some((x: any) => x.id === r.body.id)).toBe(true);
     expect((await c.post(STAFF, `/sales/${sale.id}/requests`, { type: 'revocation', reason: 'No' })).status).toBe(403);
   });
+
+  it('charges each item of a requisition to its own expense account when it is disbursed', async () => {
+    const bal = async (code: string) => (await c.get(FIN1, `/accounting/accounts/${code}/ledger`)).body.closing_kobo as number;
+    const before = { a: await bal('6300'), b: await bal('6500') };
+    const r = (await c.post(SALES, '/requisitions', { title: 'Site visit supplies', amount_kobo: N(30_000), expense_account_code: '6300', category: 'Transport & Travel', items: [{ description: 'Fuel', quantity: 2, unit_cost_kobo: N(10_000), account_code: '6300' }, { description: 'Printing', quantity: 1, unit_cost_kobo: N(10_000), account_code: '6500' }] })).body;
+    expect(r.items[1].account_code).toBe('6500');
+    await approveAll(r.approval_request_id, FIN1);
+    expect((await c.post(FIN1, `/requisitions/${r.id}/pay`, { paid_from_code: '1012' })).status).toBe(201);
+    expect((await bal('6300')) - before.a).toBe(N(20_000)); expect((await bal('6500')) - before.b).toBe(N(10_000));
+  });
 });

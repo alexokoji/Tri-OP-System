@@ -65,7 +65,7 @@ export class PayablesService implements OnModuleInit {
       `SELECT v.*, u.full_name AS created_by_name,
               (SELECT a.id FROM approval_requests a WHERE a.doc_type = 'vendor' AND a.doc_id = v.id::text ORDER BY a.created_at DESC LIMIT 1) AS approval_id
          FROM vendors v LEFT JOIN users u ON u.id = v.created_by WHERE v.id = $1`, [id]);
-    if (!v) throw new NotFoundException('Vendor not found');
+    if (!v) throw new NotFoundException('Supplier not found');
     const prices = await this.db.rows(`SELECT * FROM vendor_prices WHERE vendor_id = $1 ORDER BY recorded_on DESC, created_at DESC LIMIT 100`, [id]);
     const outstanding = await this.db.one(`SELECT coalesce(sum(net_kobo - paid_kobo),0)::bigint AS n FROM bills WHERE vendor_id = $1 AND status = 'approved'`, [id]);
     return { ...v, prices, payable_kobo: outstanding!.n };
@@ -73,7 +73,7 @@ export class PayablesService implements OnModuleInit {
 
   private async assertNameFree(name: string, exceptId?: string) {
     const dup = await this.db.one(`SELECT id FROM vendors WHERE lower(name) = lower($1) AND ($2::uuid IS NULL OR id <> $2)`, [name, exceptId ?? null]);
-    if (dup) throw new ConflictException('A vendor with this name already exists');
+    if (dup) throw new ConflictException('A supplier with this name already exists');
   }
 
   async createVendor(input: VendorInput, user: AuthUser) {
@@ -93,7 +93,7 @@ export class PayablesService implements OnModuleInit {
   /** Contact and pricing notes change freely. Changed bank details, or editing a returned or rejected vendor, go through approval again before the vendor can be paid. */
   async updateVendor(id: string, patch: Partial<VendorInput>, user: AuthUser) {
     const before = await this.db.one(`SELECT * FROM vendors WHERE id = $1 FOR UPDATE`, [id]);
-    if (!before) throw new NotFoundException('Vendor not found');
+    if (!before) throw new NotFoundException('Supplier not found');
     if (patch.name && patch.name !== before.name) await this.assertNameFree(patch.name, id);
     const bankChanged = BANK_FIELDS.some((f) => patch[f] !== undefined && (patch[f] ?? null) !== (before[f] ?? null));
     const resubmit = ['returned', 'rejected'].includes(before.status) || (bankChanged && before.status === 'approved');
@@ -116,12 +116,12 @@ export class PayablesService implements OnModuleInit {
 
   async setVendorSuspended(id: string, suspended: boolean, reason: string | undefined, user: AuthUser) {
     const v = await this.db.one(`SELECT * FROM vendors WHERE id = $1 FOR UPDATE`, [id]);
-    if (!v) throw new NotFoundException('Vendor not found');
+    if (!v) throw new NotFoundException('Supplier not found');
     if (suspended) {
-      if (v.status !== 'approved') throw new ConflictException(`Only an approved vendor can be suspended (this one is ${v.status})`);
+      if (v.status !== 'approved') throw new ConflictException(`Only an approved supplier can be suspended (this one is ${v.status})`);
       await this.db.query(`UPDATE vendors SET status = 'suspended', updated_at = now() WHERE id = $1`, [id]);
     } else {
-      if (v.status !== 'suspended') throw new ConflictException('This vendor is not suspended');
+      if (v.status !== 'suspended') throw new ConflictException('This supplier is not suspended');
       await this.db.query(`UPDATE vendors SET status = 'approved', updated_at = now() WHERE id = $1`, [id]);
     }
     await this.audit.record({ action: suspended ? 'vendor.suspended' : 'vendor.reinstated', entity: 'vendor', entityId: id, meta: { reason, by: user.id } });
@@ -130,7 +130,7 @@ export class PayablesService implements OnModuleInit {
 
   async addPrice(vendorId: string, input: { item: string; quantity: number; unit_cost_kobo: number; recorded_on?: string; note?: string }, user: AuthUser) {
     const v = await this.db.one(`SELECT id FROM vendors WHERE id = $1`, [vendorId]);
-    if (!v) throw new NotFoundException('Vendor not found');
+    if (!v) throw new NotFoundException('Supplier not found');
     const row = await this.db.one(
       `INSERT INTO vendor_prices (company_id, vendor_id, item, quantity, unit_cost_kobo, recorded_on, source, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,'manual',$7,$8) RETURNING *`,
       [this.db.companyId, vendorId, input.item, input.quantity, input.unit_cost_kobo, input.recorded_on ?? today(), input.note ?? null, user.id]);
@@ -141,7 +141,7 @@ export class PayablesService implements OnModuleInit {
   /** What was billed and paid for a vendor, in date order with a running balance (positive = we owe the vendor). */
   async vendorStatement(vendorId: string, from?: string, to?: string) {
     const vendor = await this.db.one(`SELECT id, vendor_no, name, email, phone, tin, bank_name, bank_account_no, status FROM vendors WHERE id = $1`, [vendorId]);
-    if (!vendor) throw new NotFoundException('Vendor not found');
+    if (!vendor) throw new NotFoundException('Supplier not found');
     const bills = await this.db.rows(`SELECT id, bill_no, vendor_invoice_no, description, bill_date, net_kobo FROM bills WHERE vendor_id = $1 AND status IN ('approved','paid') ORDER BY bill_date, created_at`, [vendorId]);
     const pays = await this.db.rows(
       `SELECT p.id, p.paid_on, p.amount_kobo, p.reference, b.bill_no FROM bill_payments p JOIN bills b ON b.id = p.bill_id WHERE b.vendor_id = $1 AND p.status = 'paid' ORDER BY p.paid_on, p.created_at`, [vendorId]);
@@ -201,14 +201,14 @@ export class PayablesService implements OnModuleInit {
   }
 
   private async assertVendorBillable(vendor: any) {
-    if (!vendor) throw new NotFoundException('Vendor not found');
+    if (!vendor) throw new NotFoundException('Supplier not found');
     if (vendor.status !== 'approved') throw new UnprocessableEntityException(`${vendor.name} is ${vendor.status === 'pending' ? 'still waiting for approval' : vendor.status}, so bills cannot be raised for them yet`);
   }
 
   private async assertInvoiceNoFree(vendorId: string, no: string | null | undefined, exceptBillId?: string) {
     if (!no) return;
     const dup = await this.db.one(`SELECT bill_no FROM bills WHERE vendor_id = $1 AND lower(btrim(vendor_invoice_no)) = lower(btrim($2)) AND status NOT IN ('void', 'rejected') AND ($3::uuid IS NULL OR id <> $3)`, [vendorId, no, exceptBillId ?? null]);
-    if (dup) throw new ConflictException(`This vendor invoice number was already entered on ${dup.bill_no}. The same supplier invoice cannot be entered twice.`);
+    if (dup) throw new ConflictException(`This supplier invoice number was already entered on ${dup.bill_no}. The same supplier invoice cannot be entered twice.`);
   }
 
   async createBill(input: BillInput, user: AuthUser) {

@@ -373,7 +373,18 @@ export class FinanceService implements OnModuleInit {
       await this.ledger.post({ memo: `Advance ${r.req_no}: ${r.title}`, sourceType: 'requisition', sourceId: r.id,
         lines: [{ account_code: '1110', debit_kobo: Number(r.amount_kobo), memo: r.req_no, estate_id: r.estate_id }, { account_code: from ?? '1010', credit_kobo: Number(r.amount_kobo), memo: r.req_no }] });
     } else {
-      await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: r.expense_account_code, creditAccount: from ?? undefined });
+      // Each item is charged to its own expense account (specification 8.1: the account on each item, which Finance can change); an older requisition with no accounts on its items is charged whole to the requisition's account.
+      const items: any[] = Array.isArray(r.items) ? r.items : [];
+      const byAccount = new Map<string, number>();
+      for (const it of items) { const k = Math.round(Number(it.quantity) * Number(it.unit_cost_kobo)); if (k > 0) byAccount.set(it.account_code ?? r.expense_account_code, (byAccount.get(it.account_code ?? r.expense_account_code) ?? 0) + k); }
+      const itemTotal = [...byAccount.values()].reduce((a, b) => a + b, 0);
+      if (byAccount.size > 1 && itemTotal === Number(r.amount_kobo)) {
+        await this.ledger.post({ memo: `${r.req_no}: ${r.title}`, sourceType: 'requisition', sourceId: r.id,
+          lines: [...[...byAccount.entries()].map(([code, kobo]) => ({ account_code: code, debit_kobo: kobo, memo: r.req_no, estate_id: r.estate_id })), { account_code: from ?? '1010', credit_kobo: Number(r.amount_kobo), memo: r.req_no }] });
+      } else {
+        const code = byAccount.size === 1 && itemTotal === Number(r.amount_kobo) ? [...byAccount.keys()][0] : r.expense_account_code;
+        await this.ledger.postEvent('expense.paid', { amountKobo: r.amount_kobo, sourceType: 'requisition', sourceId: r.id, memo: `${r.req_no}: ${r.title}`, debitAccount: code, creditAccount: from ?? undefined });
+      }
     }
     await this.db.query(`UPDATE expense_requisitions SET status = 'paid', paid_at = now(), paid_from_code = $2 WHERE id = $1`, [id, from ?? '1010']);
     const who = await this.db.one(`SELECT coalesce($2::uuid, department_id) AS department_id FROM users WHERE id = $1`, [r.requested_by, r.department_id]);

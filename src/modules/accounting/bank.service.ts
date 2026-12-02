@@ -14,7 +14,7 @@ const MATCH_WINDOW_DAYS = 10;
 const DEFAULT_BANK_ENTRY_LIMIT_KOBO = 250_000 * 100;
 
 const SOURCE_LABEL: Record<string, string> = {
-  client_payment: 'Client payment', bill_payment: 'Vendor payment', requisition: 'Paid requisition', commission_paid: 'Commission payout', manual_journal: 'Manual journal',
+  client_payment: 'Client payment', bill_payment: 'Supplier payment', requisition: 'Paid requisition', commission_paid: 'Commission payout', manual_journal: 'Manual journal',
   tax_remittance: 'Tax remittance', payroll_journal: 'Payroll', bank_entry: 'Bank entry', asset_purchase: 'Asset purchase', asset_disposal: 'Asset disposal', reversal: 'Reversal',
 };
 

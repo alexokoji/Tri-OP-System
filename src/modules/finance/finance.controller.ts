@@ -20,12 +20,12 @@ class RequisitionDto extends createZodDto(z.object({
   title: z.string().min(3), justification: z.string().optional(), amount_kobo: kobo, expense_account_code: z.string().optional(), category: z.string().trim().min(2).max(60).optional(),
   quote_file: z.string().regex(/^file:[0-9a-f-]{36}$/i, 'Upload the quote first and pass the returned ref').optional(),
   kind: z.enum(['cash_advance', 'supplier_payment', 'purchase']).optional(), estate_id: z.string().uuid().nullish(),
-  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })).default([]),
+  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional(), account_code: z.string().regex(/^\d{4}$/).optional() })).default([]),
 })) {}
 class RequisitionEditDto extends createZodDto(z.object({
   title: z.string().min(3), justification: z.string(), amount_kobo: kobo, expense_account_code: z.string(), category: z.string().trim().min(2).max(60),
   kind: z.enum(['cash_advance', 'supplier_payment', 'purchase']), estate_id: z.string().uuid().nullable(),
-  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional() })),
+  items: z.array(z.object({ description: z.string(), quantity: z.number().positive(), unit_cost_kobo: z.number().int().min(0), vendor: z.string().optional(), account_code: z.string().regex(/^\d{4}$/).optional() })),
 }).partial()) {}
 class ManualJournalDto extends createZodDto(z.object({
   entry_date: date, memo: z.string().min(3), reference: z.string().max(120).nullish(), kind: z.enum(['normal', 'recurring', 'reversing']).optional(), repeat_until: date.nullish(), draft: z.boolean().optional(),

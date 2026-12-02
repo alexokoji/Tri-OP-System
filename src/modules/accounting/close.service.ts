@@ -86,7 +86,7 @@ export class CloseService implements OnModuleInit {
     const items: ChecklistItem[] = [
       auto('payments', 'All client payments for the month are confirmed or rejected', pendingPayments, 'None waiting', `${pendingPayments} waiting for confirmation`),
       auto('journals', 'No manual journals awaiting approval', pendingJournals, 'None waiting', `${pendingJournals} waiting for approval`),
-      auto('bills', 'Vendor bills for the month are approved or rejected', pendingBills, 'None waiting', `${pendingBills} waiting for approval`),
+      auto('bills', 'Supplier bills for the month are approved or rejected', pendingBills, 'None waiting', `${pendingBills} waiting for approval`),
       auto('bank', 'Bank statement lines for the month are reconciled', unmatched, 'All lines resolved', `${unmatched} statement line${unmatched === 1 ? '' : 's'} unmatched`),
       auto('depreciation', 'Depreciation posted', deprDue, 'Posted (or no assets)', `${deprDue} asset${deprDue === 1 ? '' : 's'} not yet depreciated`),
       auto('payroll', 'No payroll journal awaiting approval', payrollPending, 'None waiting', 'A payroll journal is waiting for approval'),

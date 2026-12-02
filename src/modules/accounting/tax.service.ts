@@ -59,7 +59,7 @@ export class TaxService implements OnModuleInit {
 
   async settings() {
     const r = await this.setup.rates();
-    return { ...r, remittance_due_day: 21, basis: 'Output VAT comes from issued invoices, input VAT and withholding tax from approved vendor bills.' };
+    return { ...r, remittance_due_day: 21, basis: 'Output VAT comes from issued invoices, input VAT and withholding tax from approved supplier bills.' };
   }
 
   private async invoiceShape() {

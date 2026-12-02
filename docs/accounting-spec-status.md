@@ -101,6 +101,7 @@ Not changed: Liability and Equity accounts can no longer be added from the form 
 - **Receivables** sub-pages are exactly Clients, Sales contracts, Invoices, Receipts, Aging. Statement of Account opens from a client or a contract, and is also in Reports under Clients. Refund or cancellation is on the contract.
 - **Journals**: the list reads Number, Date, Description, Debit, Credit, Created by, Status, and filters by status, dates and created by. The form follows 7.2: Date, Description, Reference, lines (Account, Line description, Debit, Credit, Estate, Department), totals bar, Type, Attachments.
 - **Payroll Journal** list shows staff, gross, PAYE, employee pension, employer pension, other deductions and net pay.
+- **Requisition form** follows 8.1: purpose, type, estate or project, then the items (description, quantity, unit cost, amount, expense account) with the total, and an optional quotation. Each item is charged to its own expense account when the requisition is disbursed.
 - **Page header** no longer says "double-entry ledger". The Equity page is the table of 15.1 without extra cards.
 
 ## Proposed order (follows the spec's build order)

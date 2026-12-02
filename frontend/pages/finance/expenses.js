@@ -26,10 +26,54 @@ function finExpenses() {
 const expStageSync = () => { const st = TBL.expenses; if (!st) return; document.querySelectorAll('[data-act="exp.stage"]').forEach(b => b.classList.toggle('on', (b.dataset.k || '') === (st.f.status || ''))); };
 ACT['exp.stage'] = el => { const st = TBL.expenses; if (!st) return; st.f.status = el.dataset.k; st.page = 0; const sel = document.querySelector('select[data-tf="expenses|status"]'); if (sel) sel.value = el.dataset.k; retable('expenses'); expStageSync(); };
 document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.tf === 'expenses|status') setTimeout(expStageSync, 0); });
-ACT['exp.new'] = () => openForm({ title: 'Raise expense requisition', draft: 'exp-new', fields: [{ n: 'acct', l: 'What is it for? (the expense)', t: 'select', req: true, reform: true, o: expAcctOpts, ph: 'Choose the expense', hint: 'The name of the expense account it is charged to. Not in the list? Choose Add a new category.' }, { n: 'newcat', l: 'Name of the new category', req: true, show: v => v.acct === EXP_NEW, ph: 'For example Fuel for the generator' }, { n: 'desc', l: 'More detail (optional)', ph: 'Anything the approvers should know' }, { n: 'kind', l: 'Type', t: 'select', req: true, blank: false, o: Object.entries(XP_KIND), v: 'supplier_payment' }, { n: 'amount', l: 'Amount (₦)', t: 'money', req: true, min: 1, reform: false }, { n: 'chain', t: 'html', html: v => { const a = Number(v.amount) || 0; const b = DB.q('expLimits').find(x => a * 1 >= x.from && (x.to == null || a < x.to)); return `<p class="small muted">${a && b ? 'For ' + money(a) + ' the chain is: ' + b.steps.map(s => esc(s.line_manager ? 'line manager' : (s.role_name || s.name))).join(', then ') + '.' : 'The approval chain depends on the amount (see the limits above the list).'}</p>`; } }, { n: 'estate', l: 'Estate or project (if it is for a site)', t: 'select', o: DB.q('estates').map(e => [e.id, e.name]), ph: 'Not for a site' }, { n: 'proof', l: 'Quote or invoice (optional)', t: 'file', accept: 'image/*,application/pdf' }], submit: 'Submit for approval', onSubmit: v => {
-  apiAct(async () => { const cat = await expResolve(v); const title = expTitle(cat.name, v.desc); const quote_file = v.proof ? await finUpload(v.proof, v.proof_name) : undefined; return API.post('/requisitions', { title, category: cat.name, justification: 'Category: ' + cat.name, amount_kobo: kobo(v.amount), kind: v.kind || 'supplier_payment', estate_id: v.estate || undefined, expense_account_code: cat.code, quote_file, items: [{ description: title, quantity: 1, unit_cost_kobo: kobo(v.amount) }] }); },
-    { reload: ['expenses', 'approvals', 'xpAccounts'], ok: r => 'Submitted for approval' + (r && r.budget_check && r.budget_check.over_budget ? '. Note: this would take the department over its ' + r.budget_check.category + ' budget.' : '') });
-} });
+/* The requisition form of specification 8.1: purpose, type, estate, the items (description, quantity, unit cost, amount, expense account) and the total. */
+let RQ = null;
+const rqBlank = () => ({ desc: '', qty: 1, cost: '', acct: '' });
+function rqBody() {
+  const accts = DB.q('xpAccounts') || []; const ests = DB.q('estates') || []; const inp = 'style="border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:100%"';
+  const total = sum(RQ.items, i => (Number(i.qty) || 0) * (Number(i.cost) || 0));
+  const b = DB.q('expLimits').find(x => total >= x.from && (x.to == null || total < x.to));
+  return `<div class="fgrid"><div class="fld"><label>Purpose (what it is for) <span class="req">*</span></label><select data-rq="acct" ${inp}>${opts(accts.map(a => [a.code, a.name]), RQ.acct, 'Choose the expense')}</select><input data-rq="newcat" value="${esc(RQ.newcat)}" placeholder="Not in the list? Type a new category" ${inp} style="margin-top:6px;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:100%"></div>
+    <div class="fld"><label>More detail (optional)</label><input data-rq="detail" value="${esc(RQ.detail)}" placeholder="Anything the approvers should know" ${inp}></div>
+    <div class="fld"><label>Type <span class="req">*</span></label><select data-rq="kind" ${inp}>${opts(Object.entries(XP_KIND), RQ.kind)}</select></div>
+    <div class="fld"><label>Estate or project (required if it is for a site)</label><select data-rq="estate" ${inp}>${opts(ests.map(e => [e.id, e.name]), RQ.estate, 'Not for a site')}</select></div></div>
+  <div style="overflow-x:auto"><table class="tbl" style="margin-top:12px;min-width:760px"><thead><tr><th>Description</th><th class="num">Quantity</th><th class="num">Unit cost (₦)</th><th class="num">Amount (₦)</th><th>Expense account</th><th></th></tr></thead><tbody>${RQ.items.map((i, n) => `<tr><td><input data-rq="idesc" data-i="${n}" value="${esc(i.desc)}" ${inp}></td><td><input type="number" min="0" step="any" data-rq="iqty" data-i="${n}" value="${i.qty}" style="text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:80px"></td><td><input type="number" min="0" step="0.01" data-rq="icost" data-i="${n}" value="${i.cost}" style="text-align:right;border:1px solid #CBD1CB;border-radius:10px;padding:8px;width:130px"></td><td class="num" id="rq-amt-${n}">${money((Number(i.qty) || 0) * (Number(i.cost) || 0))}</td><td><select data-rq="iacct" data-i="${n}" ${inp}>${opts(accts.map(a => [a.code, a.name]), i.acct, 'Same as the purpose')}</select></td><td><button class="btn sm ghost" data-act="rq.del" data-i="${n}" aria-label="Remove item">${icon('x', 'sm')}</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="row" style="margin-top:10px"><button class="btn sm" data-act="rq.add">${icon('plus', 'sm')} Add item</button><span class="sp"></span><span id="rq-total" class="pill">Total: ${money(total)}</span></div>
+  <p class="small muted" id="rq-chain" style="margin-top:8px">${total && b ? 'For ' + money(total) + ' the approval chain is: ' + b.steps.map(s => esc(s.line_manager ? 'line manager' : (s.role_name || s.name))).join(', then ') + '.' : 'The approvers depend on the total (see the limits above the list).'}</p>
+  ${RQ.id ? '' : `<div class="fld" style="margin-top:8px"><label>Quotation, invoice or photo (optional)</label><input type="file" data-rq="file" accept="image/*,application/pdf"></div>`}`;
+}
+const rqFoot = () => `<button class="btn" data-act="ov.close">Cancel</button><button class="btn primary" data-act="rq.submit">${RQ.id ? 'Save and send again' : 'Submit for approval'}</button>`;
+const rqRepaint = () => { const e = OV.stack[OV.stack.length - 1]; paintOverlay(e, { title: RQ.id ? 'Edit ' + RQ.no : 'Raise expense requisition', body: rqBody(), foot: rqFoot() }); };
+function rqRead(e) {
+  const t = e.target, k = t.dataset && t.dataset.rq; if (!k || !RQ) return;
+  const M = { idesc: 'desc', iqty: 'qty', icost: 'cost', iacct: 'acct' };
+  if (k in M) RQ.items[+t.dataset.i][M[k]] = t.value; else if (k === 'file') RQ.file = t.files[0] || null; else RQ[k] = t.value;
+  RQ.items.forEach((i, n) => { const el = $('#rq-amt-' + n); if (el) el.textContent = money((Number(i.qty) || 0) * (Number(i.cost) || 0)); });
+  const total = sum(RQ.items, i => (Number(i.qty) || 0) * (Number(i.cost) || 0)); const el = $('#rq-total'); if (el) el.textContent = 'Total: ' + money(total);
+  const b = DB.q('expLimits').find(x => total >= x.from && (x.to == null || total < x.to)); const ch = $('#rq-chain'); if (ch) ch.innerHTML = total && b ? 'For ' + money(total) + ' the approval chain is: ' + b.steps.map(s => esc(s.line_manager ? 'line manager' : (s.role_name || s.name))).join(', then ') + '.' : 'The approvers depend on the total (see the limits above the list).';
+}
+function rqOpen(init) {
+  RQ = { id: '', no: '', acct: '', newcat: '', detail: '', kind: 'supplier_payment', estate: '', items: [rqBlank()], file: null, ...init };
+  const id = openModal({ title: RQ.id ? 'Edit ' + RQ.no : 'Raise expense requisition', xl: true, live: false, body: rqBody(), foot: rqFoot() });
+  const root = OV.stack.find(x => x.id === id).root; root.addEventListener('input', rqRead); root.addEventListener('change', rqRead);
+}
+ACT['exp.new'] = () => rqOpen();
+ACT['rq.add'] = () => { RQ.items.push(rqBlank()); rqRepaint(); };
+ACT['rq.del'] = el => { if (RQ.items.length > 1) RQ.items.splice(+el.dataset.i, 1); rqRepaint(); };
+ACT['rq.submit'] = () => {
+  const items = RQ.items.filter(i => i.desc.trim() || Number(i.cost)); const newcat = RQ.newcat.trim();
+  if (!RQ.acct && !newcat) return toast('Say what the requisition is for: choose the expense or type a new category.', 'warn');
+  if (!items.length || items.some(i => !i.desc.trim() || !(Number(i.qty) > 0) || !(Number(i.cost) > 0))) return toast('Every item needs a description, a quantity and a unit cost.', 'warn');
+  const total = sum(items, i => kobo(i.qty * i.cost) / 100); if (!(total > 0)) return toast('The total must be more than zero.', 'warn');
+  apiAct(async () => {
+    const cat = await expResolve({ acct: newcat ? EXP_NEW : RQ.acct, newcat }); const title = expTitle(cat.name, RQ.detail);
+    const body = { title, category: cat.name, justification: 'Category: ' + cat.name, amount_kobo: sum(items, i => Math.round(i.qty * kobo(i.cost))), kind: RQ.kind, estate_id: RQ.estate || (RQ.id ? null : undefined), expense_account_code: cat.code,
+      items: items.map(i => ({ description: i.desc.trim(), quantity: Number(i.qty), unit_cost_kobo: kobo(i.cost), account_code: i.acct || undefined })) };
+    if (RQ.id) return API.put('/requisitions/' + RQ.id, body);
+    if (RQ.file) body.quote_file = await finUpload(RQ.file, RQ.file.name);
+    return API.post('/requisitions', body);
+  }, { reload: ['expenses', 'approvals', 'xpAccounts'], ok: r => (RQ.id ? 'Saved and sent for approval again' : 'Submitted for approval') + (r && r.budget_check && r.budget_check.over_budget ? '. Note: this would take the department over its ' + r.budget_check.category + ' budget.' : '') }).then(r => { if (r) closeAllOverlays(); });
+};
 async function openExpense(id) {
   await loadExpenseDetail(id);
   openDrawer(() => { const e = DB.get('expenses', id); if (!e) return null; const a = expAppr(e); const bd = e.budget;
@@ -65,12 +109,11 @@ ACT['exp.quote'] = el => openForm({ title: 'Attach a quote', fields: [{ n: 'proo
   onSubmit: v => { apiAct(async () => API.post('/requisitions/' + el.dataset.id + '/attachments', { file: await finUpload(v.proof, v.proof_name) }), { reload: ['expenses'], ok: 'Quote attached' }); } });
 
 /* A requisition can be edited until it is approved. Saving sends it for approval again on the new details. */
-ACT['exp.edit'] = el => {
+ACT['exp.edit'] = async el => {
   const e = DB.get('expenses', el.dataset.id); if (!e) return;
+  let d; try { d = await API.get('/requisitions/' + e.id); } catch (x) { return toast(x.message, 'bad'); }
   const acct = (DB.q('xpAccounts') || []).find(x => x.code === e.acct); const name = acct ? acct.name : e.category;
   const detail = e.desc.startsWith(name + ': ') ? e.desc.slice(name.length + 2) : (e.desc === name ? '' : e.desc);
-  openForm({ title: 'Edit ' + e.no, draft: 'exp-edit-' + e.id, fields: [{ n: 'acct', l: 'What is it for? (the expense)', t: 'select', req: true, reform: true, o: expAcctOpts }, { n: 'newcat', l: 'Name of the new category', req: true, show: v => v.acct === EXP_NEW }, { n: 'desc', l: 'More detail (optional)' }, { n: 'kind', l: 'Type', t: 'select', req: true, blank: false, o: Object.entries(XP_KIND), half: true }, { n: 'amount', l: 'Amount (₦)', t: 'money', req: true, min: 1, half: true },
-    { n: 'estate', l: 'Estate or project', t: 'select', blank: 'None', o: DB.q('estates').map(x => [x.id, x.name]) }, { n: 'h', t: 'html', html: '<p class="small muted">Saving starts the approval again on the new details, so the right people see the right amount.</p>' }],
-    vals: { acct: e.acct, desc: detail, kind: e.kind, amount: e.amount, estate: e.estateId || '' }, submit: 'Save and send again',
-    onSubmit: v => { apiAct(async () => { const cat = await expResolve(v); const title = expTitle(cat.name, v.desc); return API.put('/requisitions/' + e.id, { title, category: cat.name, justification: 'Category: ' + cat.name, amount_kobo: kobo(v.amount), kind: v.kind, estate_id: v.estate || null, expense_account_code: cat.code, items: [{ description: title, quantity: 1, unit_cost_kobo: kobo(v.amount) }] }); }, { reload: ['expenses', 'approvals', 'xpAccounts'], ok: 'Saved and sent for approval again' }).then(r => { if (r) closeAllOverlays(); }); } });
+  const items = (d.items || []).map(i => ({ desc: i.description || '', qty: Number(i.quantity) || 1, cost: naira(Number(i.unit_cost_kobo) || 0), acct: i.account_code || '' }));
+  rqOpen({ id: e.id, no: e.no, acct: e.acct, detail, kind: e.kind, estate: e.estateId || '', items: items.length ? items : [{ desc: e.desc, qty: 1, cost: e.amount, acct: '' }] });
 };
