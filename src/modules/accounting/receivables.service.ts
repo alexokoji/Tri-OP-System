@@ -165,6 +165,23 @@ export class ReceivablesService {
 
   // ───────── contracts ─────────
 
+  /** The instalment schedule of one contract (specification 10.1): due date, description, due, paid, and a status. */
+  async schedule(id: string) {
+    const s = await this.db.one<any>(`SELECT s.id, s.sale_no, s.price_kobo, s.deposit_kobo, c.name AS client_name FROM sales s JOIN clients c ON c.id = s.client_id WHERE s.id = $1`, [id]);
+    if (!s) throw new NotFoundException('Contract not found');
+    const inst = await this.db.rows<any>(`SELECT seq, due_date::text AS due_date, amount_kobo, paid_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [id]);
+    const t = today(); const soon = new Date(Date.parse(t + 'T00:00:00Z') + 7 * 864e5).toISOString().slice(0, 10);
+    const dep = Number(s.deposit_kobo) > 0 && inst[0] && Number(inst[0].amount_kobo) === Number(s.deposit_kobo); const n = dep ? inst.length - 1 : inst.length;
+    const pct = Number(s.price_kobo) ? Math.round((Number(s.deposit_kobo) / Number(s.price_kobo)) * 100) : 0;
+    const rows = inst.map((r, i) => {
+      const due = Number(r.amount_kobo), paid = Number(r.paid_kobo); const k = dep ? i : i + 1;
+      const status = paid >= due ? 'Paid' : r.due_date < t ? 'Overdue' : paid > 0 ? 'Part-paid' : r.due_date <= soon ? 'Due' : 'Upcoming';
+      return { no: dep ? i : i + 1, due_date: r.due_date, description: inst.length === 1 ? 'Outright payment' : dep && i === 0 ? `Deposit (${pct}%)` : `Instalment ${k} of ${n}`, due_kobo: due, paid_kobo: paid, status };
+    });
+    const due = rows.reduce((a, r) => a + r.due_kobo, 0), paid = rows.reduce((a, r) => a + r.paid_kobo, 0);
+    return { sale_no: s.sale_no, client_name: s.client_name, rows, totals: { due_kobo: due, paid_kobo: paid, balance_kobo: due - paid } };
+  }
+
   async contracts(o: { status?: string; recognised?: string } = {}) {
     const p: any[] = []; const w = ['TRUE'];
     if (o.status) { p.push(o.status); w.push(`s.status = $${p.length}`); }

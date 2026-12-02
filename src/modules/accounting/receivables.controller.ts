@@ -27,6 +27,8 @@ export class ReceivablesController {
 
   @Get('contracts') @Can('accounting', 'view')
   async contracts(@Query('status') status?: string, @Query('recognised') recognised?: string) { return { data: await this.svc.contracts({ status, recognised }) }; }
+  @Get('contracts/:id/schedule') @Can('accounting', 'view')
+  schedule(@Param('id', ParseUUIDPipe) id: string) { return this.svc.schedule(id); }
   @Post('contracts/:id/allocate') @Can('accounting', 'post')
   allocate(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AllocateDto, @CurrentUser() u: AuthUser) { return this.svc.allocate(id, dto, u.id); }
   @Patch('contracts/:id/terms') @Can('accounting', 'post')

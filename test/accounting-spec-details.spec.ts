@@ -184,4 +184,16 @@ describe('Accounting specification details', () => {
       expect(sub.cells.debit).toBe(sub.cells.credit);
     });
   });
+
+  it('shows a contract\'s instalment schedule with a status on every line', async () => {
+    const list = (await c.get(FIN1, '/accounting/receivables/contracts')).body.data;
+    const withPlan = list.find((x: any) => x.price_kobo > 0);
+    const sch = await c.get(FIN1, `/accounting/receivables/contracts/${withPlan.id}/schedule`);
+    expect(sch.status).toBe(200);
+    expect(sch.body.rows.length).toBeGreaterThan(0);
+    for (const r of sch.body.rows) expect(['Upcoming', 'Due', 'Part-paid', 'Paid', 'Overdue']).toContain(r.status);
+    expect(sch.body.totals.balance_kobo).toBe(sch.body.totals.due_kobo - sch.body.totals.paid_kobo);
+    expect((await c.get(SALES, `/accounting/receivables/contracts/${withPlan.id}/schedule`)).status).toBe(403);
+    expect((await c.get(FIN1, '/accounting/receivables/contracts/00000000-0000-4000-8000-000000000000/schedule')).status).toBe(404);
+  });
 });
