@@ -102,6 +102,8 @@ Not changed: Liability and Equity accounts can no longer be added from the form 
 - **Journals**: the list reads Number, Date, Description, Debit, Credit, Created by, Status, and filters by status, dates and created by. The form follows 7.2: Date, Description, Reference, lines (Account, Line description, Debit, Credit, Estate, Department), totals bar, Type, Attachments.
 - **Payroll Journal** list shows staff, gross, PAYE, employee pension, employer pension, other deductions and net pay.
 - **Requisition form** follows 8.1: purpose, type, estate or project, then the items (description, quantity, unit cost, amount, expense account) with the total, and an optional quotation. Each item is charged to its own expense account when the requisition is disbursed.
+- **Requisition approval bands** follow 8.1: up to ₦200,000 the Head of Department then the Accountant; up to ₦1,000,000 the Head of Operations as well; above that the Managing Director instead. A company that still had the old built-in bands is moved to these; one that set its own keeps them. They stay editable in Admin, Approval rules.
+- **Net-salary bank file** (16): on a posted payroll journal, Download bank file gives a CSV of each person's name, bank, account number and net pay, from the payroll HR approved for the month. Tri-OP does not work out each person's tax, so the journal's deductions are shared out in proportion to pay and the amounts add up exactly to the journal's net pay. Anyone without bank details stops the file and is named. Check against the provider's payslips before it goes to the bank.
 - **Page header** no longer says "double-entry ledger". The Equity page is the table of 15.1 without extra cards.
 
 ## Proposed order (follows the spec's build order)

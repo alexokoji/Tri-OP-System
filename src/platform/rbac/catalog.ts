@@ -228,8 +228,10 @@ export const DEFAULT_POSTING_RULES: [string, string, string, string][] = [
 
 const NGN = 100; // kobo per naira
 export const DEFAULT_CHAINS = [
-  { doc_type: 'expense_requisition', min: 0, max: 1_000_000 * NGN, steps: [{ name: 'Finance review', role: 'finance_officer' }] },
-  { doc_type: 'expense_requisition', min: 1_000_000 * NGN, max: null, steps: [{ name: 'Finance review', role: 'finance_officer' }, { name: 'Executive approval', role: 'company_executive' }] },
+  // Specification 8.1 (sample bands; Finance can change them in Admin): up to ₦200,000, then up to ₦1,000,000, then above. A kobo is added so a figure equal to a limit stays in the lower band.
+  { doc_type: 'expense_requisition', min: 0, max: 200_000 * NGN + 1, steps: [{ name: 'Head of Department', line_manager: true, role: 'head_of_department' }, { name: 'Accountant', role: 'finance_officer' }] },
+  { doc_type: 'expense_requisition', min: 200_000 * NGN + 1, max: 1_000_000 * NGN + 1, steps: [{ name: 'Head of Department', line_manager: true, role: 'head_of_department' }, { name: 'Accountant', role: 'finance_officer' }, { name: 'Head of Operations', role: 'operations_director' }] },
+  { doc_type: 'expense_requisition', min: 1_000_000 * NGN + 1, max: null, steps: [{ name: 'Head of Department', line_manager: true, role: 'head_of_department' }, { name: 'Accountant', role: 'finance_officer' }, { name: 'Managing Director', role: 'company_executive' }] },
   { doc_type: 'offline_payment', min: 0, max: null, steps: [{ name: 'Second officer', role: 'finance_officer' }] },
   { doc_type: 'realtor_source_correction', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }] },
   { doc_type: 'leave_request', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },

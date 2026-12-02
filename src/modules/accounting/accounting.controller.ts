@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -250,6 +250,12 @@ export class AccountingController {
   async payrollJournals(@Query('status') status?: string) { return { data: await this.payroll.list({ status }) }; }
   @Post('payroll-journals') @Can('accounting', 'post')
   createPayrollJournal(@Body() dto: PayrollJournalDto, @CurrentUser() u: AuthUser) { return this.payroll.create(dto as any, u); }
+  @Get('payroll-journals/:id/bank-file') @Can('accounting', 'export')
+  async payrollBankFile(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @Res({ passthrough: true }) res: any) {
+    const f = await this.payroll.bankFile(id, u); const buf = Buffer.from('\ufeff' + f.csv, 'utf8');
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Length': String(buf.length), 'Content-Disposition': `attachment; filename="${f.name}"`, 'X-Basis': f.basis });
+    return new StreamableFile(buf);
+  }
   @Post('payroll-journals/:id/pay') @Can('accounting', 'post')
   payPayroll(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PayrollPayDto, @CurrentUser() u: AuthUser) { return this.payroll.pay(id, dto, u); }
 

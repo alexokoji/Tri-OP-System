@@ -1,11 +1,11 @@
 import { JobsService } from '../src/platform/jobs/jobs.service';
-import { boot, Ctx, freshPlot } from './helpers';
+import { boot, Ctx, freshPlot, simpleRequisitionChain } from './helpers';
 
 const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
 
 describe('Finance, ledger and Tri-Pay integration', () => {
   let c: Ctx;
-  beforeAll(async () => { c = await boot(); });
+  beforeAll(async () => { c = await boot(); await simpleRequisitionChain(c); });
   afterAll(async () => { await c.app.close(); });
 
   /** Creates a fresh sale through the real API and publishes a plan like Tri-Pay would. */

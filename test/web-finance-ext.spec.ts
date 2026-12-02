@@ -1,5 +1,5 @@
 import { fiscalYear } from '../src/common/util';
-import { boot, Ctx, freshPlot } from './helpers';
+import { boot, Ctx, freshPlot, simpleRequisitionChain } from './helpers';
 
 const day = (offset: number) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
 const F1 = 'finance1@triconna.demo', F2 = 'finance2@triconna.demo', COO = 'coo@triconna.demo', MD = 'md@triconna.demo', OPS = 'opsdirector@triconna.demo';
@@ -9,7 +9,7 @@ const PDF = Buffer.from('%PDF-1.7\n%quote\n');
 /** FIN-05 invoices, FIN-09 budgets, FIN-06 collections follow-up, FIN-08 requisition quotes and limits. */
 describe('Web interface: invoices, budgets, collections and requisition quotes', () => {
   let c: Ctx;
-  beforeAll(async () => { c = await boot(); });
+  beforeAll(async () => { c = await boot(); await simpleRequisitionChain(c); });
   afterAll(async () => { await c.app.close(); });
 
   const raw = async <T = any>(sql: string, p: any[] = []) => (await c.db.system(sql, p)).rows as T[];

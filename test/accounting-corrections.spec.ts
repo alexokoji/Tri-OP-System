@@ -1,4 +1,4 @@
-import { boot, Ctx } from './helpers';
+import { boot, Ctx, simpleRequisitionChain } from './helpers';
 
 /** The accountant's corrections: client statements live in Customer Experience, requisitions can be edited until approved, expenses fill themselves in. */
 const N = (n: number) => n * 100;
@@ -6,7 +6,7 @@ const FIN1 = 'finance1@triconna.demo', FIN2 = 'finance2@triconna.demo', CX = 'cx
 
 describe('Corrections: client statements, editable requisitions, the expenses list', () => {
   let c: Ctx;
-  beforeAll(async () => { c = await boot(); });
+  beforeAll(async () => { c = await boot(); await simpleRequisitionChain(c); });
   afterAll(async () => { await c.app.close(); });
   const approve = (id: string, who: string) => c.post(who, `/approvals/${id}/approve`, {});
 

@@ -1,4 +1,4 @@
-import { boot, Ctx } from './helpers';
+import { boot, Ctx, simpleRequisitionChain } from './helpers';
 
 /** The finer points of the accounting specification: account details, reversal numbers, attachments on every document, payment vouchers. */
 const N = (n: number) => n * 100;
@@ -13,6 +13,15 @@ describe('Accounting specification details', () => {
   const approveAll = async (reqId: string, firstBy = FIN2) => { let a = await c.post(firstBy, `/approvals/${reqId}/approve`, {}); let g = 0; while (a.status === 201 && a.body.status === 'pending' && g++ < 5) a = await c.post(COO, `/approvals/${reqId}/approve`, {}); return a; };
   const upload = async (who = FIN1) => (await c.http.post('/files').set('authorization', `Bearer ${await c.as(who)}`).attach('file', Buffer.concat([PDF, Buffer.from(String(Math.random()))]), 'proof.pdf')).body.ref as string;
   const getPdf = async (who: string, path: string) => c.http.get(path).set('authorization', `Bearer ${await c.as(who)}`).buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (x: Buffer) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); });
+
+  it('sends a requisition through the specification\'s bands: Head of Department and Accountant, then Head of Operations above ₦200,000, or the MD above ₦1,000,000', async () => {
+    const steps = async (amount: number) => { const r = (await c.post(SALES, '/requisitions', { title: 'Band check', amount_kobo: amount, items: [{ description: 'x', quantity: 1, unit_cost_kobo: amount }] })).body; return (await c.get(FIN1, `/approvals/${r.approval_request_id}`)).body.steps.map((x: any) => x.name); };
+    expect(await steps(N(150_000))).toEqual(['Head of Department', 'Accountant']);
+    expect(await steps(N(200_000))).toEqual(['Head of Department', 'Accountant']);                       // "up to ₦200,000" includes ₦200,000
+    expect(await steps(N(200_001))).toEqual(['Head of Department', 'Accountant', 'Head of Operations']);
+    expect(await steps(N(1_000_000))).toEqual(['Head of Department', 'Accountant', 'Head of Operations']);
+    expect(await steps(N(1_000_001))).toEqual(['Head of Department', 'Accountant', 'Managing Director']);
+  });
 
   it('an account keeps a default tax, a parent and a status, and an inactive account cannot be chosen for new entries', async () => {
     const taxes = (await c.get(FIN1, '/accounting/tax-codes')).body.data; expect(taxes.length).toBeGreaterThan(0);
@@ -133,7 +142,8 @@ describe('Accounting specification details', () => {
     });
 
     it('lets the accountant put an approved requisition in progress, back, reject it with a reason, or disburse it', async () => {
-      const raise = async () => (await c.post(SALES, '/requisitions', { title: 'Fuel', amount_kobo: N(20_000), expense_account_code: '6200', category: 'Fuel', items: [{ description: 'Fuel', quantity: 1, unit_cost_kobo: N(20_000) }] })).body;
+      await simpleRequisitionChain(c);
+    const raise = async () => (await c.post(SALES, '/requisitions', { title: 'Fuel', amount_kobo: N(20_000), expense_account_code: '6200', category: 'Fuel', items: [{ description: 'Fuel', quantity: 1, unit_cost_kobo: N(20_000) }] })).body;
       const r = await raise();
       expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/progress`, { on: true })).status).toBe(409);       // not approved yet
       await approveAll(r.approval_request_id, FIN1);
@@ -208,6 +218,7 @@ describe('Accounting specification details', () => {
   });
 
   it('charges each item of a requisition to its own expense account when it is disbursed', async () => {
+    await simpleRequisitionChain(c);
     const bal = async (code: string) => (await c.get(FIN1, `/accounting/accounts/${code}/ledger`)).body.closing_kobo as number;
     const before = { a: await bal('6300'), b: await bal('6500') };
     const r = (await c.post(SALES, '/requisitions', { title: 'Site visit supplies', amount_kobo: N(30_000), expense_account_code: '6300', category: 'Transport & Travel', items: [{ description: 'Fuel', quantity: 2, unit_cost_kobo: N(10_000), account_code: '6300' }, { description: 'Printing', quantity: 1, unit_cost_kobo: N(10_000), account_code: '6500' }] })).body;
@@ -215,5 +226,29 @@ describe('Accounting specification details', () => {
     await approveAll(r.approval_request_id, FIN1);
     expect((await c.post(FIN1, `/requisitions/${r.id}/pay`, { paid_from_code: '1012' })).status).toBe(201);
     expect((await bal('6300')) - before.a).toBe(N(20_000)); expect((await bal('6500')) - before.b).toBe(N(10_000));
+  });
+
+  it('makes the net-salary bank file from the payroll HR approved, adding up to the journal\'s net pay', async () => {
+    const month = day(-95).slice(0, 7); const companyId = await c.companyId();
+    const snapshot = [
+      { employee_no: 'E1', name: 'Ada One', bank_name: 'GTBank', account_number: '0123456789', base_salary_kobo: N(600_000), working_days: 20, unpaid_leave_days: 0, allowances_kobo: N(50_000) },
+      { employee_no: 'E2', name: 'Bayo Two', bank_name: 'Zenith', account_number: '0987654321', base_salary_kobo: N(400_000), working_days: 20, unpaid_leave_days: 5, allowances_kobo: 0 },
+    ];
+    await c.db.system(`INSERT INTO payroll_runs (company_id, month, status, snapshot, total_kobo, employee_count, approved_at) VALUES ($1,$2,'approved',$3::jsonb,$4,2,now())`, [companyId, month, JSON.stringify(snapshot), N(950_000)]);
+    const bank = (await c.get(FIN1, '/accounting/bank-accounts')).body.data[0];
+    const j = await c.post(FIN1, '/accounting/payroll-journals', { month, gross_kobo: N(950_000), paye_kobo: N(60_000), pension_kobo: N(40_000), employer_pension_kobo: N(50_000), bank_account_id: bank.id });
+    expect(j.status).toBe(201);
+    expect((await c.get(FIN1, `/accounting/payroll-journals/${j.body.id}/bank-file`)).status).toBe(409);        // not posted yet
+    await approveAll(j.body.approval_request_id);
+    const f = await c.get(FIN1, `/accounting/payroll-journals/${j.body.id}/bank-file`);
+    expect(f.status).toBe(200); expect(f.headers['content-type']).toMatch(/text\/csv/);
+    const lines = f.text.replace(/^\ufeff/, '').trim().split('\n'); expect(lines[0]).toBe('Employee no,Name,Bank,Account number,Amount (NGN),Narration'); expect(lines).toHaveLength(3);
+    const sum = lines.slice(1).reduce((a: number, l: string) => a + Math.round(Number(l.split(',')[4]) * 100), 0);
+    expect(sum).toBe(N(950_000) - N(100_000));                                                                     // gross less PAYE and employee pension
+    expect((await c.get(SALES, `/accounting/payroll-journals/${j.body.id}/bank-file`)).status).toBe(403);
+    // someone with no bank details stops the file
+    await c.db.system(`UPDATE payroll_runs SET snapshot = jsonb_set(snapshot, '{1,account_number}', 'null') WHERE company_id = $1 AND month = $2`, [companyId, month]);
+    const bad = await c.get(FIN1, `/accounting/payroll-journals/${j.body.id}/bank-file`);
+    expect(bad.status).toBe(422); expect(JSON.stringify(bad.body)).toContain('Bayo Two');
   });
 });

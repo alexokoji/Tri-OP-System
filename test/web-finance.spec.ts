@@ -1,10 +1,10 @@
-import { boot, Ctx } from './helpers';
+import { boot, Ctx, simpleRequisitionChain } from './helpers';
 
 /** Endpoints the finance and accounting screens rely on. */
 describe('Web interface: finance and accounting', () => {
   let c: Ctx;
   const F1 = 'finance1@triconna.demo', F2 = 'finance2@triconna.demo';
-  beforeAll(async () => { c = await boot(); });
+  beforeAll(async () => { c = await boot(); await simpleRequisitionChain(c); });
   afterAll(async () => { await c.app.close(); });
 
   it('lists payments with the client, and an offline payment with its approval and recorder', async () => {

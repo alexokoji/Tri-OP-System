@@ -71,6 +71,34 @@ export class PayrollJournalService implements OnModuleInit {
     return { ...row, approval_request_id: req.id };
   }
 
+  /**
+   * The bank upload file for the net salaries (specification 16). The people and their bank details come from the payroll HR approved for the month;
+   * the amounts add up to the journal's net pay. Tri-OP does not work out each person's tax, so the journal's deductions are shared out in proportion
+   * to each person's pay (base pay for the days worked plus allowances). If the payroll provider's own payslips differ, use the provider's figures.
+   */
+  async bankFile(id: string, user: Pick<AuthUser, 'id' | 'email'>): Promise<{ name: string; csv: string; basis: string }> {
+    const j = await this.db.one<any>(`SELECT * FROM payroll_journals WHERE id = $1`, [id]);
+    if (!j) throw new NotFoundException('Payroll journal not found');
+    if (!['posted', 'paid'].includes(j.status)) throw new ConflictException('The bank file is made once the payroll journal is approved and posted');
+    const run: any = await this.payroll.getRun(j.month);
+    if (!run || run.status !== 'approved' || !Array.isArray(run.snapshot)) throw new ConflictException(`HR has not approved the payroll for ${j.month}, so there is no approved list of staff to pay`);
+    const rows = (run.snapshot as any[]).map((r) => {
+      const worked = r.working_days > 0 ? Math.max(0, r.working_days - (r.unpaid_leave_days ?? 0)) / r.working_days : 1;
+      const pay = r.base_salary_kobo == null ? 0 : Math.round(r.base_salary_kobo * worked) + Number(r.allowances_kobo ?? 0);
+      return { ...r, pay };
+    });
+    const missing = rows.filter((r) => !r.account_number || !r.bank_name || r.pay <= 0).map((r) => `${r.name} (${r.employee_no})`);
+    if (missing.length) throw new UnprocessableEntityException(`These staff have no bank details or no pay on file, so they cannot go in the bank file: ${missing.join(', ')}`);
+    const weight = rows.reduce((a, r) => a + BigInt(r.pay), 0n); const net = BigInt(j.net_kobo);
+    if (weight <= 0n) throw new UnprocessableEntityException('There is no pay in the approved payroll');
+    let used = 0n; const out = rows.map((r, i) => { const share = i === rows.length - 1 ? net - used : (net * BigInt(r.pay)) / weight; used += share; return { r, kobo: share }; });
+    const cell = (v: unknown) => { const x = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const naira = (k: bigint) => `${k / 100n}.${String(k % 100n).padStart(2, '0')}`;
+    const lines = [['Employee no', 'Name', 'Bank', 'Account number', 'Amount (NGN)', 'Narration'].join(','), ...out.map(({ r, kobo }) => [r.employee_no, r.name, r.bank_name, r.account_number, naira(kobo), `Salary ${j.month}`].map(cell).join(','))];
+    await this.audit.record({ action: 'payroll_journal.bank_file', entity: 'payroll_journal', entityId: id, meta: { month: j.month, staff: rows.length, net_kobo: j.net_kobo, by: user.email } });
+    return { name: `Salaries_${j.month}_${j.payroll_no}.csv`, csv: lines.join('\n'), basis: 'Deductions shared in proportion to pay' };
+  }
+
   /** Posts an approved payroll journal. Called by the approvals engine. */
   private async post(id: string) {
     const p = await this.db.one(`SELECT * FROM payroll_journals WHERE id = $1 FOR UPDATE`, [id]);

@@ -1,4 +1,4 @@
-import { boot, Ctx } from './helpers';
+import { boot, Ctx, simpleRequisitionChain } from './helpers';
 
 /** Specification section 8: cash advance and retirement, expense claims, petty cash, what is missing a receipt. Figures follow the specification's examples. */
 const N = (n: number) => n * 100;
@@ -12,7 +12,7 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
   const snap = async (...codes: string[]) => Object.fromEntries(await Promise.all(codes.map(async (k) => [k, await bal(k)])));
   const approveAll = async (id: string, by: string[]) => { for (const u of by) expect((await c.post(u, `/approvals/${id}/approve`, {})).status).toBe(201); };
 
-  beforeAll(async () => { c = await boot(); estate = (await c.get(FIN, '/estates')).body.data[0]; });
+  beforeAll(async () => { c = await boot(); await simpleRequisitionChain(c); estate = (await c.get(FIN, '/estates')).body.data[0]; });
   afterAll(async () => { await c.app.close(); });
 
   describe('Cash advance and retirement (8.1)', () => {

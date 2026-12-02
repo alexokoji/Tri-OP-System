@@ -62,3 +62,15 @@ export async function freshPlot(c: Ctx, n = 0): Promise<{ id: string; price_kobo
   const r = await c.get('property@triconna.demo', '/plots?status=available&page_size=200');
   return r.body.data[n];
 }
+
+/**
+ * Most tests only need an approved requisition, not the specification's three-band chain (Head of Department, Accountant, then Head of Operations or the MD).
+ * This puts back the one-step chain so those tests stay about what they test; accounting-spec-details.spec.ts checks the real bands.
+ */
+export async function simpleRequisitionChain(c: Ctx) {
+  const id = await c.companyId();
+  await c.db.system(`DELETE FROM approval_chains WHERE company_id = $1 AND doc_type = 'expense_requisition'`, [id]);
+  await c.db.system(`INSERT INTO approval_chains (company_id, doc_type, min_amount_kobo, max_amount_kobo, steps) VALUES
+    ($1,'expense_requisition',0,100000000,'[{"name":"Finance review","role":"finance_officer"}]'),
+    ($1,'expense_requisition',100000000,NULL,'[{"name":"Finance review","role":"finance_officer"},{"name":"Executive approval","role":"company_executive"}]')`, [id]);
+}
