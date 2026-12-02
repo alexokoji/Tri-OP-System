@@ -1,6 +1,7 @@
 'use strict';
 /* ---------- tax (ACC-06) ---------- */
-function accTax() {
+function accTax() { return accTaxMain() + accIncomeTax(); }
+function accTaxMain() {
   const ts = DB.q('taxSched')[0] || { rates: { vat_rate: 7.5, wht_rate: 5 }, months: [] }; const post = accCan('post');
   const cell = (m, kind) => { const rem = kind === 'VAT' ? m.vatRem : m.whtRem; const amt = kind === 'VAT' ? m.netVat : m.wht;
     if (rem) return spill(rem.status === 'remitted' ? 'Remitted' : 'On the list', rem.status === 'remitted' ? 'ok' : 'warn') + ` <span class="small muted">${money(rem.amount)}</span>` + (rem.status === 'pending' && post ? ` <button class="btn sm ghost" data-act="tax.compute" data-t="${kind}" data-m="${m.month}" title="Recompute the amount from the books">Refresh</button>` : '');
@@ -20,3 +21,16 @@ ACT['tax.remit'] = el => {
   openForm({ title: 'Record ' + t.type + ' remittance for ' + monthLabel(t.period), submit: 'Record and post', fields: [{ n: 'h', t: 'html', html: `<p><b>${money(t.amount)}</b> due ${fmtDate(t.due)}. Recording it posts the payment to the ledger.</p>` }, { n: 'reference', l: 'Payment reference (receipt or RRR)', req: true }, { n: 'on', l: 'Paid on', t: 'date', req: true, v: today(), half: true }, { n: 'bank', l: 'Paid from', t: 'select', req: true, blank: false, o: banks, half: true }, { n: 'file', l: 'Receipt from the tax office (optional)', t: 'file', accept: 'image/*,application/pdf' }],
     onSubmit: v => { apiAct(async () => API.post('/accounting/tax/remittances/' + t.id + '/remit', { reference: v.reference, remitted_on: v.on, bank_account_id: v.bank, receipt_file: v.file ? await finUpload(v.file, v.file_name) : undefined }), { reload: ['taxSched', 'taxes', 'journals', 'bankAccts', 'bankTxns'], ok: t.type + ' remittance recorded and posted' }); } });
 };
+
+/* ---------- income tax for the year: the estimate journal (specification 17) ---------- */
+COLL.itEst = async () => !perm('accounting', 'view') ? [] : [{ id: 'it', d: await API.get('/accounting/tax/income-tax', { fy: accFy(), rate_pct: UI.itRate || undefined }) }];
+function accIncomeTax() {
+  const e = (DB.q('itEst')[0] || {}).d; if (!e) return '';
+  const can = accCan('create') && e.rate_pct !== null && e.to_post_kobo > 0; const m = k => money(naira(e[k] ?? 0));
+  return `<section class="card" style="margin-top:14px"><div class="ch"><span class="ci">${icon('receipt')}</span><h3>Income tax for ${esc(e.label)}</h3><span class="sp"></span></div>
+    <p class="small muted" style="margin-bottom:10px">The year's profit before tax at the company's rate, sent for approval as one journal: debit 8200 Income Tax Expense, credit 2140 Income Tax Payable. Run it again later in the year and only the difference is added.</p>
+    ${kv([['Profit before tax', m('profit_before_tax_kobo')], ['Rate', `<span class="row" style="gap:6px"><input type="number" step="0.1" min="0" max="100" style="width:90px;border:1px solid #CBD1CB;border-radius:10px;padding:6px 8px" data-on="tax.itrate" value="${e.rate_pct ?? ''}" aria-label="Income tax rate in percent" placeholder="%"> %${e.rate_from_tax_code ? ' <span class="small muted">from the tax code on 2140</span>' : ''}</span>`], ['Tax for the year', e.estimate_kobo === null ? '<span class="muted">Enter the rate</span>' : m('estimate_kobo')], ['Already provided', m('already_provided_kobo')], ['To provide now', e.to_post_kobo === null ? '—' : m('to_post_kobo')]])}
+    ${accCan('create') ? `<div class="row" style="margin-top:10px"><button class="btn primary" data-act="tax.itpost" ${can ? '' : 'disabled'}>${icon('check', 'sm')} Send the estimate for approval</button></div>` : ''}</section>`;
+}
+ACT['tax.itrate'] = el => { UI.itRate = el.value === '' ? '' : Number(el.value); DB.invalidate('itEst'); render(); };
+ACT['tax.itpost'] = () => { const e = (DB.q('itEst')[0] || {}).d; if (!e) return; confirmDlg(`Send ${money(naira(e.to_post_kobo))} of income tax for ${esc(e.label)} (${e.rate_pct}% of ${money(naira(e.profit_before_tax_kobo))}) to another officer for approval?`, () => { apiAct(() => API.post('/accounting/tax/income-tax', { fy: e.fy, rate_pct: e.rate_pct }), { reload: ['itEst', 'journals', 'approvals'], ok: 'Sent for approval' }); }, { title: 'Income tax estimate', yes: 'Send' }); };

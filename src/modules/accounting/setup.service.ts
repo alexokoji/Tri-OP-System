@@ -15,6 +15,8 @@ export const ACC_CHAINS: { doc_type: string; min: number; max: number | null; st
   { doc_type: 'bank_payment', min: 0, max: 1_000_000 * NGN, steps: [{ name: 'Accountant', role: 'finance_officer' }] },
   { doc_type: 'bank_payment', min: 1_000_000 * NGN, max: null, steps: [{ name: 'Accountant', role: 'finance_officer' }, { name: 'Managing Director', role: 'company_executive' }] },
   { doc_type: 'bank_payment_md', min: 0, max: null, steps: [{ name: 'Accountant', role: 'finance_officer' }, { name: 'Managing Director', role: 'company_executive' }] },
+  { doc_type: 'loan_repayment', min: 0, max: 1_000_000 * NGN, steps: [{ name: 'Accountant', role: 'finance_officer' }] },
+  { doc_type: 'loan_repayment', min: 1_000_000 * NGN, max: null, steps: [{ name: 'Accountant', role: 'finance_officer' }, { name: 'Managing Director', role: 'company_executive' }] },
   { doc_type: 'bank_transfer', min: 0, max: null, steps: [{ name: 'Accountant', role: 'finance_officer' }] },
   { doc_type: 'petty_cash_topup', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'period_reopen', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },

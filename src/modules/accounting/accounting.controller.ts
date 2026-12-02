@@ -67,6 +67,7 @@ class EntryDto extends createZodDto(z.object({ account_code: z.string().trim().m
 class SignOffDto extends createZodDto(z.object({ as_of: date.optional(), note: optText(500) })) {}
 
 class SignItemDto extends createZodDto(z.object({ signed: z.boolean().default(true), note: optText(300) })) {}
+class IncomeTaxDto extends createZodDto(z.object({ fy: z.number().int().min(2000).max(2100).optional(), rate_pct: z.number().min(0).max(100).optional() })) {}
 class ComputeTaxDto extends createZodDto(z.object({ tax_type: z.enum(['VAT', 'WHT']), month })) {}
 class RemitDto extends createZodDto(z.object({ reference: text(120).min(2, 'Enter the payment reference'), remitted_on: date, bank_account_id: z.string().uuid(), receipt_file: z.string().regex(/^file:[0-9a-f-]{36}$/i).optional() })) {}
 
@@ -230,6 +231,11 @@ export class AccountingController {
   taxSettings() { return this.tax.settings(); }
   @Get('tax/schedule') @Can('accounting', 'view')
   taxSchedule(@Query('months') months?: string) { return this.tax.schedule(months ? Number(months) || 6 : 6); }
+  /** The year's income tax at the company's rate: what it would be (GET), and the journal sent for approval (POST). */
+  @Get('tax/income-tax') @Can('accounting', 'view')
+  incomeTax(@Query('fy') fy?: string, @Query('rate_pct') rate?: string) { return this.tax.incomeTaxEstimate(fy ? Number(fy) : undefined, rate ? Number(rate) : undefined, null); }
+  @Post('tax/income-tax') @Can('accounting', 'create')
+  postIncomeTax(@Body() dto: IncomeTaxDto, @CurrentUser() u: AuthUser) { return this.tax.incomeTaxEstimate(dto.fy, dto.rate_pct, u); }
   @Get('tax/remittances') @Can('accounting', 'view')
   async remittances(@Query('status') status?: string, @Query('tax_type') taxType?: string) { return { data: await this.tax.listRemittances({ status, tax_type: taxType }) }; }
   @Post('tax/remittances') @Can('accounting', 'post')

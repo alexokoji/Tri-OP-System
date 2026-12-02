@@ -62,18 +62,36 @@ function accAccounts() {
       { k: 'balance_kobo', l: 'Balance', num: true, r: a => a.wrong_side ? `<span class="red" title="This balance is on the wrong side for this kind of account">${kn(a.balance_kobo)}</span>` : kn(a.balance_kobo), x: a => naira(a.balance_kobo) }],
   }, { ic: 'list', pill: fxCount(all.length, 'account', 'accounts') });
 }
-ACT['acct.new'] = () => {
-  const SUB = { asset: [['bank', 'Bank'], ['cash', 'Cash'], ['receivable', 'Receivable'], ['inventory', 'Inventory'], ['prepayment', 'Prepayment'], ['tax', 'Tax'], ['fixed_asset', 'Fixed asset'], ['accumulated_depreciation', 'Accumulated depreciation'], ['other_current_asset', 'Other current asset']], liability: [['payable', 'Payable'], ['accrual', 'Accrual'], ['customer_deposit', 'Customer deposit'], ['tax', 'Tax'], ['loan', 'Loan'], ['other_liability', 'Other liability']], equity: [['capital', 'Capital'], ['retained_earnings', 'Retained earnings']], income: [['sales', 'Sales'], ['other_income', 'Other income']], expense: [['cost_of_sales', 'Cost of sales'], ['operating_expense', 'Operating expense'], ['finance_cost', 'Finance cost'], ['income_tax', 'Income tax']] };
-  const sub = Object.values(SUB).flat().filter((x, i, a) => a.findIndex(y => y[0] === x[0]) === i);
+const ACCT_SUB = { asset: [['bank', 'Bank'], ['cash', 'Cash'], ['receivable', 'Receivable'], ['inventory', 'Inventory'], ['prepayment', 'Prepayment'], ['tax', 'Tax'], ['fixed_asset', 'Fixed asset'], ['accumulated_depreciation', 'Accumulated depreciation'], ['other_current_asset', 'Other current asset']], liability: [['payable', 'Payable'], ['accrual', 'Accrual'], ['customer_deposit', 'Customer deposit'], ['tax', 'Tax'], ['loan', 'Loan'], ['other_liability', 'Other liability']], equity: [['capital', 'Capital'], ['retained_earnings', 'Retained earnings']], income: [['sales', 'Sales'], ['other_income', 'Other income']], expense: [['cost_of_sales', 'Cost of sales'], ['operating_expense', 'Operating expense'], ['finance_cost', 'Finance cost']] };
+/* The add and edit forms are the same screen (specification 6.2). The code and type are fixed once the account exists. */
+function acctForm(a) {
+  const edit = !!a; const chart = DB.q(accChartColl(accFy())); const sub = Object.values(ACCT_SUB).flat().filter((x, i, arr) => arr.findIndex(y => y[0] === x[0]) === i);
+  const taxes = (DB.q('alTaxCodes') || []).map(t => [t.id, t.name + ' (' + t.rate_pct + '%)']);
   openForm({
-    title: 'Add account', fields: [
-      { n: 'code', l: 'Code (four digits)', req: true, half: true, vf: v => !/^\d{4}$/.test(v || '') ? 'Use four digits, for example 6350.' : (DB.q(accChartColl(accFy())).some(a => a.code === v) ? 'This code already exists.' : '') },
-      { n: 'type', l: 'Type', t: 'select', req: true, half: true, o: Object.entries(ACCT_TYPES) }, { n: 'name', l: 'Account name', req: true },
-      { n: 'sub_type', l: 'Sub-type', t: 'select', half: true, o: sub, ph: 'Choose from the code range' }, { n: 'bank_group', l: 'Bank group (bank accounts only)', t: 'select', half: true, o: [['operations', 'Operations'], ['development', 'Development']], ph: 'None' },
-      { n: 'description', l: 'Description' }],
-    onSubmit: v => { apiAct(() => API.post('/accounting/accounts', { code: v.code, name: v.name, type: v.type, sub_type: v.sub_type || undefined, bank_group: v.bank_group || undefined, description: v.description || undefined }), { reload: [accChartColl(accFy()), 'accounts'], ok: 'Account added' }); },
+    title: edit ? 'Edit account ' + a.code : 'Add account', wide: true, fields: [
+      { n: 'code', l: 'Code (four digits)', req: true, half: true, ro: edit, hint: edit ? 'The code cannot change once the account exists.' : 'It must sit in the range for its type.', vf: v => edit ? '' : !/^\d{4}$/.test(v || '') ? 'Use four digits, for example 6350.' : (chart.some(x => x.code === v) ? 'This code already exists.' : '') },
+      { n: 'type', l: 'Type', t: 'select', req: true, half: true, ro: edit, o: Object.entries(ACCT_TYPES) }, { n: 'name', l: 'Account name', req: true },
+      { n: 'sub_type', l: 'Sub-type', t: 'select', half: true, o: sub, ph: 'Choose from the code range' },
+      { n: 'parent', l: 'Parent account (groups accounts on reports)', t: 'select', half: true, o: chart.filter(x => !edit || x.code !== a.code).sort(by(x => x.code)).map(x => [x.code, x.code + ' · ' + x.name]), ph: 'None' },
+      { n: 'bank_group', l: 'Bank group (bank accounts only)', t: 'select', half: true, o: [['operations', 'Operations'], ['development', 'Development']], ph: 'None' },
+      { n: 'tax', l: 'Default tax', t: 'select', half: true, o: taxes, ph: 'None' },
+      { n: 'control', l: 'Control account (only its own screen posts to it)', t: 'check' },
+      { n: 'description', l: 'What should be posted here, in plain words' },
+      ...(edit ? [{ n: 'active', l: 'Status', t: 'select', blank: false, o: [['yes', 'Active'], ['no', 'Inactive: keeps its history, cannot be chosen for new entries']] }] : [])],
+    vals: edit ? { code: a.code, type: a.type, name: a.name, sub_type: a.sub_type || '', parent: a.parent_code || '', bank_group: a.bank_group || '', tax: a.default_tax_code_id || '', control: !!a.is_control, description: a.description || '', active: a.active === false ? 'no' : 'yes' } : { type: 'asset' },
+    submit: edit ? 'Save' : 'Add account',
+    onSubmit: v => {
+      const body = { name: v.name, sub_type: v.sub_type || undefined, bank_group: v.bank_group || undefined, description: v.description || undefined, is_control: !!v.control, default_tax_code_id: v.tax || undefined };
+      const done = { reload: [accChartColl(accFy()), 'accounts'], ok: edit ? 'Account saved' : 'Account added' };
+      if (!edit) return void apiAct(() => API.post('/accounting/accounts', { code: v.code, type: v.type, parent_code: v.parent || undefined, ...body }), done);
+      apiAct(() => API.patch('/accounting/accounts/' + a.code, { ...body, bank_group: v.bank_group || null, description: v.description || null, parent_code: v.parent || null, default_tax_code_id: v.tax || null, active: v.active !== 'no' }), done).then(r => { if (r) closeAllOverlays(); });
+    },
   });
-};
+}
+ACT['acct.new'] = () => acctForm(null);
+ACT['acct.edit'] = el => { const a = DB.q(accChartColl(accFy())).find(x => x.code === el.dataset.code); if (a) { closeAllOverlays(); acctForm(a); } };
+ACT['acct.active'] = el => { const a = DB.q(accChartColl(accFy())).find(x => x.code === el.dataset.code); if (!a) return; const on = el.dataset.on === '1'; apiAct(() => API.patch('/accounting/accounts/' + a.code, { active: on }), { reload: [accChartColl(accFy()), 'accounts'], ok: on ? 'Account is active again' : 'Account made inactive' }).then(r => { if (r) closeAllOverlays(); }); };
+ACT['acct.dl'] = el => rdSave('/accounting/reports/doc/general_ledger/download', { account: el.dataset.code, from: el.dataset.from, to: el.dataset.to, format: el.dataset.f }, 'ledger-' + el.dataset.code + '.' + el.dataset.f);
 
 /* the account's ledger with a running balance, straight from the server */
 function openLedger(code, from, to) {
@@ -86,7 +104,7 @@ function openLedger(code, from, to) {
         <tr><td colspan="5"><b>Opening balance</b></td><td class="num"><b>${kn(L.opening_kobo)}</b></td></tr>
         ${L.lines.map(l => `<tr class="clk" data-act="jv.open" data-id="${l.journal_id}"><td>${fmtDate(l.date)}</td><td>${esc(l.journal_no)}<div class="small muted">${esc(l.description || '')}</div></td><td class="small">${esc([l.estate, l.department].filter(Boolean).join(' · '))}</td><td class="num">${l.debit_kobo ? kn(l.debit_kobo) : ''}</td><td class="num">${l.credit_kobo ? kn(l.credit_kobo) : ''}</td><td class="num">${l.balance_kobo < 0 ? `<span class="red">${kn(l.balance_kobo)}</span>` : kn(l.balance_kobo)}</td></tr>`).join('')}
         <tr><td colspan="5"><b>Closing balance</b></td><td class="num"><b>${kn(L.closing_kobo)}</b></td></tr></tbody></table>`,
-      foot: '<button class="btn" data-act="ov.close">Close</button>',
+      foot: (accW() ? `<button class="btn" data-act="acct.edit" data-code="${esc(code)}">${icon('edit', 'sm')} Edit</button><button class="btn" data-act="acct.active" data-code="${esc(code)}" data-on="${L.account.active === false ? 1 : 0}">${L.account.active === false ? 'Reactivate' : 'Deactivate'}</button>` : '') + `<button class="btn" data-act="acct.dl" data-code="${esc(code)}" data-from="${L.from}" data-to="${L.to}" data-f="pdf">${icon('download', 'sm')} PDF</button><button class="btn" data-act="acct.dl" data-code="${esc(code)}" data-from="${L.from}" data-to="${L.to}" data-f="xlsx">${icon('download', 'sm')} Excel</button><button class="btn" data-act="ov.close">Close</button>`,
     }), { wide: true });
   }).catch(e => toast(e.message || 'Could not load the ledger', 'bad'));
 }

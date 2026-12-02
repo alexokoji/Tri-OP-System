@@ -393,13 +393,14 @@ export class PayablesService implements OnModuleInit {
       date: paidOn, memo: `Payment of ${bill.bill_no} to ${vendor!.name}`, sourceType: 'bill_payment', sourceId: pay.id,
       lines: [{ account_code: ACC.AP, debit_kobo: pay.amount_kobo, memo: vendor!.name }, { account_code: ba.ledger_account_code, credit_kobo: pay.amount_kobo, memo: input.reference ?? bill.bill_no }],
     });
-    await this.db.query(`UPDATE bill_payments SET status = 'paid', paid_on = $2, reference = $3, journal_id = $4, paid_by = $5, bank_account_id = $6 WHERE id = $1`,
-      [pay.id, paidOn, input.reference ?? null, journal.id, user.id, ba.id]);
+    const voucherNo = await this.numbering.next('payment_voucher', 'PV', { date: paidOn, pad: 4 });
+    await this.db.query(`UPDATE bill_payments SET status = 'paid', paid_on = $2, reference = $3, journal_id = $4, paid_by = $5, bank_account_id = $6, voucher_no = $7 WHERE id = $1`,
+      [pay.id, paidOn, input.reference ?? null, journal.id, user.id, ba.id, voucherNo]);
     const paid = bill.paid_kobo + pay.amount_kobo;
     await this.db.query(`UPDATE bills SET paid_kobo = $2, status = $3, paid_at = CASE WHEN $3 = 'paid' THEN now() ELSE paid_at END WHERE id = $1`, [bill.id, paid, paid >= bill.net_kobo ? 'paid' : 'approved']);
     await this.audit.record({ action: 'bill.paid', entity: 'bill', entityId: bill.id, after: { payment_id: pay.id, amount_kobo: pay.amount_kobo, journal_no: journal.journal_no, fully_paid: paid >= bill.net_kobo } });
     await this.notifications.notify([bill.created_by], { type: 'bill.paid', title: `Bill ${bill.bill_no} paid to ${vendor!.name}`, link: { bill_id: bill.id } });
-    return { payment_id: pay.id, bill_id: bill.id, bill_status: paid >= bill.net_kobo ? 'paid' : 'approved', paid_kobo: paid, journal_id: journal.id, journal_no: journal.journal_no };
+    return { payment_id: pay.id, voucher_no: voucherNo, bill_id: bill.id, bill_status: paid >= bill.net_kobo ? 'paid' : 'approved', paid_kobo: paid, journal_id: journal.id, journal_no: journal.journal_no };
   }
 
   // ───────── Receivables for non-property income (reads the finance area's invoices) ─────────

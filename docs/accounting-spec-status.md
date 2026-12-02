@@ -63,6 +63,23 @@ Still open: loan repayment has no approval step.
 - **Manual journals (7.2)**: reference, type (normal, recurring, reversing), per-line estate, department and note, save as draft, edit and submit later, copy, submit disabled until debits equal credits. Reversing journals post their opposite on the first day of the next month; recurring ones create a monthly template. Control accounts need an administrator with the reopen right.
 - **Numbering** follows the specification: calendar-year numbers such as JV-2026-00001, BILL-2026-0001 and REQ-2026-0001.
 
+## Detail pass against the specification (built)
+
+A line-by-line read of the specification against the screens, with these gaps closed:
+
+- **Tab order** follows the spec: Chart of Accounts, Journals, Expenses, Receivables, Payables, Bank, Assets, Inventory, Liabilities, Equity, Payroll, Tax, Period Close, Reports.
+- **Negative money** shows in brackets everywhere, for example (₦1,250,000).
+- **Account form** has parent account, default tax, description and active/inactive. An inactive account cannot be chosen for new entries. The account ledger drawer has Edit, Deactivate, PDF and Excel.
+- **Reversals** keep the original number with `-R` (JV-2027-00012 reverses as JV-2027-00012-R).
+- **Attachments with a label** on journals, bills, invoices, receipts and fixed assets (as well as expenses). They can be added and viewed but never removed.
+- **Journal form** shows running debit, credit and difference totals, takes attachments before it is submitted, and the list filters by date range and who created the journal.
+- **Payment vouchers.** Every supplier payment gets a PV number and a printable voucher PDF (payee, items, amount, bank, who prepared and who approved). Bank payments have one too.
+- **PAYE and pension schedule** report (Reports, Tax): what is due for a month, taken from the payroll journal, with due dates.
+- **Income tax estimate** on the Tax tab: profit before tax for the financial year times the company rate (from a tax code on 2140 or typed in), less what is already provided; one click posts the provision (Dr 8200, Dr 2140) through approval, and a second provision for the same figures is refused.
+- **Loan repayments need a second person.** Asking for an instalment no longer posts anything; it goes through approval (one approver up to ₦1,000,000, accountant then Managing Director above). The journal posts when approved; the schedule shows Waiting for approval, Rejected or Returned.
+
+Not done, on purpose or for lack of data: a net-salary bank upload file (the system holds only company payroll totals, not each employee's net pay); opening balances per client and per supplier (they come in as opening journals).
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

@@ -5,7 +5,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import { LedgerService } from '../finance/ledger.service';
 
 const NORMAL_DEBIT = new Set(['asset', 'expense']);
-type Row = { id: string; code: string; name: string; type: string; sub_type: string | null; is_control: boolean; bank_group: string | null; parent_id: string | null; debit_kobo: number; credit_kobo: number };
+type Row = { id: string; code: string; name: string; type: string; sub_type: string | null; is_control: boolean; bank_group: string | null; parent_id: string | null; active: boolean; description: string | null; default_tax_code_id: string | null; debit_kobo: number; credit_kobo: number };
 
 /**
  * The accounting foundation (specification sections 3, 6, 15, 20.1 to 20.3): balances that follow the financial year, the five summary cards,
@@ -41,20 +41,21 @@ export class AccountingFoundationService {
     return n < 6000 ? 'cost_of_sales' : n >= 8000 ? 'finance_cost' : 'operating_expense';
   }
 
-  async createAccount(dto: { code: string; name: string; type: string; sub_type?: string; parent_code?: string; is_control?: boolean; bank_group?: string | null; description?: string }) {
+  async createAccount(dto: { code: string; name: string; type: string; sub_type?: string; parent_code?: string; is_control?: boolean; bank_group?: string | null; description?: string; default_tax_code_id?: string | null }) {
     const sub = dto.sub_type ?? this.defaultSub(dto.type, dto.code);
     this.checkAccount({ ...dto, sub_type: sub });
     if (await this.db.one(`SELECT 1 FROM accounts WHERE code = $1`, [dto.code])) throw new ConflictException(`Account ${dto.code} already exists`);
     let parent: string | null = null;
     if (dto.parent_code) { const p = await this.db.one<{ id: string; type: string }>(`SELECT id, type FROM accounts WHERE code = $1`, [dto.parent_code]); if (!p) throw new BadRequestException(`Parent account ${dto.parent_code} does not exist`); if (p.type !== dto.type) throw new BadRequestException('A parent account must be of the same type'); parent = p.id; }
-    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type, sub_type, parent_id, is_control, bank_group, description) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [this.db.companyId, dto.code, dto.name, dto.type, sub, parent, dto.is_control ?? false, dto.bank_group ?? null, dto.description ?? null]);
+    if (dto.default_tax_code_id && !(await this.db.one(`SELECT 1 FROM tax_codes WHERE id = $1`, [dto.default_tax_code_id]))) throw new BadRequestException('That tax code does not exist');
+    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type, sub_type, parent_id, is_control, bank_group, description, default_tax_code_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [this.db.companyId, dto.code, dto.name, dto.type, sub, parent, dto.is_control ?? false, dto.bank_group ?? null, dto.description ?? null, dto.default_tax_code_id ?? null]);
     await this.audit.record({ action: 'account.created', entity: 'account', entityId: row.id, after: row });
     return row;
   }
 
   /** Name, description, sub-type, parent, control flag, bank group and active flag can change. The code and type cannot once the account has postings. */
-  async updateAccount(code: string, dto: { name?: string; sub_type?: string; parent_code?: string | null; is_control?: boolean; bank_group?: string | null; description?: string | null; active?: boolean }) {
+  async updateAccount(code: string, dto: { name?: string; sub_type?: string; parent_code?: string | null; is_control?: boolean; bank_group?: string | null; description?: string | null; active?: boolean; default_tax_code_id?: string | null }) {
     const a = await this.db.one<any>(`SELECT * FROM accounts WHERE code = $1`, [code]);
     if (!a) throw new NotFoundException('Account not found');
     const next = { code, type: a.type, sub_type: dto.sub_type ?? a.sub_type, bank_group: dto.bank_group === undefined ? a.bank_group : dto.bank_group };
@@ -64,8 +65,10 @@ export class AccountingFoundationService {
     if (dto.parent_code !== undefined) {
       if (dto.parent_code === null) parent = null; else { const p = await this.db.one<any>(`SELECT id, type FROM accounts WHERE code = $1`, [dto.parent_code]); if (!p) throw new BadRequestException(`Parent account ${dto.parent_code} does not exist`); if (p.type !== a.type || p.id === a.id) throw new BadRequestException('A parent account must be another account of the same type'); parent = p.id; }
     }
-    const row = await this.db.one(`UPDATE accounts SET name = $2, sub_type = $3, parent_id = $4, is_control = $5, bank_group = $6, description = $7, active = $8 WHERE id = $1 RETURNING *`,
-      [a.id, dto.name ?? a.name, next.sub_type, parent, dto.is_control ?? a.is_control, next.bank_group, dto.description === undefined ? a.description : dto.description, dto.active ?? a.active]);
+    const tax = dto.default_tax_code_id === undefined ? a.default_tax_code_id : dto.default_tax_code_id;
+    if (tax && !(await this.db.one(`SELECT 1 FROM tax_codes WHERE id = $1`, [tax]))) throw new BadRequestException('That tax code does not exist');
+    const row = await this.db.one(`UPDATE accounts SET name = $2, sub_type = $3, parent_id = $4, is_control = $5, bank_group = $6, description = $7, active = $8, default_tax_code_id = $9 WHERE id = $1 RETURNING *`,
+      [a.id, dto.name ?? a.name, next.sub_type, parent, dto.is_control ?? a.is_control, next.bank_group, dto.description === undefined ? a.description : dto.description, dto.active ?? a.active, tax]);
     await this.audit.record({ action: 'account.updated', entity: 'account', entityId: a.id, before: a, after: row });
     return row;
   }
@@ -105,7 +108,7 @@ export class AccountingFoundationService {
     if (o.estate_id) { p.push(o.estate_id); tag.push(`l.estate_id = $${p.length}`); }
     if (o.department_id) { p.push(o.department_id); tag.push(`l.department_id = $${p.length}`); }
     return this.db.rows<Row>(
-      `SELECT a.id, a.code, a.name, a.type, a.sub_type, a.is_control, a.bank_group, a.parent_id, coalesce(sum(x.debit_kobo),0)::bigint AS debit_kobo, coalesce(sum(x.credit_kobo),0)::bigint AS credit_kobo
+      `SELECT a.id, a.code, a.name, a.type, a.sub_type, a.is_control, a.bank_group, a.parent_id, a.active, a.description, a.default_tax_code_id, coalesce(sum(x.debit_kobo),0)::bigint AS debit_kobo, coalesce(sum(x.credit_kobo),0)::bigint AS credit_kobo
          FROM accounts a LEFT JOIN (
            SELECT l.account_id, l.debit_kobo, l.credit_kobo FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts b ON b.id = l.account_id
             WHERE j.entry_date <= $1 AND (b.type IN ('asset','liability','equity') OR (j.entry_date >= $2 ${tag.length ? 'AND ' + tag.join(' AND ') : ''}))
@@ -155,7 +158,7 @@ export class AccountingFoundationService {
   // ───────── an account's ledger ─────────
 
   async accountLedger(code: string, from?: string, to?: string) {
-    const a = await this.db.one<any>(`SELECT id, code, name, type, sub_type FROM accounts WHERE code = $1`, [code]);
+    const a = await this.db.one<any>(`SELECT id, code, name, type, sub_type, is_control, active, description, parent_id, bank_group, default_tax_code_id FROM accounts WHERE code = $1`, [code]);
     if (!a) throw new NotFoundException('Account not found');
     const end = to ?? today(); const fy = await this.fyOf(end); const start = from ?? fy.from;
     const sign = NORMAL_DEBIT.has(a.type) ? 1 : -1;

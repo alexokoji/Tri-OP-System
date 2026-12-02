@@ -28,7 +28,7 @@ export class LedgerService {
   }
 
   /** Posts a balanced journal. Idempotent on (source_type, source_id): re-posting returns the original. */
-  async post(input: { date?: string; memo: string; sourceType: string; sourceId: string; lines: JournalLineInput[]; reversesId?: string }) {
+  async post(input: { date?: string; memo: string; sourceType: string; sourceId: string; lines: JournalLineInput[]; reversesId?: string; journalNo?: string }) {
     const existing = await this.db.one(`SELECT * FROM journals WHERE source_type = $1 AND source_id = $2`, [input.sourceType, input.sourceId]);
     if (existing) return { journal: existing, created: false };
     const date = input.date ?? today();
@@ -39,7 +39,7 @@ export class LedgerService {
     const period = await this.ensurePeriod(date);
     if (period!.status === 'closed') throw new ConflictException(`The accounting period containing ${date} is closed`);
     const ids = await this.accountIds([...new Set(input.lines.map((l) => l.account_code))]);
-    const journalNo = await this.numbering.next('journal', 'JV', { date });
+    const journalNo = input.journalNo ?? await this.numbering.next('journal', 'JV', { date });
     const j = await this.db.one(
       `INSERT INTO journals (company_id, journal_no, entry_date, period_id, memo, source_type, source_id, reverses_id, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
@@ -72,6 +72,7 @@ export class LedgerService {
     const lines = await this.db.rows(`SELECT l.*, a.code FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE journal_id = $1`, [journalId]);
     const res = await this.post({
       ...(date ? { date } : {}), memo: `Reversal of ${j.journal_no}: ${reason}`, sourceType: 'reversal', sourceId: journalId, reversesId: journalId,
+      journalNo: `${j.journal_no}-R`,          // JV-2026-00118 is undone by JV-2026-00118-R, so the pair reads as one
       lines: lines.map((l: any) => ({ account_code: l.code, debit_kobo: l.credit_kobo, credit_kobo: l.debit_kobo, estate_id: l.estate_id, department_id: l.department_id })),
     });
     return res.journal;

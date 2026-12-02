@@ -21,13 +21,13 @@ COLL.journals = async () => {
   const mjOf = {}; mjs.forEach(m => { if (m.journal_id) mjOf[m.journal_id] = m; });
   const posted = js.map(j => ({
     id: j.id, no: j.journal_no, date: day(j.entry_date), memo: j.memo || '', source: jvSource(j.source_type, j.memo), ref: j.source_type === 'reversal' ? j.reverses_id : j.source_id,
-    status: reversed.has(j.id) ? 'reversed' : 'posted', by: mjOf[j.id]?.created_by || j.created_by || 'system', approvalId: mjOf[j.id]?.approval_id || '', reversesId: j.reverses_id || '',
+    status: reversed.has(j.id) ? 'reversed' : 'posted', mjId: mjOf[j.id]?.id || '', by: mjOf[j.id]?.created_by || j.created_by || 'system', approvalId: mjOf[j.id]?.approval_id || '', reversesId: j.reverses_id || '',
     lines: j.lines.map(l => ({ acct: l.code, dr: naira(l.debit_kobo), cr: naira(l.credit_kobo), dept: l.memo || '' })), total: naira(j.lines.reduce((s, l) => s + Number(l.debit_kobo), 0)), created: ms(j.created_at),
   }));
   const open = mjs.filter(m => m.status !== 'posted').map(m => ({
     id: m.id, no: 'MJ-' + m.id.slice(0, 6).toUpperCase(), date: day(m.entry_date), memo: m.memo, source: jvSource('manual_journal', m.memo), ref: '',
     status: m.status === 'returned' ? 'rejected' : m.status, note: m.status === 'returned' ? 'Returned for changes' : '', by: m.created_by, approvalId: m.approval_id || '',
-    reference: m.reference || '', kind: m.kind || 'normal', until: m.repeat_until ? day(m.repeat_until) : '', mine: m.created_by === SESS.uid,
+    mjId: m.id, reference: m.reference || '', kind: m.kind || 'normal', until: m.repeat_until ? day(m.repeat_until) : '', mine: m.created_by === SESS.uid,
     lines: (m.lines || []).map(l => ({ acct: l.account_code, dr: naira(l.debit_kobo), cr: naira(l.credit_kobo), est: l.estate_id || '', estName: (DB.q('estates').find(x => x.id === l.estate_id) || {}).name || '', deptId: l.department_id || '', dept: (DB.q('depts').find(x => x.id === l.department_id) || {}).name || '', note: l.memo || '' })), total: naira((m.lines || []).reduce((s, l) => s + (l.debit_kobo || 0), 0)), created: ms(m.created_at),
   }));
   return posted.concat(open);
@@ -124,9 +124,9 @@ NEEDS.accounting = (parts) => {
   const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods', accSumColl(accFy())] : [];
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
-  return base.concat(tab === 'accounts' ? [accChartColl(accFy())] : [], {
+  return base.concat(tab === 'accounts' ? [accChartColl(accFy()), 'alTaxCodes'] : [], {
     journals: ['approvals', 'recurring', 'estates', 'depts'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
-    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub), 'estates', 'depts'] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts'].concat(alNeeds('tax')),
+    statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub), 'estates', 'depts'] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts', 'itEst'].concat(alNeeds('tax')),
     assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],
   }[tab] || []);
 };

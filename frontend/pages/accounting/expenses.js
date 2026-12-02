@@ -86,8 +86,24 @@ ACT['xp.claim.pay'] = async el => {
   openForm({ title: 'Pay claim', submit: 'Pay and post', fields: [{ n: 'bank', l: 'Pay from', t: 'select', req: true, blank: false, o: banks.map(b => [b.code, b.code + ' · ' + b.name]) }],
     onSubmit: v => { apiAct(() => API.post('/accounting/expenses/claims/' + el.dataset.id + '/pay', { paid_from_code: v.bank }), { reload: ['xpClaims', 'xpSummary', accChartColl(accFy()), accSumColl(accFy()), 'journals'], ok: 'Claim paid and posted' }).then(r => { if (r) closeAllOverlays(); }); } });
 };
-ACT['xp.proof'] = el => openForm({ title: 'Add proof', submit: 'Add', fields: [{ n: 'label', l: 'What is it?', t: 'select', req: true, blank: false, o: XP_LABELS, v: 'receipt' }, { n: 'file', l: 'File', t: 'file', req: true, accept: 'image/*,application/pdf' }],
-  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/attachments', { doc_type: el.dataset.type, doc_id: el.dataset.id, file: await finUpload(v.file, v.file_name), label: v.label }), { reload: ['tbPayments', 'tbTransfers', 'tbMissing', 'xpClaims'], ok: 'Proof added. It can never be removed.' }).then(r => { if (r && el.dataset.type === 'claim') { closeAllOverlays(); openClaim(el.dataset.id); } else if (r && el.dataset.type === 'bank_payment') { closeAllOverlays(); openBankPayment(el.dataset.id); } else if (r && el.dataset.type === 'bank_transfer') closeAllOverlays(); }); } });
+
+/* ---------- attachments on any accounting document (specification rule 8) ----------
+   The files with their label, opened in the viewer; "Attach" adds more, and nothing can be removed. Drawn after the page, so a drawer only needs the block. */
+const XP_ATT_OPEN = new Set(['manual_journal', 'bill', 'invoice', 'client_receipt', 'fixed_asset']);
+const xpAttachBlock = (type, id, canAdd) => `<div class="sec" data-attach="${type}|${esc(id)}" data-add="${(canAdd === undefined ? accCan('create') || accCan('post') : canAdd) ? 1 : 0}"><h4>Attachments</h4><p class="small muted">Loading…</p></div>`;
+async function xpAttachFill(el) {
+  if (el.dataset.busy) return; el.dataset.busy = '1'; const [type, id] = el.dataset.attach.split('|');
+  try {
+    const r = await API.get('/accounting/expenses/attachments', { doc_type: type, doc_id: id });
+    el.innerHTML = `<h4>Attachments</h4>${r.data.length ? r.data.map(f => `<div class="row" style="justify-content:space-between;gap:8px;padding:6px 0"><span>${icon('clip', 'sm')} ${esc(f.name)} <span class="tag">${esc((XP_LABELS.find(x => x[0] === f.label) || [0, f.label])[1])}</span> <span class="small muted">${esc(f.added_by || '')}</span></span><button class="btn sm" data-act="xp.att.view" data-url="${esc(f.download_url)}" data-name="${esc(f.name)}">${icon('eye', 'sm')} Open</button></div>`).join('') : '<p class="small muted">No file attached.</p>'}${el.dataset.add === '1' ? `<div style="margin-top:6px"><button class="btn sm" data-act="xp.proof" data-type="${type}" data-id="${esc(id)}">${icon('upload', 'sm')} Attach a file</button></div>` : ''}<p class="small muted" style="margin-top:6px">Files can be added but never removed.</p>`;
+  } catch (e) { el.innerHTML = '<h4>Attachments</h4><p class="small muted">The attachments could not be loaded.</p>'; }
+  el.dataset.filled = '1'; delete el.dataset.busy;
+}
+const xpAttachScan = () => document.querySelectorAll('[data-attach]:not([data-filled])').forEach(xpAttachFill);
+setTimeout(() => { if (document.body) new MutationObserver(xpAttachScan).observe(document.body, { childList: true, subtree: true }); }, 0);
+ACT['xp.att.view'] = el => viewFile(el.dataset.url, el.dataset.name);
+ACT['xp.proof'] = el => openForm({ title: 'Add proof', submit: 'Add', fields: [{ n: 'label', l: 'What is it?', t: 'select', req: true, blank: false, o: XP_LABELS, v: 'receipt' }, { n: 'file', l: 'File (PDF, picture, Excel or Word, up to 10 MB)', t: 'file', req: true, max: 10000000, accept: 'image/*,.pdf,.heic,.xlsx,.docx' }],
+  onSubmit: v => { apiAct(async () => API.post('/accounting/expenses/attachments', { doc_type: el.dataset.type, doc_id: el.dataset.id, file: await finUpload(v.file, v.file_name), label: v.label }), { reload: ['tbPayments', 'tbTransfers', 'tbMissing', 'xpClaims'], ok: 'Proof added. It can never be removed.' }).then(r => { if (r && el.dataset.type === 'claim') { closeAllOverlays(); openClaim(el.dataset.id); } else if (r && el.dataset.type === 'bank_payment') { closeAllOverlays(); openBankPayment(el.dataset.id); } else if (r && el.dataset.type === 'bank_transfer') closeAllOverlays(); else if (r && XP_ATT_OPEN.has(el.dataset.type)) document.querySelectorAll('[data-attach]').forEach(x => { delete x.dataset.filled; xpAttachFill(x); }); }); } });
 
 /* new claim: several lines, each with its own receipt */
 let CL = null;

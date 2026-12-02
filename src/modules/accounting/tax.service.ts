@@ -5,6 +5,7 @@ import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
+import { FinanceService } from '../finance/finance.service';
 import { LedgerService } from '../finance/ledger.service';
 import { ACC, AccountingSetupService, vatInside } from './setup.service';
 
@@ -21,9 +22,40 @@ const monthsBack = (n: number, from = today().slice(0, 7)) => {
 /** VAT and WHT (ACC-06): computed from the company's transactions at the company's rates, scheduled by month, and tracked through remittance. */
 @Injectable()
 export class TaxService implements OnModuleInit {
-  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private setup: AccountingSetupService, private files: FilesService, private policy: PolicyService) {}
+  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private setup: AccountingSetupService, private files: FilesService, private policy: PolicyService, private finance: FinanceService) {}
 
   onModuleInit() { this.files.registerOwner('tax_remittance', async (u) => this.policy.can(u, 'accounting', 'view')); }
+
+  /**
+   * Income tax for the year (specification 17): the year's profit before tax at the company's rate, as one journal for approval:
+   * debit 8200 Income Tax Expense, credit 2140 Income Tax Payable. Anything already provided for in the year is taken off, so asking again only posts the difference.
+   */
+  async incomeTaxEstimate(fy: number | undefined, ratePct: number | undefined, user: AuthUser | null) {
+    const sm = (await this.db.one<{ m: number }>(`SELECT fy_start_month AS m FROM companies WHERE id = $1`, [this.db.companyId]))!.m;
+    const t = today(); const ty = Number(t.slice(0, 4)), tm = Number(t.slice(5, 7));
+    const startYearNow = sm === 1 ? ty : tm >= sm ? ty : ty - 1; const year = fy ?? (sm === 1 ? startYearNow : startYearNow + 1);
+    const startYear = sm === 1 ? year : year - 1; const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const from = iso(new Date(Date.UTC(startYear, sm - 1, 1))), to = iso(new Date(Date.UTC(startYear + 1 - (sm === 1 ? 1 : 0), sm - 1 + (sm === 1 ? 12 : 0), 0)));
+    const label = sm === 1 ? `FY${year}` : `FY${startYear}/${String(year).slice(2)}`;
+    const code = await this.db.one<any>(`SELECT rate_pct FROM tax_codes WHERE account_code = '2140' AND start_date <= $1 AND (end_date IS NULL OR end_date >= $1) ORDER BY start_date DESC LIMIT 1`, [to]);
+    const rate = ratePct ?? (code ? Number(code.rate_pct) : undefined);
+    const f = (await this.db.one<any>(
+      `SELECT coalesce(sum(CASE WHEN a.type = 'income' THEN l.credit_kobo - l.debit_kobo ELSE 0 END), 0)::bigint AS income,
+              coalesce(sum(CASE WHEN a.type = 'expense' AND a.code <> '8200' THEN l.debit_kobo - l.credit_kobo ELSE 0 END), 0)::bigint AS expense,
+              coalesce(sum(CASE WHEN a.code = '8200' THEN l.debit_kobo - l.credit_kobo ELSE 0 END), 0)::bigint AS provided
+         FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts a ON a.id = l.account_id WHERE j.entry_date BETWEEN $1 AND $2 AND a.type IN ('income', 'expense')`, [from, to]))!;
+    const profit = Number(f.income) - Number(f.expense); const estimate = rate === undefined ? null : Math.max(0, Math.round(profit * rate / 100)); const provided = Number(f.provided);
+    const toPost = estimate === null ? null : estimate - provided;
+    const out = { fy: year, label, from, to, rate_pct: rate ?? null, rate_from_tax_code: ratePct === undefined && !!code, profit_before_tax_kobo: profit, estimate_kobo: estimate, already_provided_kobo: provided, to_post_kobo: toPost };
+    if (!user) return out;
+    if (rate === undefined) throw new UnprocessableEntityException('Enter the company income tax rate, or add it as a tax code on 2140 Income Tax Payable');
+    if (!toPost || toPost <= 0) throw new ConflictException(estimate === 0 ? `${label} has no profit to tax so far` : `The tax for ${label} is already provided for`);
+    const date = to > t ? t : to;
+    const j = await this.finance.createManualJournal({ entry_date: date, memo: `Income tax estimate ${label} at ${rate}% of profit before tax`, reference: `income-tax-${label}`, kind: 'normal',
+      lines: [{ account_code: '8200', debit_kobo: toPost, memo: `${label} income tax` }, { account_code: '2140', credit_kobo: toPost, memo: `${label} income tax` }] }, user);
+    await this.audit.record({ action: 'tax.income_tax_estimate', entity: 'manual_journal', entityId: j.id, after: { ...out, journal_id: j.id } });
+    return { ...out, journal_id: j.id, approval_request_id: (j as any).approval_request_id };
+  }
 
   async settings() {
     const r = await this.setup.rates();

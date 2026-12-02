@@ -46,7 +46,7 @@ ACT['rv.allocate'] = el => { const c = DB.get('rvContracts', el.dataset.id); con
 function rvReceipts() {
   const all = DB.q('rvReceipts');
   return fxTable({
-    id: 'rvrcpt', title: 'Receipts', rows: () => DB.q('rvReceipts'), ph: 'Search receipts', sort: { k: 'date', dir: -1 },
+    id: 'rvrcpt', title: 'Receipts', rows: () => DB.q('rvReceipts'), ph: 'Search receipts', sort: { k: 'date', dir: -1 }, onRow: r => openReceipt(r.id),
     filters: [{ k: 'status', l: 'Status', o: [['confirmed', 'Confirmed'], ['pending', 'Awaiting approval'], ['rejected', 'Rejected']], get: r => r.status }],
     tools: accCan('post') ? `<button class="btn sm primary" data-act="rv.receipt">${icon('plus', 'sm')} Record receipt</button>` : '',
     cols: [{ k: 'no', l: 'Receipt' }, { k: 'date', l: 'Date', r: r => fmtDate(r.date), x: r => r.date }, { k: 'client', l: 'Client', r: r => `<div class="cellmain"><b>${esc(r.client)}</b><span>${esc(r.saleNo)}</span></div>`, x: r => r.client }, { k: 'amount', l: 'Amount', num: true, r: r => money(r.amount), x: r => r.amount },
@@ -64,6 +64,15 @@ ACT['rv.receipt'] = () => {
     onSubmit: v => { const b = banks.find(x => x.code === v.bank); apiAct(async () => API.post('/finance/offline-payments', { sale_id: v.sale, amount_kobo: kobo(v.amount), channel: b && b.sub_type === 'cash' ? 'cash' : 'bank_lodgement', paid_on: v.date, bank_code: v.bank, bank_reference: v.ref || undefined, proof_file: v.proof ? await finUpload(v.proof, v.proof_name) : undefined }), { reload: ['rvReceipts', 'payments', 'approvals'], ok: 'Receipt recorded. A second officer must approve it.' }); } });
 };
 
+/* One receipt: its figures, the official receipt as PDF, and the proof that came with it (a teller, a credit alert, the client's transfer receipt). */
+function openReceipt(id) {
+  openDrawer(() => {
+    const r = DB.get('rvReceipts', id); if (!r) return null;
+    return { title: esc(r.no || 'Receipt') + ' · ' + esc(r.client),
+      body: `<div class="row" style="margin-bottom:12px">${spill(r.status === 'confirmed' ? 'Confirmed' : r.status === 'pending' ? 'Awaiting approval' : capWords(r.status))}${r.deposit ? '<span class="tag">Held as a deposit</span>' : ''}</div>${kv([['Client', esc(r.client)], ['Contract', esc(r.saleNo || '—')], ['Date', fmtDate(r.date)], ['Amount', money(r.amount)], ['Paid into', esc(r.bank || '—')], ['Bank reference', esc(r.ref || '—')], ['Method', esc(capWords(String(r.channel || '—').replace(/_/g, ' ')))]])}` + xpAttachBlock('client_receipt', id),
+      foot: (r.status === 'confirmed' ? `<button class="btn" data-act="rv.rpdf" data-id="${r.id}" data-no="${esc(r.no || 'receipt')}">${icon('download', 'sm')} PDF</button>` + (accCan('post') ? `<button class="btn" data-act="rv.rmail" data-id="${r.id}">Email to client</button>` : '') : '') + '<button class="btn" data-act="ov.close">Close</button>' };
+  }, { wide: true });
+}
 ACT['rv.rpdf'] = el => rdSave('/accounting/receivables/receipts/' + el.dataset.id + '/pdf', {}, el.dataset.no + '.pdf');
 ACT['rv.rmail'] = el => confirmDlg('Email the official receipt to the client as a PDF?', () => { apiAct(() => API.post('/accounting/receivables/receipts/' + el.dataset.id + '/email'), { ok: 'Receipt queued for the client' }); }, { title: 'Email receipt', yes: 'Send' });
 const rvSet = (k, v) => { rvUI()[k] = v; render(); };

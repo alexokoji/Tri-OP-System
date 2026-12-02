@@ -88,12 +88,16 @@ describe('Plots, loans, payroll, tax codes and the assets overview', () => {
       expect(loan.schedule[0].total_kobo).toBe(loan.monthly_payment_kobo);
       const before = await snap('2500', '8100', '1012');
       const rep = await c.post(FIN1, `/accounting/loans/${loan.id}/repay`, { paid_from_code: '1012' });
-      expect(rep.status).toBe(201);
+      expect(rep.status).toBe(201); expect(rep.body.approval_request_id).toBeTruthy();
+      expect(await snap('2500', '8100', '1012')).toEqual(before);                                           // nothing is posted until a second person approves
+      expect((await c.post(FIN1, `/accounting/loans/${loan.id}/repay`, { paid_from_code: '1012' })).status).toBe(409); // already waiting
+      expect((await approve(rep.body.approval_request_id, FIN1)).status).toBe(403);                         // the maker cannot approve
+      await approve(rep.body.approval_request_id, FIN2); await approve(rep.body.approval_request_id, EXEC);  // above ₦1,000,000: two approvers
       const after = await snap('2500', '8100', '1012');
       expect(before['2500'] - after['2500']).toBe(loan.schedule[0].principal_kobo);                          // the loan shrinks by the principal
       expect(after['8100'] - before['8100']).toBe(N(375_000));                                              // interest is a finance cost
       expect(before['1012'] - after['1012']).toBe(loan.monthly_payment_kobo);                                // the whole payment leaves the bank
-      expect(rep.body.paid_count).toBe(1);
+      expect((await c.get(FIN1, `/accounting/loans/${loan.id}`)).body.paid_count).toBe(1);
       expect((await c.post(FIN1, `/accounting/loans/${loan.id}/repay`, { paid_from_code: '6200' })).status).toBe(422);
       expect((await c.post(STAFF, `/accounting/loans/${loan.id}/repay`, { paid_from_code: '1012' })).status).toBe(403);
     });

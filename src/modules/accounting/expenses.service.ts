@@ -12,9 +12,11 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { LedgerService } from '../finance/ledger.service';
 import { AccountingSetupService, vatInside } from './setup.service';
 
+/** Other documents that carry labelled attachments (specification rule 8: every document has an Attach button). The value is the table that holds them. */
+const ATTACHABLE: Record<string, string> = { manual_journal: 'manual_journals', bill: 'bills', invoice: 'invoices', client_receipt: 'client_payments', fixed_asset: 'fixed_assets' };
 const EXPENSE_SOURCE: Record<string, string> = { requisition: 'Requisition', expense_claim: 'Expense claim', petty_cash_voucher: 'Petty cash', petty_cash_topup: 'Petty cash top-up', bill: 'Vendor bill', bill_payment: 'Vendor payment', bank_payment: 'Bank payment', payroll_journal: 'Payroll', commission_paid: 'Commission', manual_journal: 'Manual journal', asset_depreciation: 'Depreciation', depreciation: 'Depreciation', advance_retirement: 'Advance retired', requisition_retirement: 'Advance retired' };
 export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'pos_slip', 'photo', 'other'] as const;
-export const ATTACH_DOCS = ['requisition', 'claim', 'voucher', 'bank_payment', 'bank_transfer'] as const;
+export const ATTACH_DOCS = ['requisition', 'claim', 'voucher', 'bank_payment', 'bank_transfer', 'manual_journal', 'bill', 'invoice', 'client_receipt', 'fixed_asset'] as const;
 const ADVANCE = '1110', REIMBURSE = '2050', DEV_WIP = '1210', INPUT_VAT = '1320';
 const FILE = /^file:[0-9a-f-]{36}$/i;
 
@@ -34,7 +36,7 @@ export class ExpensesService implements OnModuleInit {
   onModuleInit() {
     this.files.registerOwner('claim', (u, id) => this.canSeeClaim(u, id));
     this.files.registerOwner('voucher', async (u) => this.policy.can(u, 'accounting', 'view'));
-    for (const t of ['bank_payment', 'bank_transfer']) this.files.registerOwner(t, async (u) => this.policy.can(u, 'accounting', 'view'));
+    for (const t of ['bank_payment', 'bank_transfer', ...Object.keys(ATTACHABLE)]) this.files.registerOwner(t, async (u) => this.policy.can(u, 'accounting', 'view'));
     this.approvals.register('expense_claim', {
       onApproved: async (req) => { await this.postClaim(req.doc_id); },
       onRejected: async (req) => { await this.db.query(`UPDATE expense_claims SET status = 'rejected' WHERE id = $1`, [req.doc_id]); await this.tell(req.doc_id, 'rejected'); },
@@ -109,7 +111,10 @@ export class ExpensesService implements OnModuleInit {
       if (!this.canUser(user, 'accounting', 'post')) throw new ForbiddenException('Only Finance can add proof to a bank payment');
       const t = docType === 'bank_payment' ? 'bank_payments' : 'bank_transfers';
       if (!(await this.db.one(`SELECT 1 FROM ${t} WHERE id = $1`, [docId]))) throw new NotFoundException('Not found');
-    } else throw new BadRequestException('Proof can be added to a requisition, a claim, a petty cash voucher or a bank payment');
+    } else if (ATTACHABLE[docType]) {
+      if (!this.canUser(user, 'accounting', 'create') && !this.canUser(user, 'accounting', 'post')) throw new ForbiddenException('Only Finance can attach files to this document');
+      if (!(await this.db.one(`SELECT 1 FROM ${ATTACHABLE[docType]} WHERE id = $1`, [docId]))) throw new NotFoundException('Document not found');
+    } else throw new BadRequestException('Files can be attached to a requisition, a claim, a petty cash voucher, a bank payment, a journal, a bill, an invoice, a receipt or an asset');
   }
 
   async addAttachment(input: { doc_type: string; doc_id: string; file: string; label: string; note?: string }, user: AuthUser) {
@@ -124,7 +129,7 @@ export class ExpensesService implements OnModuleInit {
   async listAttachments(docType: string, docId: string, user: AuthUser) {
     if (docType === 'requisition') { if (!(await this.db.one(`SELECT 1 FROM expense_requisitions WHERE id = $1`, [docId]))) throw new NotFoundException('Requisition not found'); }
     else if (docType === 'claim') { if (!(await this.canSeeClaim(user, docId))) throw new NotFoundException('Claim not found'); }
-    else if (['voucher', 'bank_payment', 'bank_transfer'].includes(docType)) { if (!this.canUser(user, 'accounting', 'view')) throw new ForbiddenException('Missing permission accounting.view'); }
+    else if (['voucher', 'bank_payment', 'bank_transfer', ...Object.keys(ATTACHABLE)].includes(docType)) { if (!this.canUser(user, 'accounting', 'view')) throw new ForbiddenException('Missing permission accounting.view'); }
     return { data: await this.attachments(docType, docId) };
   }
 

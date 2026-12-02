@@ -1,10 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit, UnprocessableEntityException } from '@nestjs/common';
 import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
+import { ApprovalsService } from '../../platform/approvals/approvals.service';
 import { AuditService } from '../../platform/audit/audit.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { LedgerService } from '../finance/ledger.service';
 import { AccountingFoundationService } from './foundation.service';
+import { AccountingSetupService } from './setup.service';
 
 const LOAN = '2500', FINANCE_COST = '8100';
 /** Where each liability's entries come from (specification 14). */
@@ -27,8 +29,16 @@ export function buildLoanSchedule(principal: number, annualPct: number, months: 
 
 /** Liabilities and loans (specification section 14), and the tax codes table (section 17). */
 @Injectable()
-export class LiabilitiesService {
-  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private numbering: NumberingService, private foundation: AccountingFoundationService) {}
+export class LiabilitiesService implements OnModuleInit {
+  constructor(private db: DbService, private ledger: LedgerService, private audit: AuditService, private numbering: NumberingService, private foundation: AccountingFoundationService, private approvals: ApprovalsService, private setup: AccountingSetupService) {}
+
+  onModuleInit() {
+    this.approvals.register('loan_repayment', {
+      onApproved: async (req) => { await this.postRepayment(req.doc_id); },
+      onRejected: async (req) => { await this.db.query(`UPDATE loan_installments SET repay_status = 'rejected' WHERE id = $1`, [req.doc_id]); },
+      onReturned: async (req) => { await this.db.query(`UPDATE loan_installments SET repay_status = 'returned' WHERE id = $1`, [req.doc_id]); },
+    });
+  }
 
   /** Everything the company owes on a date, current (due within twelve months) and non-current. */
   async page(asAt = today()) {
@@ -78,30 +88,45 @@ export class LiabilitiesService {
   async loan(id: string) {
     const l = (await this.loans()).find((x) => x.id === id);
     if (!l) throw new NotFoundException('Loan not found');
-    const schedule = await this.db.rows<any>(`SELECT id, seq, due_date::text AS due_date, principal_kobo, interest_kobo, paid_on::text AS paid_on, paid_from_code FROM loan_installments WHERE loan_id = $1 ORDER BY seq`, [id]);
+    const schedule = await this.db.rows<any>(`SELECT id, seq, due_date::text AS due_date, principal_kobo, interest_kobo, paid_on::text AS paid_on, paid_from_code, repay_status FROM loan_installments WHERE loan_id = $1 ORDER BY seq`, [id]);
     return { ...l, schedule: schedule.map((s) => ({ ...s, principal_kobo: Number(s.principal_kobo), interest_kobo: Number(s.interest_kobo), total_kobo: Number(s.principal_kobo) + Number(s.interest_kobo) })) };
   }
 
-  /** Pays the next instalment: principal reduces the loan, interest is a finance cost, the whole payment leaves the chosen bank. */
-  async repay(id: string, input: { paid_from_code: string; paid_on?: string }, userId: string) {
+  /** Asks for the next instalment to be paid. Nothing is posted until a second person approves it (the money leaves a bank). */
+  async repay(id: string, input: { paid_from_code: string; paid_on?: string }, user: { id: string }) {
+    await this.setup.ensure();
     const l = await this.db.one<any>(`SELECT * FROM loans WHERE id = $1 FOR UPDATE`, [id]);
     if (!l) throw new NotFoundException('Loan not found');
     const a = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [input.paid_from_code]);
     if (!a || a.sub_type !== 'bank') throw new UnprocessableEntityException('Choose the bank the repayment is paid from');
     const next = await this.db.one<any>(`SELECT * FROM loan_installments WHERE loan_id = $1 AND paid_on IS NULL ORDER BY seq LIMIT 1 FOR UPDATE`, [id]);
     if (!next) throw new ConflictException('This loan is fully repaid');
+    if (next.repay_status === 'pending') throw new ConflictException('This instalment is already waiting for approval');
     const date = input.paid_on ?? today();
     if (date > today()) throw new UnprocessableEntityException('The date is in the future');
+    const total = Number(next.principal_kobo) + Number(next.interest_kobo);
+    await this.db.query(`UPDATE loan_installments SET repay_status = 'pending', repay_date = $2, repay_from_code = $3, repay_by = $4 WHERE id = $1`, [next.id, date, input.paid_from_code, user.id]);
+    const req = await this.approvals.submit({ docType: 'loan_repayment', docId: next.id, title: `${l.loan_no}: instalment ${next.seq} of ${l.months} to ${l.lender}, ₦${Math.round(total / 100).toLocaleString('en-NG')}`, amountKobo: total }, user);
+    await this.db.query(`UPDATE loan_installments SET repay_request_id = $2 WHERE id = $1`, [next.id, req.id]);
+    await this.audit.record({ action: 'loan.repayment_requested', entity: 'loan', entityId: id, meta: { seq: next.seq, total_kobo: total, from: input.paid_from_code } });
+    return { ...(await this.loan(id)), approval_request_id: req.id };
+  }
+
+  /** Posts an approved instalment: principal reduces the loan, interest is a finance cost, the whole payment leaves the chosen bank. */
+  private async postRepayment(installmentId: string) {
+    const next = await this.db.one<any>(`SELECT * FROM loan_installments WHERE id = $1 FOR UPDATE`, [installmentId]);
+    if (!next || next.paid_on) return;
+    const l = await this.db.one<any>(`SELECT * FROM loans WHERE id = $1 FOR UPDATE`, [next.loan_id]);
+    const date = String(next.repay_date ?? today()).slice(0, 10), bank = next.repay_from_code;
     const princ = Number(next.principal_kobo), interest = Number(next.interest_kobo);
     const lines: any[] = [{ account_code: LOAN, debit_kobo: princ, memo: `${l.loan_no} instalment ${next.seq}: principal` }];
     if (interest) lines.push({ account_code: FINANCE_COST, debit_kobo: interest, memo: `${l.loan_no} instalment ${next.seq}: interest` });
-    lines.push({ account_code: input.paid_from_code, credit_kobo: princ + interest, memo: `${l.loan_no} instalment ${next.seq}` });
+    lines.push({ account_code: bank, credit_kobo: princ + interest, memo: `${l.loan_no} instalment ${next.seq}` });
     await this.ledger.post({ date, memo: `Loan repayment ${l.loan_no} (${next.seq} of ${l.months})`, sourceType: 'loan_repayment', sourceId: next.id, lines });
-    await this.db.query(`UPDATE loan_installments SET paid_on = $2, paid_from_code = $3 WHERE id = $1`, [next.id, date, input.paid_from_code]);
-    const left = await this.db.one<any>(`SELECT count(*)::int AS n FROM loan_installments WHERE loan_id = $1 AND paid_on IS NULL`, [id]);
-    if (!left.n) await this.db.query(`UPDATE loans SET status = 'closed' WHERE id = $1`, [id]);
-    await this.audit.record({ action: 'loan.repaid', entity: 'loan', entityId: id, meta: { seq: next.seq, principal_kobo: princ, interest_kobo: interest, from: input.paid_from_code, by: userId } });
-    return this.loan(id);
+    await this.db.query(`UPDATE loan_installments SET paid_on = $2, paid_from_code = $3, repay_status = NULL WHERE id = $1`, [next.id, date, bank]);
+    const left = await this.db.one<any>(`SELECT count(*)::int AS n FROM loan_installments WHERE loan_id = $1 AND paid_on IS NULL`, [next.loan_id]);
+    if (!left.n) await this.db.query(`UPDATE loans SET status = 'closed' WHERE id = $1`, [next.loan_id]);
+    await this.audit.record({ action: 'loan.repaid', entity: 'loan', entityId: next.loan_id, meta: { seq: next.seq, principal_kobo: princ, interest_kobo: interest, from: bank } });
   }
 
   // ───────── tax codes (17) ─────────

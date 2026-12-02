@@ -44,7 +44,7 @@ export class AssetsLiabilitiesController {
   @Post('loans') @Can('accounting', 'post')
   createLoan(@Body() dto: LoanDto, @CurrentUser() u: AuthUser) { return this.liab.createLoan(dto, u.id); }
   @Post('loans/:id/repay') @Can('accounting', 'post')
-  repay(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RepayDto, @CurrentUser() u: AuthUser) { return this.liab.repay(id, dto, u.id); }
+  repay(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RepayDto, @CurrentUser() u: AuthUser) { return this.liab.repay(id, dto, u); }
 
   @Get('tax-codes') @Can('accounting', 'view')
   async taxCodes() { return { data: await this.liab.taxCodes() }; }

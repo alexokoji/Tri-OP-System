@@ -27,7 +27,7 @@ export const REPORT_CATALOG: { group: string; key: string; label: string; kind: 
   { group: 'Bank & cash', key: 'cash_book', label: 'Cash book (per bank)', kind: 'bank' }, { group: 'Bank & cash', key: 'missing_proof', label: 'Missing proof', kind: 'period' },
   { group: 'Assets & inventory', key: 'fixed_assets', label: 'Fixed Asset Register', kind: 'asat' }, { group: 'Assets & inventory', key: 'depreciation_schedule', label: 'Depreciation schedule', kind: 'period' }, { group: 'Assets & inventory', key: 'inventory', label: 'Plots & Inventory Valuation', kind: 'asat' },
   { group: 'Expenses', key: 'expense_report', label: 'Expense report', kind: 'period' }, { group: 'Expenses', key: 'missing_receipts', label: 'Missing receipts', kind: 'period' }, { group: 'Expenses', key: 'requisitions_advances', label: 'Requisitions & advances', kind: 'period' },
-  { group: 'Tax', key: 'wht_schedule', label: 'WHT schedule', kind: 'month' }, { group: 'Tax', key: 'vat_schedule', label: 'VAT schedule', kind: 'month' },
+  { group: 'Tax', key: 'wht_schedule', label: 'WHT schedule', kind: 'month' }, { group: 'Tax', key: 'payroll_remittance', label: 'PAYE and pension schedule', kind: 'month' }, { group: 'Tax', key: 'vat_schedule', label: 'VAT schedule', kind: 'month' },
   { group: 'Pack', key: 'key_figures', label: 'Key figures', kind: 'period' },
 ];
 
@@ -82,6 +82,7 @@ export class ReportsService {
       case 'expense_report': return this.expenseReport(q);
       case 'missing_receipts': return this.missingReceipts(q);
       case 'wht_schedule': return this.whtSchedule(q);
+      case 'payroll_remittance': return this.payrollRemittance(q);
       case 'vat_schedule': return this.vatSchedule(q);
       case 'key_figures': return this.keyFigures(q);
       default: throw new NotFoundException(`There is no report called ${key}`);
@@ -89,7 +90,7 @@ export class ReportsService {
   }
 
   private head(key: string, title: string, period: string, o: Partial<ReportDoc> & { tail: string }): Pick<ReportDoc, 'key' | 'title' | 'period' | 'filename' | 'sheet'> {
-    const names: Record<string, string> = { key_figures: 'KeyFigures', income_statement: 'IncomeStatement', balance_sheet: 'BalanceSheet', cash_flow: 'CashFlow', equity: 'Equity', trial_balance: 'TrialBalance', fixed_assets: 'FixedAssets', inventory: 'Inventory', receivables_aging: 'ARAging', payables_aging: 'APAging', bank_balances: 'BankBalances', bank_reconciliation: 'BankRec', cash_book: 'CashBook', expense_report: 'ExpenseReport', wht_schedule: 'WHT', vat_schedule: 'VAT', general_ledger: 'GeneralLedger', journal_listing: 'Journals', statement_of_account: 'Statement', missing_proof: 'MissingProof', missing_receipts: 'MissingReceipts', instalments_due: 'InstalmentsDue', supplier_statement: 'SupplierStatement', depreciation_schedule: 'Depreciation', requisitions_advances: 'Requisitions', exceptions_to_close: 'AfterClose' };
+    const names: Record<string, string> = { key_figures: 'KeyFigures', income_statement: 'IncomeStatement', balance_sheet: 'BalanceSheet', cash_flow: 'CashFlow', equity: 'Equity', trial_balance: 'TrialBalance', fixed_assets: 'FixedAssets', inventory: 'Inventory', receivables_aging: 'ARAging', payables_aging: 'APAging', bank_balances: 'BankBalances', bank_reconciliation: 'BankRec', cash_book: 'CashBook', expense_report: 'ExpenseReport', wht_schedule: 'WHT', payroll_remittance: 'PayrollRemittance', vat_schedule: 'VAT', general_ledger: 'GeneralLedger', journal_listing: 'Journals', statement_of_account: 'Statement', missing_proof: 'MissingProof', missing_receipts: 'MissingReceipts', instalments_due: 'InstalmentsDue', supplier_statement: 'SupplierStatement', depreciation_schedule: 'Depreciation', requisitions_advances: 'Requisitions', exceptions_to_close: 'AfterClose' };
     const sheet = (names[key] ?? key) + (['bank_reconciliation', 'cash_book'].includes(key) ? '_' + o.tail.split('_')[0] : '');
     return { key, title, period, filename: fileName(title, o.tail, '{ext}'), sheet };
   }
@@ -465,6 +466,31 @@ export class ReportsService {
     const rows: RRow[] = bills.map((b) => this.line(b.name, { date: b.d, tin: b.tin ?? '', base: Number(b.amount_kobo), rate: Math.round(Number(b.wht_kobo) / Number(b.amount_kobo) * 1000) / 10, wht: Number(b.wht_kobo) }));
     rows.push(this.line('Total to remit', { base: bills.reduce((s, b) => s + Number(b.amount_kobo), 0), wht: bills.reduce((s, b) => s + Number(b.wht_kobo), 0) }, 'total', { sumAbove: true }));
     return { ...this.head('wht_schedule', 'WHT Schedule', new Date(monthStart(month) + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), { tail: month }), columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'label', label: 'Supplier' }, { key: 'tin', label: 'TIN', width: 110 }, { key: 'base', label: 'Invoice amount', type: 'money' }, { key: 'rate', label: 'Rate', type: 'pct' }, { key: 'wht', label: 'WHT deducted', type: 'money' }], rows };
+  }
+
+  /**
+   * PAYE and pension to hand over after a payroll is posted (specification 16): what is owed, to whom and by when. The usual deadlines are used (PAYE by the
+   * 10th of the next month; pension within 7 days of paying salaries); the accountant confirms them with the tax office and the pension fund.
+   */
+  async payrollRemittance(p: ReportParams): Promise<ReportDoc> {
+    const month = p.month ?? p.to!.slice(0, 7);
+    const j = await this.db.one<any>(`SELECT payroll_no, status, gross_kobo, paye_kobo, pension_kobo, employer_pension_kobo, other_deductions_kobo, net_kobo, paid_at::date::text AS paid_on, entry_date::text AS entry FROM payroll_journals WHERE month = $1 AND status = 'posted'`, [month]);
+    const [y, m] = month.split('-').map(Number); const nextMonth = new Date(Date.UTC(y, m, 10)).toISOString().slice(0, 10);
+    const base = j?.paid_on ?? j?.entry ?? `${month}-28`; const pensionDue = new Date(new Date(base + 'T00:00:00Z').getTime() + 7 * 864e5).toISOString().slice(0, 10);
+    const rows: RRow[] = [];
+    if (j) {
+      const pension = Number(j.pension_kobo) + Number(j.employer_pension_kobo);
+      rows.push(this.line('PAYE: to the state tax authority', { payee: 'Tax authority', amount: Number(j.paye_kobo), due: nextMonth, note: 'Account 2120 PAYE Payable' }));
+      rows.push(this.line('Pension: employees\' share', { payee: 'Pension fund administrators', amount: Number(j.pension_kobo), due: pensionDue, note: 'Account 2130 Pension Payable' }));
+      rows.push(this.line('Pension: employer\'s share', { payee: 'Pension fund administrators', amount: Number(j.employer_pension_kobo), due: pensionDue, note: 'Account 2130 Pension Payable' }));
+      rows.push(this.line('Total pension to remit', { amount: pension, due: pensionDue }, 'sub'));
+      if (Number(j.other_deductions_kobo)) rows.push(this.line('Other deductions held for third parties', { payee: 'As agreed', amount: Number(j.other_deductions_kobo), note: 'Loans, cooperative, union dues' }));
+      rows.push(this.line('Total to remit', { amount: Number(j.paye_kobo) + pension + Number(j.other_deductions_kobo) }, 'total'));
+      rows.push(this.line('Net salaries ' + (j.paid_on ? 'paid' : 'still to pay'), { payee: 'Staff', amount: Number(j.net_kobo), due: j.paid_on ?? '', note: j.paid_on ? 'Paid on ' + j.paid_on : 'Account 2060 Net Salaries Payable' }));
+    }
+    return { ...this.head('payroll_remittance', 'PAYE and Pension Schedule', new Date(monthStart(month) + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), { tail: month }),
+      columns: [{ key: 'label', label: 'Item' }, { key: 'payee', label: 'Pay to', width: 150 }, { key: 'amount', label: 'Amount', type: 'money' }, { key: 'due', label: 'Due by', type: 'date' }, { key: 'note', label: 'Note', width: 160 }], rows,
+      notes: [j ? `Payroll ${j.payroll_no} (gross ${(Number(j.gross_kobo) / 100).toLocaleString('en-NG')}). Deadlines are the usual ones: confirm them with the tax office and the pension fund.` : 'No payroll has been posted for this month yet.'] };
   }
 
   async vatSchedule(p: ReportParams): Promise<ReportDoc> {

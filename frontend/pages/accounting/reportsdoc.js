@@ -10,7 +10,7 @@ const RD_CATALOG = [
   ['Bank & cash', [['bank_balances', 'Cash & Bank Balances', 'period'], ['bank_reconciliation', 'Bank Reconciliation', 'bank'], ['cash_book', 'Cash book (per bank)', 'bank'], ['missing_proof', 'Missing proof', 'period']]],
   ['Assets & inventory', [['fixed_assets', 'Fixed Asset Register', 'asat'], ['depreciation_schedule', 'Depreciation schedule', 'period'], ['inventory', 'Plots & Inventory Valuation', 'asat']]],
   ['Expenses', [['expense_report', 'Expense report', 'period'], ['missing_receipts', 'Missing receipts', 'period'], ['requisitions_advances', 'Requisitions & advances', 'period']]],
-  ['Tax', [['wht_schedule', 'WHT schedule', 'month'], ['vat_schedule', 'VAT schedule', 'month']]],
+  ['Tax', [['wht_schedule', 'WHT schedule', 'month'], ['vat_schedule', 'VAT schedule', 'month'], ['payroll_remittance', 'PAYE and pension schedule', 'month']]],
   ['Pack', [['pack', 'Management Pack (Download All)', 'pack']]],
 ];
 const rdFlat = RD_CATALOG.flatMap(g => g[1]);

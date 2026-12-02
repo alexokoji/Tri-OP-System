@@ -7,8 +7,9 @@ const LS_DB = 'triop.db.v1', LS_REV = 'triop.rev.v1', LS_SESS = 'triop.sess.v1',
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => (n < 0 ? '-' : '') + '₦' + Math.round(Math.abs(Number(n) || 0)).toLocaleString('en-NG');
-const moneyShort = n => { n = Number(n) || 0; const a = Math.abs(n); const s = a >= 1e9 ? (a / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(0) + 'K' : String(Math.round(a)); return (n < 0 ? '-' : '') + '₦' + s; };
+/* Accounting style: a negative amount is shown in brackets, (₦1,250,000), as in the PDF and Excel reports. */
+const money = n => { const s = '₦' + Math.round(Math.abs(Number(n) || 0)).toLocaleString('en-NG'); return n < 0 ? '(' + s + ')' : s; };
+const moneyShort = n => { n = Number(n) || 0; const a = Math.abs(n); const s = a >= 1e9 ? (a / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e3 ? (a / 1e3).toFixed(0) + 'K' : String(Math.round(a)); return n < 0 ? '(₦' + s + ')' : '₦' + s; };
 const num = n => (Number(n) || 0).toLocaleString('en-NG');
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 const isoDate = d => { d = d instanceof Date ? d : new Date(d); const o = d.getTimezoneOffset() * 60000; return new Date(d - o).toISOString().slice(0, 10); };

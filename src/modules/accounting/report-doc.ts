@@ -183,3 +183,44 @@ export async function renderReceiptPdf(r: ReceiptData): Promise<Buffer> {
   pdf.moveDown(2); pdf.font('Times-Italic').fontSize(9).fillColor(MUTED).text(pdfText(`Thank you. Issued by ${r.issuedBy}. Generated from TriOp ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.`), 40, pdf.y, { width: w, align: 'center' });
   pdf.end(); return done;
 }
+
+// ───────────────────────── Payment voucher ─────────────────────────
+
+export interface VoucherData {
+  company: string; voucherNo: string; date: string; payee: string; paidFrom: string; method: string; reference: string; refs: string[];
+  lines: { description: string; account?: string; estate?: string; amount_kobo: number }[];
+  gross_kobo: number; wht_kobo: number; charge_kobo: number; net_kobo: number; narration?: string;
+  preparedBy: string; approvedBy: string[]; paidBy?: string; tin?: string; bankDetails?: string;
+}
+
+/** The payment voucher (specification 9.3): what was paid, to whom, from which bank, who prepared and approved it, and space to sign. One A4 page. */
+export async function renderVoucherPdf(v: VoucherData): Promise<Buffer> {
+  const pdf = new PDFDocument({ size: 'A4', margin: 44 }); const chunks: Buffer[] = []; pdf.on('data', (d: Buffer) => chunks.push(d)); const done = new Promise<Buffer>((res) => pdf.on('end', () => res(Buffer.concat(chunks))));
+  const w = pdf.page.width - 88; const money = (k: number) => 'NGN ' + (Math.round(k) / 100).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  pdf.font('Times-Bold').fontSize(14).fillColor(INK).text(pdfText(v.company.toUpperCase()), 44, 44, { width: w, align: 'center' });
+  pdf.font('Times-Bold').fontSize(18).fillColor(PLUM).text('PAYMENT VOUCHER', 44, pdf.y + 4, { width: w, align: 'center' });
+  pdf.font('Times-Roman').fontSize(11).fillColor(INK).text(pdfText(`No. ${v.voucherNo}`), 44, pdf.y + 2, { width: w, align: 'center' });
+  pdf.moveTo(44, pdf.y + 8).lineTo(44 + w, pdf.y + 8).lineWidth(0.6).strokeColor(INK).stroke(); pdf.y += 20;
+  const row = (k: string, val: string) => { if (!val) return; const y = pdf.y; pdf.font('Times-Bold').fontSize(10.5).fillColor(INK).text(k, 44, y, { width: 120 }); pdf.font('Times-Roman').fontSize(10.5).text(pdfText(val), 168, y, { width: w - 124 }); pdf.y = Math.max(pdf.y, y + 16); };
+  row('Date', longDate(v.date)); row('Paid to', v.payee); row('TIN', v.tin ?? ''); row('Bank details', v.bankDetails ?? ''); row('Paid from', v.paidFrom); row('Method', v.method); row('Bank reference', v.reference); row('For', v.refs.join(' · '));
+  pdf.y += 8;
+  // lines
+  const x0 = 44, cDesc = w - 120, cAmt = 120;
+  const hy = pdf.y; pdf.rect(x0, hy, w, 18).fill(PLUM); pdf.fillColor('#FFFFFF').font('Times-Bold').fontSize(10).text('Description', x0 + 6, hy + 4, { width: cDesc - 10 }); pdf.text('Amount', x0 + cDesc, hy + 4, { width: cAmt - 6, align: 'right' }); pdf.y = hy + 24;
+  pdf.fillColor(INK).font('Times-Roman').fontSize(10);
+  for (const l of v.lines) {
+    const y = pdf.y; const text = [l.description, [l.account, l.estate].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+    pdf.text(pdfText(text), x0 + 6, y, { width: cDesc - 10 }); const h = pdf.y - y; pdf.text(money(l.amount_kobo), x0 + cDesc, y, { width: cAmt - 6, align: 'right' }); pdf.y = y + Math.max(h, 14) + 4;
+    pdf.moveTo(x0, pdf.y - 2).lineTo(x0 + w, pdf.y - 2).lineWidth(0.3).strokeColor('#BBBBBB').stroke();
+  }
+  const tot = (k: string, val: string, bold = false) => { const y = pdf.y; pdf.font(bold ? 'Times-Bold' : 'Times-Roman').fontSize(bold ? 11 : 10).fillColor(INK).text(k, x0 + 6, y, { width: cDesc - 10, align: 'right' }); pdf.text(val, x0 + cDesc, y, { width: cAmt - 6, align: 'right' }); pdf.y = y + (bold ? 18 : 15); };
+  pdf.y += 4; tot('Total', money(v.gross_kobo)); if (v.wht_kobo) tot('Less withholding tax', '(' + money(v.wht_kobo) + ')'); if (v.charge_kobo) tot('Bank charge (from the same bank)', money(v.charge_kobo));
+  pdf.moveTo(x0 + cDesc - 140, pdf.y).lineTo(x0 + w, pdf.y).lineWidth(0.6).strokeColor(INK).stroke(); pdf.y += 4; tot('Net paid from the bank', money(v.net_kobo), true);
+  if (v.narration) { pdf.y += 6; pdf.font('Times-Italic').fontSize(10).fillColor(MUTED).text(pdfText(v.narration), 44, pdf.y, { width: w }); }
+  // signatures
+  pdf.y = Math.max(pdf.y + 40, 560);
+  const sig = (label: string, name: string, x: number) => { pdf.moveTo(x, pdf.y).lineTo(x + 150, pdf.y).lineWidth(0.5).strokeColor(INK).stroke(); pdf.font('Times-Bold').fontSize(9.5).fillColor(INK).text(label, x, pdf.y + 3, { width: 150 }); pdf.font('Times-Roman').fontSize(9.5).text(pdfText(name || ' '), x, pdf.y + 16, { width: 150 }); };
+  const y0 = pdf.y; sig('Prepared by', v.preparedBy, 44); pdf.y = y0; sig('Approved by', v.approvedBy.join(', '), 44 + 175); pdf.y = y0; sig('Received by (signature and date)', '', 44 + 350);
+  pdf.font('Times-Italic').fontSize(8.5).fillColor(MUTED).text(pdfText(`${v.paidBy ? 'Paid by ' + v.paidBy + '. ' : ''}Generated from TriOp ${new Date().toISOString().slice(0, 16).replace('T', ' ')}.`), 44, 780, { width: w, align: 'center' });
+  pdf.end(); return done;
+}

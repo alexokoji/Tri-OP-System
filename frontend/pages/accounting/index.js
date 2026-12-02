@@ -1,7 +1,7 @@
 'use strict';
 /* Accounting (M-ACC): chart of accounts, journals, payables, bank, statements, period close, tax, fixed assets, payroll */
 
-const ACC_TABS = [{ k: 'accounts', l: 'Chart Of Accounts' }, { k: 'journals', l: 'Journals' }, { k: 'expenses', l: 'Expenses' }, { k: 'receivables', l: 'Receivables' }, { k: 'payables', l: 'Payables' }, { k: 'bank', l: 'Bank' }, { k: 'statements', l: 'Reports' }, { k: 'equity', l: 'Equity' }, { k: 'periods', l: 'Period Close' }, { k: 'tax', l: 'Tax' }, { k: 'assets', l: 'Fixed Assets' }, { k: 'inventory', l: 'Inventory' }, { k: 'liabilities', l: 'Liabilities' }, { k: 'payroll', l: 'Payroll Journal' }];
+const ACC_TABS = [{ k: 'accounts', l: 'Chart Of Accounts' }, { k: 'journals', l: 'Journals' }, { k: 'expenses', l: 'Expenses' }, { k: 'receivables', l: 'Receivables' }, { k: 'payables', l: 'Payables' }, { k: 'bank', l: 'Bank' }, { k: 'assets', l: 'Assets' }, { k: 'inventory', l: 'Inventory' }, { k: 'liabilities', l: 'Liabilities' }, { k: 'equity', l: 'Equity' }, { k: 'payroll', l: 'Payroll Journal' }, { k: 'tax', l: 'Tax' }, { k: 'periods', l: 'Period Close' }, { k: 'statements', l: 'Reports' }];
 /* People who only keep the asset register (HR, property) see that tab alone. */
 const accTabs = () => withForms(perm('accounting', 'view') ? ACC_TABS : ACC_TABS.filter(t => t.k === 'assets'));
 const defaultAccTab = () => perm('accounting', 'view') ? 'accounts' : 'assets';
