@@ -19,6 +19,7 @@ function accChartColl(fy) {
   if (!COLL[k]) COLL[k] = async () => (await API.get('/accounting/chart', { as_of: accAsOf(fy) })).data.map(a => ({ id: a.code, ...a }));
   return k;
 }
+COLL.accSubTypes = async () => !perm('accounting', 'view') ? [] : [{ id: 'accsub', data: (await API.get('/accounting/accounts/sub-types')).data }];
 function accSpecColl(key, path, params) {
   const k = 'accspec:' + key;
   if (!COLL[k]) COLL[k] = async () => [{ id: k, d: await API.get(path, params) }];
@@ -38,53 +39,74 @@ function accCards(full) {
   const picker = `<div class="fx-yr"><label class="chip"><select data-on="acc.fy" aria-label="Financial year">${opts(years.map(y => [y.fy, y.label.replace('FY', 'FY ')]), fy)}</select></label>${S ? `<span class="small muted">${fmtDate(S.from)} to ${fmtDate(S.to)} · figures as at ${fmtDate(S.as_of)}</span>` : ''}</div>`;
   if (!S || !full) return picker;
   const warn = S.wrong_side.length ? `<div class="alert bad" style="margin-bottom:12px"><b>${S.wrong_side.length} account${S.wrong_side.length === 1 ? '' : 's'} on the wrong side:</b> ${S.wrong_side.slice(0, 4).map(a => esc(a.code + ' ' + a.name) + ' (' + kn(a.balance_kobo) + ')').join(', ')}${S.wrong_side.length > 4 ? ' and more' : ''}. A bank in credit or a payable in debit usually means a posting is missing.</div>` : '';
-  return picker + warn + `<div class="grid g5 fx-tiles">${[
-    tile({ cls: 'lime', ic: 'building', title: 'Total assets', value: moneyShort(naira(S.assets_kobo)), sub: 'What the company owns', href: '#/accounting/accounts' }),
-    tile({ ic: 'scale', title: 'Total liabilities', value: moneyShort(naira(S.liabilities_kobo)), sub: 'What the company owes', href: '#/accounting/accounts' }),
-    tile({ ic: 'layers', title: 'Total equity', value: moneyShort(naira(S.equity_kobo)), sub: 'Capital, retained earnings and profit', href: '#/accounting/equity' }),
-    tile({ cls: 'dark', ic: S.profit_kobo < 0 ? 'warn' : 'trend', title: 'Profit this year', value: moneyShort(naira(S.profit_kobo)), sub: 'Income less expenses, ' + esc(S.label), href: '#/accounting/statements/pnl' }),
-    tile({ ic: 'wallet', title: 'Cash at bank', value: moneyShort(naira(S.cash_kobo)), sub: `Operations ${moneyShort(naira(S.cash_operations_kobo))} · Development ${moneyShort(naira(S.cash_development_kobo))} · Petty ${moneyShort(naira(S.cash_petty_kobo))}`, href: '#/accounting/bank' }),
-  ].join('')}</div>`;
+  return picker + warn + `<div id="acc-tiles">${accTiles(S, (TBL.coa && TBL.coa.f.type) || '')}</div>`;
 }
+/* The cards for what is selected in the Type filter: all five when nothing is, otherwise only the ones about that kind of account. They are figures, not links. */
+function accTiles(S, kind) {
+  const T = {
+    assets: tile({ cls: 'lime', ic: 'building', title: 'Total assets', value: moneyShort(naira(S.assets_kobo)), sub: 'What the company owns' }),
+    liabilities: tile({ ic: 'scale', title: 'Total liabilities', value: moneyShort(naira(S.liabilities_kobo)), sub: 'What the company owes' }),
+    equity: tile({ ic: 'layers', title: 'Total equity', value: moneyShort(naira(S.equity_kobo)), sub: 'Capital, retained earnings and profit' }),
+    profit: tile({ cls: 'dark', ic: S.profit_kobo < 0 ? 'warn' : 'trend', title: 'Profit this year', value: moneyShort(naira(S.profit_kobo)), sub: 'Income less expenses, ' + esc(S.label) }),
+    cash: tile({ ic: 'wallet', title: 'Cash at bank', value: moneyShort(naira(S.cash_kobo)), sub: `Operations ${moneyShort(naira(S.cash_operations_kobo))} · Development ${moneyShort(naira(S.cash_development_kobo))} · Savings ${moneyShort(naira(S.cash_savings_kobo || 0))} · Petty ${moneyShort(naira(S.cash_petty_kobo))}` }),
+    income: tile({ cls: 'lime', ic: 'trend', title: 'Income this year', value: moneyShort(naira(S.income_kobo || 0)), sub: esc(S.label) }),
+    expenses: tile({ cls: 'dark', ic: 'receipt', title: 'Expenses this year', value: moneyShort(naira(S.expenses_kobo || 0)), sub: esc(S.label) }),
+  };
+  const pick = { operations: ['cash'], development: ['cash'], savings: ['cash'], investment: ['assets'], asset: ['assets'], liability: ['liabilities'], equity: ['equity'], income: ['income'], expense: ['expenses'] }[kind] || ['assets', 'liabilities', 'equity', 'profit', 'cash'];
+  return `<div class="grid ${pick.length >= 5 ? 'g5' : pick.length === 1 ? 'g3' : 'g4'} fx-tiles">${pick.map(k => T[k]).join('')}</div>`;
+}
+document.addEventListener('change', e => {
+  if (!e.target.dataset || e.target.dataset.tf !== 'coa|type') return;
+  setTimeout(() => { const el = document.getElementById('acc-tiles'); const S = DB.get(accSumColl(accFy()), 'accsum:' + accFy()); if (el && S) el.innerHTML = accTiles(S, (TBL.coa && TBL.coa.f.type) || ''); }, 0);
+});
 ACT['acc.fy'] = el => { UI.accFy = +el.value; render(); };
 
 /* ---------- chart of accounts: sub-type, control flag, wrong-side balances in red ---------- */
+const ACCT_KINDS = [['operations', 'Operations'], ['development', 'Development'], ['savings', 'Savings'], ['investment', 'Investment'], ['income', 'Income'], ['expense', 'Expense']];
+const ACCT_KIND_ALL = Object.fromEntries(ACCT_KINDS.concat([['asset', 'Asset'], ['liability', 'Liability'], ['equity', 'Equity']]));
+const accKind = a => ACCT_KIND_ALL[a.kind || a.type] || ACCT_TYPES[a.type];
 function accAccounts() {
   const fy = accFy(); const rows = () => DB.q(accChartColl(fy)); const all = rows();
-  const SUB = { bank: 'Bank', cash: 'Cash', receivable: 'Receivable', inventory: 'Inventory', prepayment: 'Prepayment', tax: 'Tax', fixed_asset: 'Fixed asset', accumulated_depreciation: 'Accumulated depreciation', other_current_asset: 'Other current asset', payable: 'Payable', accrual: 'Accrual', customer_deposit: 'Customer deposit', loan: 'Loan', other_liability: 'Other liability', capital: 'Capital', retained_earnings: 'Retained earnings', opening_balance: 'Opening balance', sales: 'Sales', other_income: 'Other income', cost_of_sales: 'Cost of sales', operating_expense: 'Operating expense', finance_cost: 'Finance cost', income_tax: 'Income tax' };
+  const SUB = { investment: 'Investment', bank: 'Bank', cash: 'Cash', receivable: 'Receivable', inventory: 'Inventory', prepayment: 'Prepayment', tax: 'Tax', fixed_asset: 'Fixed asset', accumulated_depreciation: 'Accumulated depreciation', other_current_asset: 'Other current asset', payable: 'Payable', accrual: 'Accrual', customer_deposit: 'Customer deposit', loan: 'Loan', other_liability: 'Other liability', capital: 'Capital', retained_earnings: 'Retained earnings', opening_balance: 'Opening balance', sales: 'Sales', other_income: 'Other income', cost_of_sales: 'Cost of sales', operating_expense: 'Operating expense', finance_cost: 'Finance cost', income_tax: 'Income tax' };
   return fxTable({
     id: 'coa', title: 'Chart of accounts', rows, ph: 'Search accounts', sort: { k: 'code', dir: 1 }, ps: 30, onRow: a => openLedger(a.code),
-    filters: [{ k: 'type', l: 'Type', o: Object.entries(ACCT_TYPES), get: a => a.type }, { k: 'sub', l: 'Sub-type', o: Object.entries(SUB), get: a => a.sub_type }],
+    filters: [{ k: 'type', l: 'Type', o: Object.entries(ACCT_KIND_ALL), get: a => a.kind || a.type }, { k: 'sub', l: 'Sub-type', o: [...new Set(all.map(a => a.category || SUB[a.sub_type]).filter(Boolean))].sort().map(x => [x, x]), get: a => a.category || SUB[a.sub_type] }],
     tools: accW() ? `<button class="btn sm primary" data-act="acct.new">${icon('plus', 'sm')} Add account</button>` : '',
-    cols: [{ k: 'code', l: 'Code' }, { k: 'name', l: 'Account', r: a => esc(a.name) + (a.is_control ? ' <span class="tag" title="Control account: only the system posts to it">Control</span>' : '') + (a.bank_group ? ` <span class="tag">${a.bank_group === 'development' ? 'Development' : 'Operations'}</span>` : ''), x: a => a.name },
-      { k: 'type', l: 'Type', r: a => `<span class="tag">${esc(ACCT_TYPES[a.type])}</span>`, x: a => ACCT_TYPES[a.type] }, { k: 'sub_type', l: 'Sub-type', r: a => esc(SUB[a.sub_type] || ''), x: a => SUB[a.sub_type] || '' },
+    cols: [{ k: 'code', l: 'Code' }, { k: 'name', l: 'Account', r: a => esc(a.name) + (a.is_control ? ' <span class="tag" title="Control account: only the system posts to it">Control</span>' : '') + '', x: a => a.name },
+      { k: 'type', l: 'Type', r: a => `<span class="tag">${esc(accKind(a))}</span>`, x: a => accKind(a) }, { k: 'sub_type', l: 'Sub-type', r: a => esc(a.category || SUB[a.sub_type] || ''), x: a => a.category || SUB[a.sub_type] || '' },
       { k: 'dr', l: 'Debits', num: true, r: a => kn(a.debit_kobo), x: a => naira(a.debit_kobo) }, { k: 'cr', l: 'Credits', num: true, r: a => kn(a.credit_kobo), x: a => naira(a.credit_kobo) },
       { k: 'balance_kobo', l: 'Balance', num: true, r: a => a.wrong_side ? `<span class="red" title="This balance is on the wrong side for this kind of account">${kn(a.balance_kobo)}</span>` : kn(a.balance_kobo), x: a => naira(a.balance_kobo) }],
   }, { ic: 'list', pill: fxCount(all.length, 'account', 'accounts') });
 }
 const ACCT_SUB = { asset: [['bank', 'Bank'], ['cash', 'Cash'], ['receivable', 'Receivable'], ['inventory', 'Inventory'], ['prepayment', 'Prepayment'], ['tax', 'Tax'], ['fixed_asset', 'Fixed asset'], ['accumulated_depreciation', 'Accumulated depreciation'], ['other_current_asset', 'Other current asset']], liability: [['payable', 'Payable'], ['accrual', 'Accrual'], ['customer_deposit', 'Customer deposit'], ['tax', 'Tax'], ['loan', 'Loan'], ['other_liability', 'Other liability']], equity: [['capital', 'Capital'], ['retained_earnings', 'Retained earnings']], income: [['sales', 'Sales'], ['other_income', 'Other income']], expense: [['cost_of_sales', 'Cost of sales'], ['operating_expense', 'Operating expense'], ['finance_cost', 'Finance cost']] };
-/* The add and edit forms are the same screen (specification 6.2). The code and type are fixed once the account exists. */
+/* The add and edit forms are the same screen (specification 6.2). The system makes the code. The kind is fixed once the account exists; a sub-type is a name picked or added here. */
+const ACCT_NEWSUB = '__new';
 function acctForm(a) {
-  const edit = !!a; const chart = DB.q(accChartColl(accFy())); const sub = Object.values(ACCT_SUB).flat().filter((x, i, arr) => arr.findIndex(y => y[0] === x[0]) === i);
+  const edit = !!a; const chart = DB.q(accChartColl(accFy()));
   const taxes = (DB.q('alTaxCodes') || []).map(t => [t.id, t.name + ' (' + t.rate_pct + '%)']);
+  const known = (DB.q('accSubTypes')[0] || {}).data || {};
+  const kindOf = v => v.kind || (edit ? (a.kind || a.type) : '');
+  const subOpts = v => [...(known[kindOf(v)] || []), ...(edit && a.category && !(known[kindOf(v)] || []).includes(a.category) ? [a.category] : [])].filter((x, i, arr) => arr.indexOf(x) === i).map(x => [x, x]).concat([[ACCT_NEWSUB, '＋ Add a new sub-type']]);
   openForm({
     title: edit ? 'Edit account ' + a.code : 'Add account', wide: true, fields: [
-      { n: 'code', l: 'Code (four digits)', req: true, half: true, ro: edit, hint: edit ? 'The code cannot change once the account exists.' : 'It must sit in the range for its type.', vf: v => edit ? '' : !/^\d{4}$/.test(v || '') ? 'Use four digits, for example 6350.' : (chart.some(x => x.code === v) ? 'This code already exists.' : '') },
-      { n: 'type', l: 'Type', t: 'select', req: true, half: true, ro: edit, o: Object.entries(ACCT_TYPES) }, { n: 'name', l: 'Account name', req: true },
-      { n: 'sub_type', l: 'Sub-type', t: 'select', half: true, o: sub, ph: 'Choose from the code range' },
+      { n: 'kind', l: 'Type', t: 'select', req: true, half: true, ro: edit, blank: edit ? false : 'Choose the type', reform: true, o: edit && !ACCT_KINDS.some(k => k[0] === (a.kind || a.type)) ? [[a.kind || a.type, accKind(a)]] : ACCT_KINDS, hint: edit ? 'The type cannot change once the account exists.' : 'Operations, Development and Savings are bank accounts. The system gives the account its code.' },
+      { n: 'name', l: 'Account name', req: true, half: true },
+      { n: 'subsel', l: 'Sub-type (optional)', t: 'select', half: true, blank: 'None', reform: true, o: subOpts },
+      { n: 'subnew', l: 'New sub-type name', half: true, show: v => v.subsel === ACCT_NEWSUB, ph: 'For example Marketing or Fuel' },
       { n: 'parent', l: 'Parent account (groups accounts on reports)', t: 'select', half: true, o: chart.filter(x => !edit || x.code !== a.code).sort(by(x => x.code)).map(x => [x.code, x.code + ' · ' + x.name]), ph: 'None' },
-      { n: 'bank_group', l: 'Bank group (bank accounts only)', t: 'select', half: true, o: [['operations', 'Operations'], ['development', 'Development']], ph: 'None' },
       { n: 'tax', l: 'Default tax', t: 'select', half: true, o: taxes, ph: 'None' },
       { n: 'control', l: 'Control account (only its own screen posts to it)', t: 'check' },
       { n: 'description', l: 'What should be posted here, in plain words' },
       ...(edit ? [{ n: 'active', l: 'Status', t: 'select', blank: false, o: [['yes', 'Active'], ['no', 'Inactive: keeps its history, cannot be chosen for new entries']] }] : [])],
-    vals: edit ? { code: a.code, type: a.type, name: a.name, sub_type: a.sub_type || '', parent: a.parent_code || '', bank_group: a.bank_group || '', tax: a.default_tax_code_id || '', control: !!a.is_control, description: a.description || '', active: a.active === false ? 'no' : 'yes' } : { type: 'asset' },
+    vals: edit ? { kind: a.kind || a.type, name: a.name, subsel: a.category || '', parent: a.parent_code || '', tax: a.default_tax_code_id || '', control: !!a.is_control, description: a.description || '', active: a.active === false ? 'no' : 'yes' } : {},
     submit: edit ? 'Save' : 'Add account',
     onSubmit: v => {
-      const body = { name: v.name, sub_type: v.sub_type || undefined, bank_group: v.bank_group || undefined, description: v.description || undefined, is_control: !!v.control, default_tax_code_id: v.tax || undefined };
-      const done = { reload: [accChartColl(accFy()), 'accounts'], ok: edit ? 'Account saved' : 'Account added' };
-      if (!edit) return void apiAct(() => API.post('/accounting/accounts', { code: v.code, type: v.type, parent_code: v.parent || undefined, ...body }), done);
-      apiAct(() => API.patch('/accounting/accounts/' + a.code, { ...body, bank_group: v.bank_group || null, description: v.description || null, parent_code: v.parent || null, default_tax_code_id: v.tax || null, active: v.active !== 'no' }), done).then(r => { if (r) closeAllOverlays(); });
+      const category = v.subsel === ACCT_NEWSUB ? (v.subnew || '').trim() : (v.subsel || '');
+      if (v.subsel === ACCT_NEWSUB && !category) { toast('Type the name of the new sub-type.', 'warn'); return false; }
+      const body = { name: v.name, description: v.description || undefined, is_control: !!v.control, default_tax_code_id: v.tax || undefined };
+      const done = { reload: [accChartColl(accFy()), 'accounts', 'accSubTypes'], ok: edit ? 'Account saved' : 'Account added' };
+      if (!edit) return void apiAct(() => API.post('/accounting/accounts', { kind: v.kind, parent_code: v.parent || undefined, category: category || undefined, ...body }), done).then(r => { if (r) toast('Added as account ' + r.code, 'ok'); });
+      apiAct(() => API.patch('/accounting/accounts/' + a.code, { ...body, category: category || null, description: v.description || null, parent_code: v.parent || null, default_tax_code_id: v.tax || null, active: v.active !== 'no' }), done).then(r => { if (r) closeAllOverlays(); });
     },
   });
 }
@@ -186,7 +208,8 @@ function accEquity() {
   const chart = DB.q(accChartColl(fy)).filter(a => ['asset', 'liability', 'equity'].includes(a.type) && a.code !== '3900');
   const eq = chart.filter(a => a.type === 'equity');
   const status = O ? (O.journals.length ? (O.finished ? '<div class="alert ok">Opening balances are posted and 3900 Opening Balance Equity is clear.</div>' : `<div class="alert bad"><b>3900 Opening Balance Equity holds ${kn(O.opening_balance_equity_kobo)}.</b> It is a temporary account and must reach zero. Enter client, supplier, asset and plot balances until it clears.</div>`) : '<div class="alert">No opening balances have been entered yet.</div>') : '';
-  const sum = S ? `<div class="grid g3 fx-tiles">${tile({ cls: 'lime', ic: 'layers', title: 'Total equity', value: moneyShort(naira(S.equity_kobo)), sub: esc(S.label) })}${tile({ ic: 'trend', title: 'Profit this year', value: moneyShort(naira(S.profit_kobo)), sub: 'Added to equity until the year is closed' })}${tile({ cls: 'dark', ic: 'scale', title: 'Opening balance equity (3900)', value: O ? moneyShort(naira(O.opening_balance_equity_kobo)) : '–', sub: O && O.finished ? 'Clear' : 'Must reach zero' })}</div>` : '';
+  const bal = f => eq.filter(f).reduce((t, a) => t + a.balance_kobo, 0);
+  const sum = S ? `<div class="grid g3 fx-tiles">${tile({ cls: 'lime', ic: 'layers', title: 'Share capital', value: moneyShort(naira(bal(a => a.sub_type === 'capital'))), sub: 'Put in by the owners' })}${tile({ ic: 'trend', title: 'Retained earnings', value: moneyShort(naira(bal(a => a.sub_type === 'retained_earnings'))), sub: 'Profit kept from closed years' })}${tile({ cls: 'dark', ic: 'scale', title: 'Opening balance equity (3900)', value: O ? moneyShort(naira(O.opening_balance_equity_kobo)) : '–', sub: O && O.finished ? 'Clear' : 'Must reach zero' })}</div>` : '';
   const eqTable = `<div class="card"><div class="ch"><span class="ci">${icon('layers')}</span><h3>Equity accounts</h3></div><table class="tbl"><thead><tr><th>Code</th><th>Account</th><th class="num">Balance</th></tr></thead><tbody>${eq.map(a => `<tr class="clk" data-act="acc.ledger" data-id="${a.code}"><td>${a.code}</td><td>${esc(a.name)}</td><td class="num">${a.wrong_side ? `<span class="red">${kn(a.balance_kobo)}</span>` : kn(a.balance_kobo)}</td></tr>`).join('')}${S ? `<tr><td></td><td>Profit this year (not yet closed)</td><td class="num">${kn(S.profit_kobo)}</td></tr><tr class="sub"><th colspan="2">Total equity</th><th class="num">${kn(S.equity_kobo)}</th></tr>` : ''}</tbody></table></div>`;
   const done = O && O.journals.length ? `<p class="small muted" style="margin-top:8px">Posted: ${O.journals.map(j => esc(j.journal_no) + ' as at ' + fmtDate(j.date)).join(', ')}.</p>` : '';
   const form = accW() ? `<div class="card" style="margin-top:14px"><div class="ch"><span class="ci">${icon('list')}</span><h3>Opening balances</h3></div>

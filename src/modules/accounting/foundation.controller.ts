@@ -9,13 +9,14 @@ import { AccountingFoundationService } from './foundation.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-10-31');
 const TYPE = z.enum(['asset', 'liability', 'equity', 'income', 'expense']);
+const KIND = z.enum(['operations', 'development', 'savings', 'investment', 'income', 'expense']);
 class AccountDto extends createZodDto(z.object({
-  code: z.string().regex(/^\d{4}$/, 'An account code is four digits'), name: z.string().min(2), type: TYPE, sub_type: z.string().min(2).max(40).optional(), parent_code: z.string().optional(),
-  is_control: z.boolean().optional(), bank_group: z.enum(['operations', 'development']).nullish(), description: z.string().max(300).optional(), default_tax_code_id: z.string().uuid().nullish(),
+  code: z.string().regex(/^\d{4}$/, 'An account code is four digits').optional(), name: z.string().min(2), type: TYPE.optional(), kind: KIND.optional(), category: z.string().max(60).nullish(), sub_type: z.string().min(2).max(40).optional(), parent_code: z.string().optional(),
+  is_control: z.boolean().optional(), bank_group: z.enum(['operations', 'development', 'savings']).nullish(), description: z.string().max(300).optional(), default_tax_code_id: z.string().uuid().nullish(),
 })) {}
 class AccountPatchDto extends createZodDto(z.object({
   name: z.string().min(2).optional(), sub_type: z.string().min(2).max(40).optional(), parent_code: z.string().nullable().optional(), is_control: z.boolean().optional(),
-  bank_group: z.enum(['operations', 'development']).nullable().optional(), description: z.string().max(300).nullable().optional(), active: z.boolean().optional(), default_tax_code_id: z.string().uuid().nullable().optional(),
+  bank_group: z.enum(['operations', 'development', 'savings']).nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(300).nullable().optional(), active: z.boolean().optional(), default_tax_code_id: z.string().uuid().nullable().optional(),
 })) {}
 class OpeningDto extends createZodDto(z.object({
   as_at: date, lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).optional(), credit_kobo: z.number().int().min(0).optional() })).min(1),
@@ -35,6 +36,10 @@ export class AccountingFoundationController {
   @Post('accounts') @Can('accounting', 'create')
   createAccount(@Body() dto: AccountDto) { return this.f.createAccount(dto as any); }
 
+  /** The sub-type names added so far, by kind of account. */
+  @Get('accounts/sub-types') @Can('accounting', 'view')
+  async subTypes() { return { data: await this.f.subTypes() }; }
+
   @Patch('accounts/:code') @Can('accounting', 'create')
   updateAccount(@Param('code') code: string, @Body() dto: AccountPatchDto) { return this.f.updateAccount(code, dto as any); }
 
@@ -42,7 +47,7 @@ export class AccountingFoundationController {
   @Get('chart') @Can('accounting', 'view')
   async chart(@Query('as_of') asOf = today()) {
     const rows = await this.f.balances(asOf); const codeOf = new Map(rows.map((r) => [r.id, r.code]));
-    return { as_of: asOf, data: rows.map((r) => ({ code: r.code, name: r.name, type: r.type, sub_type: r.sub_type, is_control: r.is_control, bank_group: r.bank_group, parent_id: r.parent_id, parent_code: r.parent_id ? codeOf.get(r.parent_id) ?? null : null, active: r.active, description: r.description, default_tax_code_id: r.default_tax_code_id, debit_kobo: Number(r.debit_kobo), credit_kobo: Number(r.credit_kobo), balance_kobo: AccountingFoundationService.shown(r), wrong_side: AccountingFoundationService.shown(r) < 0 && !['accumulated_depreciation', 'opening_balance'].includes(r.sub_type ?? '') })) };
+    return { as_of: asOf, data: rows.map((r) => ({ code: r.code, name: r.name, type: r.type, sub_type: r.sub_type, is_control: r.is_control, bank_group: r.bank_group, category: r.category ?? null, kind: AccountingFoundationService.kindOf(r), parent_id: r.parent_id, parent_code: r.parent_id ? codeOf.get(r.parent_id) ?? null : null, active: r.active, description: r.description, default_tax_code_id: r.default_tax_code_id, debit_kobo: Number(r.debit_kobo), credit_kobo: Number(r.credit_kobo), balance_kobo: AccountingFoundationService.shown(r), wrong_side: AccountingFoundationService.shown(r) < 0 && !['accumulated_depreciation', 'opening_balance'].includes(r.sub_type ?? '') })) };
   }
 
   @Get('accounts/:code/ledger') @Can('accounting', 'view')

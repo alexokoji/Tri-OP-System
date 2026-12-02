@@ -362,7 +362,7 @@ export class FinanceService implements OnModuleInit {
   async payRequisition(id: string, paidFromCode?: string) {
     const r = await this.db.one(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
     if (!r) throw new NotFoundException('Requisition not found');
-    if (r.status !== 'approved') throw new ConflictException(`Only approved requisitions can be paid (this one is ${r.status})`);
+    if (!['approved', 'in_progress'].includes(r.status)) throw new ConflictException(`Only approved requisitions can be paid (this one is ${r.status})`);
     let from = paidFromCode ?? null;
     if (from) {
       const a = await this.db.one<any>(`SELECT sub_type FROM accounts WHERE code = $1 AND active`, [from]);

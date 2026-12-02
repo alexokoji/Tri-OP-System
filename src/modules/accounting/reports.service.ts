@@ -231,7 +231,8 @@ export class ReportsService {
   async journalListing(p: ReportParams): Promise<ReportDoc> {
     const js = await this.db.rows<any>(`SELECT j.id, j.journal_no, j.entry_date::text AS d, j.memo, j.source_type, l.debit_kobo, l.credit_kobo, a.code, a.name FROM journals j JOIN journal_lines l ON l.journal_id = j.id JOIN accounts a ON a.id = l.account_id WHERE j.entry_date BETWEEN $1 AND $2 ORDER BY j.entry_date, j.journal_no, l.id`, [p.from, p.to]);
     const rows: RRow[] = []; let cur = '';
-    for (const r of js) { if (r.id !== cur) { cur = r.id; rows.push(this.line(r.memo, { date: r.d, no: r.journal_no }, 'sub')); } rows.push(this.line(`${r.code} ${r.name}`, { debit: Number(r.debit_kobo) || null, credit: Number(r.credit_kobo) || null }, 'normal', { indent: 1 })); }
+    const tot = new Map<string, { d: number; c: number }>(); for (const r of js) { const t = tot.get(r.id) ?? { d: 0, c: 0 }; t.d += Number(r.debit_kobo) || 0; t.c += Number(r.credit_kobo) || 0; tot.set(r.id, t); }
+    for (const r of js) { if (r.id !== cur) { cur = r.id; const t = tot.get(r.id)!; rows.push(this.line(r.memo, { date: r.d, no: r.journal_no, debit: t.d || null, credit: t.c || null }, 'sub')); } rows.push(this.line(`${r.code} ${r.name}`, { debit: Number(r.debit_kobo) || null, credit: Number(r.credit_kobo) || null }, 'normal', { indent: 1 })); }
     return { ...this.head('journal_listing', 'Journal Listing', this.per(p.from!, p.to!), { tail: `${p.from}_${p.to}` }), landscape: true, columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'no', label: 'Number', width: 100 }, { key: 'label', label: 'Account / description' }, { key: 'debit', label: 'Debit', type: 'money' }, { key: 'credit', label: 'Credit', type: 'money' }], rows };
   }
 

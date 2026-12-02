@@ -124,7 +124,7 @@ NEEDS.accounting = (parts) => {
   const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods', accSumColl(accFy())] : [];
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
-  return base.concat(tab === 'accounts' ? [accChartColl(accFy()), 'alTaxCodes'] : [], {
+  return base.concat(tab === 'accounts' ? [accChartColl(accFy()), 'alTaxCodes', 'accSubTypes'] : [], {
     journals: ['approvals', 'recurring', 'estates', 'depts'], payables: ['payRuns', 'payBills', 'alTaxCodes', 'vendors', 'bills', 'billPayments', 'receivables', 'payablesAging', 'bankAccts', 'approvals'], bank: ['bankAccts', 'bankTxns', 'bankRules'].concat(parts[1] === 'reconcile' && parts[2] ? [rcColl(parts[2]), recSignColl(parts[2])] : tbNeeds()),
     statements: r ? [stmtColl(r)].concat(UI.stmtGroup && SESS.groupWide ? [stmtGroupColl(r)] : []) : (['pnl', 'bs', 'tb'].includes(sub) ? [repColl(sub), 'estates', 'depts'] : rdNeeds(sub === 'cf' ? 'cash_flow' : sub)), equity: [accChartColl(accFy()), accEquityColl(), 'rdYears'], expenses: xpNeeds(parts[1]).concat(accChartColl(accFy())), receivables: rvNeeds(parts[1]), periods: ['reopenRequests', 'approvals'], tax: ['taxSched', 'taxes', 'bankAccts', 'itEst'].concat(alNeeds('tax')),
     assets: ['assets', 'assetSummary', 'bankAccts'].concat(alNeeds('assets')), inventory: alNeeds('inventory'), liabilities: alNeeds('liabilities'), payroll: ['payrollJournals', 'bankAccts', 'approvals'],

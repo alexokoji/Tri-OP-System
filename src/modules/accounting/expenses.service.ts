@@ -10,12 +10,13 @@ import { NotificationsService } from '../../platform/notifications/notifications
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { LedgerService } from '../finance/ledger.service';
+import { AccountingFoundationService } from './foundation.service';
 import { AccountingSetupService, vatInside } from './setup.service';
 
 /** Other documents that carry labelled attachments (specification rule 8: every document has an Attach button). The value is the table that holds them. */
 const ATTACHABLE: Record<string, string> = { manual_journal: 'manual_journals', bill: 'bills', invoice: 'invoices', client_receipt: 'client_payments', fixed_asset: 'fixed_assets' };
 const EXPENSE_SOURCE: Record<string, string> = { requisition: 'Requisition', expense_claim: 'Expense claim', petty_cash_voucher: 'Petty cash', petty_cash_topup: 'Petty cash top-up', bill: 'Vendor bill', bill_payment: 'Vendor payment', bank_payment: 'Bank payment', payroll_journal: 'Payroll', commission_paid: 'Commission', manual_journal: 'Manual journal', asset_depreciation: 'Depreciation', depreciation: 'Depreciation', advance_retirement: 'Advance retired', requisition_retirement: 'Advance retired' };
-export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'pos_slip', 'photo', 'other'] as const;
+export const ATTACH_LABELS = ['receipt', 'invoice', 'quotation', 'teller', 'transfer_confirmation', 'pos_slip', 'payment_proof', 'photo', 'other'] as const;
 export const ATTACH_DOCS = ['requisition', 'claim', 'voucher', 'bank_payment', 'bank_transfer', 'manual_journal', 'bill', 'invoice', 'client_receipt', 'fixed_asset'] as const;
 const ADVANCE = '1110', REIMBURSE = '2050', DEV_WIP = '1210', INPUT_VAT = '1320';
 const FILE = /^file:[0-9a-f-]{36}$/i;
@@ -30,7 +31,7 @@ interface ClaimLineIn { spent_on: string; merchant: string; account_code: string
 export class ExpensesService implements OnModuleInit {
   constructor(
     private db: DbService, private ledger: LedgerService, private audit: AuditService, private approvals: ApprovalsService, private files: FilesService, private policy: PolicyService,
-    private notifications: NotificationsService, private numbering: NumberingService, private setup: AccountingSetupService,
+    private notifications: NotificationsService, private numbering: NumberingService, private setup: AccountingSetupService, private foundation: AccountingFoundationService,
   ) {}
 
   onModuleInit() {
@@ -51,15 +52,25 @@ export class ExpensesService implements OnModuleInit {
 
   /** The accounts a claim or voucher line can be charged to, for staff who cannot see the whole chart. */
   async expenseAccounts() {
-    return this.db.rows<any>(`SELECT code, name FROM accounts WHERE active AND (type = 'expense' OR code = $1) ORDER BY code`, [DEV_WIP]);
+    return this.db.rows<any>(`SELECT code, name FROM accounts WHERE active AND ((type = 'expense' AND sub_type = 'operating_expense' AND NOT is_control) OR code = $1) ORDER BY code`, [DEV_WIP]);
   }
 
   // ───────── settings and small helpers ─────────
 
-  /** The company's rules: where a receipt becomes compulsory, and how long an advance may stay open. */
+  /** The company's rules: a receipt is needed for any amount (nothing is too small), and how long an advance may stay open. */
   async rules() {
     const s = await this.setup.settings();
-    return { receipt_required_above_kobo: Number(s.receipt_required_above_kobo ?? 500_000), advance_retire_days: Number(s.advance_retire_days ?? 14) };
+    return { receipt_required_above_kobo: 0, advance_retire_days: Number(s.advance_retire_days ?? 14) };
+  }
+
+  /** A new expense category: an expense account the system numbers itself. Staff can add one when raising a requisition or a claim. */
+  async addCategory(name: string, user: AuthUser) {
+    const clean = name.trim().replace(/\s+/g, ' ');
+    if (clean.length < 2) throw new BadRequestException('Type the name of the category');
+    const have = await this.db.one<any>(`SELECT code, name FROM accounts WHERE lower(name) = lower($1) AND type = 'expense'`, [clean]);
+    if (have) return { code: have.code, name: have.name, created: false };
+    const a = await this.foundation.createAccount({ name: clean, kind: 'expense', description: `Added by ${user.fullName ?? 'staff'} when raising an expense` });
+    return { code: a.code, name: a.name, created: true };
   }
 
   /** A bank or cash account in the chart that money can leave from or come back to. */
@@ -119,6 +130,7 @@ export class ExpensesService implements OnModuleInit {
 
   async addAttachment(input: { doc_type: string; doc_id: string; file: string; label: string; note?: string }, user: AuthUser) {
     await this.assertCanTouch(input.doc_type, input.doc_id, user);
+    if (['receipt', 'invoice'].includes(input.label) && ['requisition', 'claim', 'voucher'].includes(input.doc_type) && (input.note ?? '').trim().length < 3) throw new UnprocessableEntityException('Say what the expense or purchase on the receipt was');
     const f = await this.files.attach(input.file, input.doc_type, input.doc_id, user);
     const row = await this.db.one(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, note, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
       [this.db.companyId, input.doc_type, input.doc_id, f.id, input.label, input.note ?? null, user.id]);
@@ -205,9 +217,11 @@ export class ExpensesService implements OnModuleInit {
     for (const [i, l] of input.lines.entries()) {
       await this.expenseAccount(l.account_code);
       if (l.spent_on > today()) throw new UnprocessableEntityException(`Line ${i + 1}: the date spent is in the future`);
-      if (l.amount_kobo > rules.receipt_required_above_kobo && !l.receipt) bad.push(`line ${i + 1} (${l.merchant})`);
+      if (l.estate_id && l.department_id) throw new UnprocessableEntityException(`Line ${i + 1}: charge it to an estate or to a department, not both`);
+      if (!(l.description ?? '').trim() || (l.description ?? '').trim().length < 3) throw new UnprocessableEntityException(`Line ${i + 1} (${l.merchant}): say what the expense or purchase was`);
+      if (!l.receipt) bad.push(`line ${i + 1} (${l.merchant})`);
     }
-    if (bad.length) throw new UnprocessableEntityException(`A receipt is required above ${this.n(rules.receipt_required_above_kobo)}: add one to ${bad.join(', ')}`);
+    if (bad.length) throw new UnprocessableEntityException(`A receipt is required for every line, whatever the amount: add one to ${bad.join(', ')}`);
     for (const l of input.lines) {
       if (l.receipt) await this.files.assertUsable(l.receipt, user);
     }
@@ -219,7 +233,7 @@ export class ExpensesService implements OnModuleInit {
       await this.db.query(
         `INSERT INTO expense_claim_lines (company_id, claim_id, spent_on, merchant, account_code, amount_kobo, vat_included, estate_id, department_id, description, has_receipt) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [this.db.companyId, claim.id, l.spent_on, l.merchant, l.account_code, l.amount_kobo, l.vat_included ?? false, l.estate_id ?? null, l.department_id ?? user.departmentId ?? null, l.description ?? null, !!l.receipt]);
-      if (l.receipt) { const f = await this.files.attach(l.receipt, 'claim', claim.id, user); await this.db.query(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, note, created_by) VALUES ($1,'claim',$2,$3,'receipt',$4,$5)`, [this.db.companyId, claim.id, f.id, l.merchant, user.id]); }
+      if (l.receipt) { const f = await this.files.attach(l.receipt, 'claim', claim.id, user); await this.db.query(`INSERT INTO acc_attachments (company_id, doc_type, doc_id, file_id, label, note, created_by) VALUES ($1,'claim',$2,$3,'receipt',$4,$5)`, [this.db.companyId, claim.id, f.id, `${l.merchant}: ${l.description}`, user.id]); }
     }
     const approval = await this.approvals.submit({ docType: 'expense_claim', docId: claim.id, title: `${claimNo}: expense claim from ${user.fullName ?? 'staff'}`, amountKobo: total }, user);
     await this.audit.record({ action: 'claim.submitted', entity: 'expense_claim', entityId: claim.id, after: { claim_no: claimNo, total_kobo: total, lines: input.lines.length } });
@@ -248,7 +262,7 @@ export class ExpensesService implements OnModuleInit {
   async payClaim(id: string, input: { paid_from_code?: string }, user: AuthUser) {
     const c = await this.db.one<any>(`SELECT * FROM expense_claims WHERE id = $1 FOR UPDATE`, [id]);
     if (!c) throw new NotFoundException('Claim not found');
-    if (c.status !== 'approved') throw new ConflictException(`Only an approved claim can be paid (this one is ${c.status})`);
+    if (!['approved', 'in_progress'].includes(c.status)) throw new ConflictException(`Only an approved claim can be paid (this one is ${c.status})`);
     const bank = await this.cashAccount(input.paid_from_code, '1010');
     await this.ledger.post({ memo: `Expense claim ${c.claim_no} paid`, sourceType: 'expense_claim_payment', sourceId: id,
       lines: [{ account_code: REIMBURSE, debit_kobo: Number(c.total_kobo), memo: c.claim_no }, { account_code: bank.code, credit_kobo: Number(c.total_kobo), memo: c.claim_no }] });
@@ -256,6 +270,54 @@ export class ExpensesService implements OnModuleInit {
     await this.audit.record({ action: 'claim.paid', entity: 'expense_claim', entityId: id, meta: { total_kobo: Number(c.total_kobo), from: bank.code } });
     await this.tell(id, 'paid');
     return this.claim(id, user);
+  }
+
+  /** The accountant marks an approved claim In Progress (being worked on), or puts it back to Approved. */
+  async claimProgress(id: string, on: boolean, user: AuthUser) {
+    const c = await this.db.one<any>(`SELECT * FROM expense_claims WHERE id = $1 FOR UPDATE`, [id]);
+    if (!c) throw new NotFoundException('Claim not found');
+    if (on && c.status !== 'approved') throw new ConflictException(`Only an approved claim can be put in progress (this one is ${c.status})`);
+    if (!on && c.status !== 'in_progress') throw new ConflictException(`This claim is not in progress (it is ${c.status})`);
+    await this.db.query(`UPDATE expense_claims SET status = $2 WHERE id = $1`, [id, on ? 'in_progress' : 'approved']);
+    await this.audit.record({ action: on ? 'claim.in_progress' : 'claim.back_to_approved', entity: 'expense_claim', entityId: id, meta: { by: user.id } });
+    if (on) await this.tell(id, 'in progress');
+    return this.claim(id, user);
+  }
+
+  /** The accountant rejects a claim that was approved but not yet paid. What was posted when it was approved is reversed. */
+  async rejectClaim(id: string, reason: string, user: AuthUser) {
+    const c = await this.db.one<any>(`SELECT * FROM expense_claims WHERE id = $1 FOR UPDATE`, [id]);
+    if (!c) throw new NotFoundException('Claim not found');
+    if (!['approved', 'in_progress'].includes(c.status)) throw new ConflictException(`Only an approved claim that is not yet paid can be rejected here (this one is ${c.status})`);
+    const j = await this.db.one<any>(`SELECT id FROM journals WHERE source_type = 'expense_claim' AND source_id = $1 AND reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM journals r WHERE r.reverses_id = journals.id) ORDER BY created_at DESC LIMIT 1`, [id]);
+    if (j) await this.ledger.reverse(j.id, `claim ${c.claim_no} rejected: ${reason}`);
+    await this.db.query(`UPDATE expense_claims SET status = 'rejected', reject_reason = $2 WHERE id = $1`, [id, reason]);
+    await this.audit.record({ action: 'claim.rejected_after_approval', entity: 'expense_claim', entityId: id, meta: { reason, by: user.id } });
+    await this.tell(id, 'rejected');
+    return this.claim(id, user);
+  }
+
+  /** The accountant marks an approved requisition In Progress, or back to Approved. */
+  async requisitionProgress(id: string, on: boolean, user: AuthUser) {
+    const r = await this.db.one<any>(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
+    if (!r) throw new NotFoundException('Requisition not found');
+    if (on && r.status !== 'approved') throw new ConflictException(`Only an approved requisition can be put in progress (this one is ${r.status})`);
+    if (!on && r.status !== 'in_progress') throw new ConflictException(`This requisition is not in progress (it is ${r.status})`);
+    await this.db.query(`UPDATE expense_requisitions SET status = $2 WHERE id = $1`, [id, on ? 'in_progress' : 'approved']);
+    await this.audit.record({ action: on ? 'requisition.in_progress' : 'requisition.back_to_approved', entity: 'requisition', entityId: id, meta: { by: user.id } });
+    if (on) await this.notifications.notify([r.requested_by], { type: 'requisition.in_progress', title: `Requisition ${r.req_no} is in progress`, link: { requisition_id: id } });
+    return { id, status: on ? 'in_progress' : 'approved' };
+  }
+
+  /** The accountant rejects a requisition that was approved but not yet disbursed. Nothing had been posted, so nothing is reversed. */
+  async rejectRequisition(id: string, reason: string, user: AuthUser) {
+    const r = await this.db.one<any>(`SELECT * FROM expense_requisitions WHERE id = $1 FOR UPDATE`, [id]);
+    if (!r) throw new NotFoundException('Requisition not found');
+    if (!['approved', 'in_progress'].includes(r.status)) throw new ConflictException(`Only an approved requisition that is not yet disbursed can be rejected here (this one is ${r.status})`);
+    await this.db.query(`UPDATE expense_requisitions SET status = 'rejected', reject_reason = $2 WHERE id = $1`, [id, reason]);
+    await this.audit.record({ action: 'requisition.rejected_after_approval', entity: 'requisition', entityId: id, meta: { reason, by: user.id } });
+    await this.notifications.notify([r.requested_by], { type: 'requisition.rejected', title: `Requisition ${r.req_no} was rejected: ${reason}`, link: { requisition_id: id } });
+    return { id, status: 'rejected' };
   }
 
   async claims(user: AuthUser, status?: string) {
@@ -317,7 +379,8 @@ export class ExpensesService implements OnModuleInit {
     if (input.spent_on > today()) throw new UnprocessableEntityException('The date spent is in the future');
     if (input.amount_kobo > b.expected_cash_kobo) throw new UnprocessableEntityException(`There is only ${this.n(b.expected_cash_kobo)} in the box. Request a top-up first.`);
     const rules = await this.rules();
-    if (input.amount_kobo > rules.receipt_required_above_kobo && !input.receipt) throw new UnprocessableEntityException(`A receipt is required above ${this.n(rules.receipt_required_above_kobo)}`);
+    if (!input.receipt) throw new UnprocessableEntityException('A receipt is required for every petty cash voucher, whatever the amount');
+    if ((input.description ?? '').trim().length < 3) throw new UnprocessableEntityException('Say what was bought or paid for');
     if (input.receipt) await this.files.assertUsable(input.receipt, user);
     const no = await this.numbering.next('petty_voucher', 'PCV', { date: input.spent_on });
     const v = await this.db.one<any>(
@@ -447,6 +510,15 @@ export class ExpensesService implements OnModuleInit {
     return { receipt_required_above_kobo: t, data, by_staff_month: [...by.values()].sort((a, b) => (a.month === b.month ? a.staff.localeCompare(b.staff) : a.month < b.month ? 1 : -1)) };
   }
 
+  /** The three cards of the Expenses tab: what was raised this month (requisitions and claims), how much of it is approved, and how much was rejected. */
+  private async periodFigures(user: AuthUser, fin: boolean) {
+    const month = today().slice(0, 7);
+    const agg = async (table: string, who: string, amt: string) => this.db.rows<any>(`SELECT status, count(*)::int AS n, coalesce(sum(${amt}),0)::bigint AS kobo FROM ${table} WHERE to_char(created_at, 'YYYY-MM') = $1 AND ($2::boolean OR ${who} = $3) GROUP BY status`, [month, fin, user.id]);
+    const rows = [...(await agg('expense_requisitions', 'requested_by', 'amount_kobo')), ...(await agg('expense_claims', 'staff_id', 'total_kobo'))];
+    const pick = (f: (s: string) => boolean) => rows.filter((r) => f(r.status)).reduce((a, r) => ({ n: a.n + r.n, kobo: a.kobo + Number(r.kobo) }), { n: 0, kobo: 0 });
+    return { month, expenses: pick((s) => !['rejected', 'returned'].includes(s)), approved: pick((s) => ['approved', 'in_progress', 'paid', 'retired'].includes(s)), rejected: pick((s) => ['rejected', 'returned'].includes(s)) };
+  }
+
   async summary(user: AuthUser) {
     const rules = await this.rules(); const fin = this.isFinance(user);
     const claims = await this.db.rows<any>(`SELECT status, count(*)::int AS n, coalesce(sum(total_kobo),0)::bigint AS kobo FROM expense_claims WHERE ($1::boolean OR staff_id = $2) GROUP BY status`, [fin, user.id]);
@@ -455,6 +527,7 @@ export class ExpensesService implements OnModuleInit {
     const missing = fin ? (await this.missingReceipts()).data.length : 0;
     const c = (s: string) => claims.find((x) => x.status === s) ?? { n: 0, kobo: 0 };
     return {
+      period: await this.periodFigures(user, fin),
       rules, claims_pending: c('pending').n, claims_pending_kobo: Number(c('pending').kobo), claims_to_pay: c('approved').n, claims_to_pay_kobo: Number(c('approved').kobo),
       advances_open: adv.data.length, advances_open_kobo: adv.data.reduce((s: number, a: any) => s + a.amount_kobo, 0), advances_overdue: adv.data.filter((a: any) => a.overdue).length,
       petty_cash_boxes: boxes.length, petty_cash_expected_kobo: boxes.reduce((s, b) => s + b.expected_cash_kobo, 0), missing_receipts: missing,

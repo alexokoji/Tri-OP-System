@@ -21,6 +21,9 @@ class ClaimDto extends createZodDto(z.object({
   note: z.string().max(500).optional(),
   lines: z.array(z.object({ spent_on: date, merchant: z.string().min(2).max(120), account_code: code, amount_kobo: kobo, vat_included: z.boolean().optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish(), description: z.string().max(300).optional(), receipt: fileRef.optional(), receipt_id: z.string().uuid().optional() })).min(1).max(30),
 })) {}
+class ReasonDto extends createZodDto(z.object({ reason: z.string().min(3, 'Say why').max(300) })) {}
+class ProgressDto extends createZodDto(z.object({ on: z.boolean() })) {}
+class CategoryDto extends createZodDto(z.object({ name: z.string().min(2).max(60) })) {}
 class PayDto extends createZodDto(z.object({ paid_from_code: code.optional() })) {}
 class BoxDto extends createZodDto(z.object({ name: z.string().min(2).max(80), account_code: code, float_kobo: kobo, custodian_id: z.string().uuid().optional() })) {}
 class VoucherDto extends createZodDto(z.object({ box_id: z.string().uuid(), spent_on: date, payee: z.string().min(2).max(120), account_code: code, amount_kobo: kobo, description: z.string().max(300).optional(), estate_id: z.string().uuid().nullish(), department_id: z.string().uuid().nullish(), receipt: fileRef.optional() })) {}
@@ -37,6 +40,10 @@ export class ExpensesController {
 
   @Get('accounts') @Can('requisitions', 'view')
   async accounts() { return { data: await this.svc.expenseAccounts() }; }
+
+  /** A staff member adds the category when it is not in the list; it becomes an expense account with a number the system gives it. */
+  @Post('categories') @Can('requisitions', 'create')
+  addCategory(@Body() dto: CategoryDto, @CurrentUser() u: AuthUser) { return this.svc.addCategory(dto.name, u); }
 
   // Advances
   @Get('unretired-advances') @Can('requisitions', 'view')
@@ -67,6 +74,17 @@ export class ExpensesController {
   claim(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.svc.claim(id, u); }
   @Post('claims/:id/pay') @Can('requisitions', 'pay')
   payClaim(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PayDto, @CurrentUser() u: AuthUser) { return this.svc.payClaim(id, dto, u); }
+
+  @Post('claims/:id/progress') @Can('requisitions', 'pay')
+  claimProgress(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProgressDto, @CurrentUser() u: AuthUser) { return this.svc.claimProgress(id, dto.on, u); }
+  @Post('claims/:id/reject') @Can('requisitions', 'pay')
+  rejectClaim(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser) { return this.svc.rejectClaim(id, dto.reason, u); }
+
+  // Requisitions, once approved
+  @Post('requisitions/:id/progress') @Can('requisitions', 'pay')
+  requisitionProgress(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProgressDto, @CurrentUser() u: AuthUser) { return this.svc.requisitionProgress(id, dto.on, u); }
+  @Post('requisitions/:id/reject') @Can('requisitions', 'pay')
+  rejectRequisition(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser) { return this.svc.rejectRequisition(id, dto.reason, u); }
 
   // Petty cash
   @Get('petty-cash') @Can('accounting', 'view')

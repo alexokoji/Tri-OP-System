@@ -55,6 +55,8 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
     it('spending more than the advance leaves the difference owed to the staff member', async () => {
       const r = (await c.post(SALES, '/requisitions', { title: 'Site signage', amount_kobo: N(4_000), kind: 'cash_advance' })).body;
       await approveAll(r.approval_request_id, [FIN]); await c.post(FIN, `/requisitions/${r.id}/pay`, {});
+      expect((await c.post(SALES, '/accounting/expenses/attachments', { doc_type: 'requisition', doc_id: r.id, file: await upload(SALES), label: 'receipt' })).status).toBe(422);      // the receipt must say what it was for
+      expect((await c.post(SALES, '/accounting/expenses/attachments', { doc_type: 'requisition', doc_id: r.id, file: await upload(SALES), label: 'receipt', note: 'Signage boards' })).status).toBe(201);
       const b = await snap('2050', '6200');
       const out = await c.post(FIN, `/accounting/expenses/requisitions/${r.id}/retire`, { spent_kobo: N(4_800), cost_account_code: '6200' });
       expect(out.body.owed_to_staff_kobo).toBe(N(800));
@@ -80,7 +82,7 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
     let claim: any;
     it('posts cost against staff reimbursements payable when approved, and clears it when paid', async () => {
       const b = await snap('6300', '2050', '1012');
-      const r = await c.post(SALES, '/accounting/expenses/claims', { note: 'Client site inspection', lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Bolt', account_code: '6300', amount_kobo: N(4_500), description: 'Transport to site' }, { spent_on: new Date().toISOString().slice(0, 10), merchant: 'Uber', account_code: '6300', amount_kobo: N(4_500) }] });
+      const r = await c.post(SALES, '/accounting/expenses/claims', { note: 'Client site inspection', lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Bolt', account_code: '6300', amount_kobo: N(4_500), description: 'Transport to site', receipt: await upload(SALES) }, { spent_on: new Date().toISOString().slice(0, 10), merchant: 'Uber', account_code: '6300', amount_kobo: N(4_500), description: 'Ride back from site', receipt: await upload(SALES) }] });
       expect(r.status).toBe(201); claim = r.body; expect(claim.total_kobo).toBe(N(9_000)); expect(claim.claim_no).toMatch(/^EXP-/);
       expect((await c.get(OTHER, `/accounting/expenses/claims/${claim.id}`)).status).toBe(404);                      // nobody else's claim
       expect((await c.post(FIN, `/accounting/expenses/claims/${claim.id}/pay`, {})).status).toBe(409);               // not approved
@@ -95,10 +97,14 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
       expect(a['2050'] - b['2050']).toBe(0); expect(a['1012'] - b['1012']).toBe(-N(9_000));
       expect((await c.post(FIN, `/accounting/expenses/claims/${claim.id}/pay`, {})).status).toBe(409);
     });
-    it('needs a receipt above the limit, and keeps the claim line\'s estate and department on the ledger', async () => {
-      const line = { spent_on: new Date().toISOString().slice(0, 10), merchant: 'Hardware Mart', account_code: '6200', amount_kobo: N(18_500), estate_id: estate.id };
+    it('needs a receipt and a description for any amount, and keeps the claim line\'s estate and department on the ledger', async () => {
+      const line = { spent_on: new Date().toISOString().slice(0, 10), merchant: 'Hardware Mart', account_code: '6200', amount_kobo: N(18_500), estate_id: estate.id, description: 'Roofing nails for the site office' };
+      const noDesc = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, description: undefined, receipt: await upload(SALES) }] });
+      expect(noDesc.status).toBe(422); expect(JSON.stringify(noDesc.body)).toContain('say what the expense or purchase was');
       const no = await c.post(SALES, '/accounting/expenses/claims', { lines: [line] });
       expect(no.status).toBe(422); expect(JSON.stringify(no.body)).toContain('receipt is required');
+      expect(JSON.stringify((await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, amount_kobo: N(300) }] })).body)).toContain('receipt is required');        // even a small amount needs one
+      expect((await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, department_id: (await c.db.system(`SELECT id FROM departments LIMIT 1`)).rows[0].id, receipt: await upload(SALES) }] })).status).toBe(422);   // an estate or a department, not both
       expect((await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, account_code: '2010' }] })).status).toBe(422);        // not an expense account
       expect((await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, spent_on: '2999-01-01', receipt: await upload(SALES) }] })).status).toBe(422);
       const ok = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ ...line, receipt: await upload(SALES) }] });
@@ -113,7 +119,7 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
     });
     it('splits VAT out of a VAT-inclusive line', async () => {
       const b = await snap('1320', '6500');
-      const r = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Office Hub', account_code: '6500', amount_kobo: N(1_075), vat_included: true }] });
+      const r = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Office Hub', account_code: '6500', amount_kobo: N(1_075), vat_included: true, description: 'Printer paper', receipt: await upload(SALES) }] });
       await approveAll(r.body.approval_request_id, [MGR, FIN]);
       const a = await snap('1320', '6500');
       expect(a['1320'] - b['1320']).toBe(N(75)); expect(a['6500'] - b['6500']).toBe(N(1_000));
@@ -130,7 +136,7 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
       expect(made.status).toBe(201); box = made.body;
       expect((await c.post(FIN, '/accounting/expenses/petty-cash/boxes', { name: 'Twin', account_code: '1050', float_kobo: N(5_000) })).status).toBe(409);
       const b = await snap('1050', '6500', '6200', '6300');
-      const v = (account_code: string, amount: number, payee: string) => async () => c.post(FIN, '/accounting/expenses/petty-cash/vouchers', { box_id: box.id, spent_on: day, payee, account_code, amount_kobo: N(amount), receipt: await upload(FIN) });
+      const v = (account_code: string, amount: number, payee: string) => async () => c.post(FIN, '/accounting/expenses/petty-cash/vouchers', { box_id: box.id, spent_on: day, payee, account_code, amount_kobo: N(amount), description: 'Supplies from ' + payee, receipt: await upload(FIN) });
       expect((await c.post(FIN, '/accounting/expenses/petty-cash/vouchers', { box_id: box.id, spent_on: day, payee: 'Print shop', account_code: '6500', amount_kobo: N(41_800) })).status).toBe(422);   // receipt needed
       for (const f of [v('6500', 41_800, 'Print shop'), v('6200', 12_000, 'Water vendor'), v('6300', 8_500, 'Dispatch rider')]) expect((await f()).status).toBe(201);
       const a = await snap('1050', '6500', '6200', '6300');
@@ -158,7 +164,7 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
       expect((await c.post(FIN, '/accounting/expenses/petty-cash/topups', { box_id: box.id })).status).toBe(409);        // nothing to pay back
     });
     it('releases the vouchers when a top-up is rejected', async () => {
-      expect((await c.post(FIN, '/accounting/expenses/petty-cash/vouchers', { box_id: box.id, spent_on: day, payee: 'Tea', account_code: '6200', amount_kobo: N(3_000) })).status).toBe(201);
+      expect((await c.post(FIN, '/accounting/expenses/petty-cash/vouchers', { box_id: box.id, spent_on: day, payee: 'Tea', account_code: '6200', amount_kobo: N(3_000), description: 'Tea and sugar', receipt: await upload(FIN) })).status).toBe(201);
       const t = (await c.post(FIN, '/accounting/expenses/petty-cash/topups', { box_id: box.id })).body;
       expect((await c.post(EXEC, `/approvals/${t.approval_request_id}/reject`, { comment: 'Not now' })).status).toBe(201);
       const view = (await c.get(FIN, '/accounting/expenses/petty-cash')).body.data.find((x: any) => x.id === box.id);
@@ -169,15 +175,15 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
   describe('Missing receipts (8.4)', () => {
     it('has no receipt inbox: a receipt is attached to the claim line it belongs to, or added later from the missing list', async () => {
       expect((await c.get(SALES, '/accounting/expenses/receipts')).status).toBe(404);
-      const claim = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Taxi', account_code: '6300', amount_kobo: N(12_000), receipt: await upload(SALES, 'taxi.pdf') }] });
+      const claim = await c.post(SALES, '/accounting/expenses/claims', { lines: [{ spent_on: new Date().toISOString().slice(0, 10), merchant: 'Taxi', account_code: '6300', amount_kobo: N(12_000), description: 'Taxi to the bank', receipt: await upload(SALES, 'taxi.pdf') }] });
       expect(claim.status).toBe(201);
       expect(claim.body.attachments[0]).toMatchObject({ label: 'receipt', name: 'taxi.pdf' });
       expect((await c.http.get(`/files/${claim.body.attachments[0].file_id ?? ''}/download`).set('authorization', `Bearer ${await c.as(MGR)}`)).status).toBeLessThan(500);
     });
     it('lets the receipt be uploaded later from the missing list, and then takes the item off it', async () => {
       const today = new Date().toISOString().slice(0, 10);
-      const lines = [{ spent_on: today, merchant: 'Bus hire', account_code: '6300', amount_kobo: N(20_000) }];
-      expect((await c.post(SALES, '/accounting/expenses/claims', { lines })).status).toBe(422);                          // above the limit: a receipt is needed to submit a claim
+      const lines = [{ spent_on: today, merchant: 'Bus hire', account_code: '6300', amount_kobo: N(20_000), description: 'Bus hire for the site tour' }];
+      expect((await c.post(SALES, '/accounting/expenses/claims', { lines })).status).toBe(422);                          // a receipt is needed to submit a claim
       const r = (await c.post(HOD, '/requisitions', { title: 'Printing, receipt to follow', amount_kobo: N(60_000) })).body;
       await approveAll(r.approval_request_id, [FIN]); await c.post(FIN, `/requisitions/${r.id}/pay`, {});
       expect((await c.get(FIN, '/accounting/expenses/missing-receipts')).body.data.some((x: any) => x.doc_id === r.id)).toBe(true);
@@ -185,20 +191,20 @@ describe('Expenses: advances, claims, petty cash and receipts', () => {
       expect((await c.post(HOD, '/accounting/expenses/missing-receipts/receipt', { doc_type: 'requisition', doc_id: r.id, file: await upload(HOD), label: 'receipt' })).status).toBe(201);
       expect((await c.get(FIN, '/accounting/expenses/missing-receipts')).body.data.some((x: any) => x.doc_id === r.id)).toBe(false);
     });
-    it('lists expenses above the limit that have no file, by staff and month', async () => {
+    it('lists expenses that have no file, by staff and month', async () => {
       const r = (await c.post(HOD, '/requisitions', { title: 'Generator repair, no paper', amount_kobo: N(80_000) })).body;
       await approveAll(r.approval_request_id, [FIN]); await c.post(FIN, `/requisitions/${r.id}/pay`, {});
       const withFile = (await c.post(HOD, '/requisitions', { title: 'Paper trail', amount_kobo: N(80_000), quote_file: await upload(HOD) })).body;
       await approveAll(withFile.approval_request_id, [FIN]); await c.post(FIN, `/requisitions/${withFile.id}/pay`, {});
       expect((await c.get(SALES, '/accounting/expenses/missing-receipts')).status).toBe(403);
       const rep = (await c.get(FIN, '/accounting/expenses/missing-receipts')).body;
-      expect(rep.receipt_required_above_kobo).toBe(N(5_000));
+      expect(rep.receipt_required_above_kobo).toBe(0);
       expect(rep.data.some((x: any) => x.doc_id === r.id)).toBe(true); expect(rep.data.some((x: any) => x.doc_id === withFile.id)).toBe(false);
       expect(rep.by_staff_month.find((x: any) => x.staff_id === r.requested_by)).toMatchObject({ month: new Date().toISOString().slice(0, 7) });
     });
     it('summarises the page for finance and for staff', async () => {
       const f = (await c.get(FIN, '/accounting/expenses/summary')).body;
-      expect(f).toMatchObject({ petty_cash_boxes: 1, rules: { receipt_required_above_kobo: N(5_000), advance_retire_days: 14 } });
+      expect(f).toMatchObject({ petty_cash_boxes: 1, rules: { receipt_required_above_kobo: 0, advance_retire_days: 14 } });
       expect(f.advances_open).toBeGreaterThan(0); expect(f.missing_receipts).toBeGreaterThan(0);
       const s = (await c.get(OTHER, '/accounting/expenses/summary')).body;
       expect(s).toMatchObject({ claims_pending: 0, advances_open: 0, petty_cash_boxes: 0 });

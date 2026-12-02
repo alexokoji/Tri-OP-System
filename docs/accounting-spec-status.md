@@ -80,6 +80,17 @@ A line-by-line read of the specification against the screens, with these gaps cl
 
 Not done, on purpose or for lack of data: a net-salary bank upload file (the system holds only company payroll totals, not each employee's net pay); opening balances per client and per supplier (they come in as opening journals).
 
+## Accountant feedback, round two (built)
+
+- **Cards** are figures, not links. The Chart of Accounts cards follow the Type filter: nothing selected shows all five; Operations, Development or Savings shows Cash at bank; Income shows Income this year; Expense shows Expenses this year; Liability, Equity and Asset show their own total. Cards that repeated those figures elsewhere are gone (Equity tab now shows Share capital, Retained earnings and Opening balance equity; Bank shows only the reconciliation cards).
+- **Add account**: no code (the system gives the next free number for the kind) and no system sub-type list. The type is Operations, Development, Savings, Investment, Income or Expense; Operations, Development and Savings are the bank accounts (the old Bank group field is gone). A sub-type is a name picked from the ones already added, or typed on the form with Add a new sub-type. Two accounts cannot share a name.
+- **Journals**: Debit and Credit columns in the list, and the printed Journal Listing shows each journal's debit and credit total above its lines. The Awaiting approval, Rejected and Reversed cards are removed.
+- **Expenses cards** on every Expenses screen: Expenses this period (this month), Approved, Rejected.
+- **Requisitions**: What is it for is now the expense (an expense account's name) chosen from a list, with Add a new category on the form; optional detail after it. After approval the accountant can Put in progress (and back to Approved), Mark as disbursed, or Reject with a reason (a rejected requisition tells the staff member why). Once disbursed, Add proof of payment; the staff member and the accountant can both open it.
+- **Claims**: each line has a description (what the expense or purchase was), a category with a box to type a new one, and either an estate or a department (not both). A receipt is needed for every line, whatever the amount, and the same for petty cash vouchers and advance retirement. After approval the accountant can Put in progress, Mark as disbursed or Reject with a reason (rejecting takes back the entry posted at approval); proof of payment is added after disbursement. Claim approvals refresh their list when the drawer opens.
+
+Not changed: Liability and Equity accounts can no longer be added from the form (they are not in the type list you gave), but the ones already in the chart stay and can be edited.
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

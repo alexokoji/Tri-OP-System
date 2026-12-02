@@ -5,7 +5,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import { LedgerService } from '../finance/ledger.service';
 
 const NORMAL_DEBIT = new Set(['asset', 'expense']);
-type Row = { id: string; code: string; name: string; type: string; sub_type: string | null; is_control: boolean; bank_group: string | null; parent_id: string | null; active: boolean; description: string | null; default_tax_code_id: string | null; debit_kobo: number; credit_kobo: number };
+type Row = { id: string; code: string; name: string; type: string; sub_type: string | null; is_control: boolean; bank_group: string | null; category?: string | null; parent_id: string | null; active: boolean; description: string | null; default_tax_code_id: string | null; debit_kobo: number; credit_kobo: number };
 
 /**
  * The accounting foundation (specification sections 3, 6, 15, 20.1 to 20.3): balances that follow the financial year, the five summary cards,
@@ -20,8 +20,8 @@ export class AccountingFoundationService {
 
   /** The code range each account type lives in (specification 6.2), so a code tells you what kind of account it is. */
   static RANGES: Record<string, [number, number][]> = { asset: [[1000, 1999]], liability: [[2000, 2999]], equity: [[3000, 3999]], income: [[4000, 4999]], expense: [[5000, 8999]] };
-  static SUB_TYPES = ['bank', 'cash', 'receivable', 'inventory', 'prepayment', 'tax', 'fixed_asset', 'accumulated_depreciation', 'other_current_asset', 'payable', 'accrual', 'customer_deposit', 'loan', 'other_liability', 'capital', 'retained_earnings', 'opening_balance', 'sales', 'other_income', 'cost_of_sales', 'operating_expense', 'finance_cost', 'income_tax'];
-  private static typeOf(sub: string): string | null { return ({ bank: 'asset', cash: 'asset', receivable: 'asset', inventory: 'asset', prepayment: 'asset', tax: null, fixed_asset: 'asset', accumulated_depreciation: 'asset', other_current_asset: 'asset', payable: 'liability', accrual: 'liability', customer_deposit: 'liability', loan: 'liability', other_liability: 'liability', capital: 'equity', retained_earnings: 'equity', opening_balance: 'equity', sales: 'income', other_income: 'income', cost_of_sales: 'expense', operating_expense: 'expense', finance_cost: 'expense', income_tax: 'expense' } as any)[sub] ?? null; }
+  static SUB_TYPES = ['bank', 'investment', 'cash', 'receivable', 'inventory', 'prepayment', 'tax', 'fixed_asset', 'accumulated_depreciation', 'other_current_asset', 'payable', 'accrual', 'customer_deposit', 'loan', 'other_liability', 'capital', 'retained_earnings', 'opening_balance', 'sales', 'other_income', 'cost_of_sales', 'operating_expense', 'finance_cost', 'income_tax'];
+  private static typeOf(sub: string): string | null { return ({ bank: 'asset', investment: 'asset', cash: 'asset', receivable: 'asset', inventory: 'asset', prepayment: 'asset', tax: null, fixed_asset: 'asset', accumulated_depreciation: 'asset', other_current_asset: 'asset', payable: 'liability', accrual: 'liability', customer_deposit: 'liability', loan: 'liability', other_liability: 'liability', capital: 'equity', retained_earnings: 'equity', opening_balance: 'equity', sales: 'income', other_income: 'income', cost_of_sales: 'expense', operating_expense: 'expense', finance_cost: 'expense', income_tax: 'expense' } as any)[sub] ?? null; }
 
   private checkAccount(a: { code: string; type: string; sub_type?: string | null; bank_group?: string | null }) {
     const n = Number(a.code); const ok = (AccountingFoundationService.RANGES[a.type] ?? []).some(([lo, hi]) => n >= lo && n <= hi);
@@ -30,7 +30,7 @@ export class AccountingFoundationService {
       if (!AccountingFoundationService.SUB_TYPES.includes(a.sub_type)) throw new BadRequestException(`Unknown sub-type ${a.sub_type}`);
       const t = AccountingFoundationService.typeOf(a.sub_type); if (t && t !== a.type) throw new BadRequestException(`Sub-type ${a.sub_type} belongs to ${t} accounts`);
     }
-    if (a.bank_group && a.sub_type !== 'bank') throw new BadRequestException('Only a bank account can be put in the Operations or Development group');
+    if (a.bank_group && a.sub_type !== 'bank') throw new BadRequestException('Only a bank account can be put in the Operations, Development or Savings group');
   }
 
   private defaultSub(type: string, code: string): string {
@@ -41,21 +41,61 @@ export class AccountingFoundationService {
     return n < 6000 ? 'cost_of_sales' : n >= 8000 ? 'finance_cost' : 'operating_expense';
   }
 
-  async createAccount(dto: { code: string; name: string; type: string; sub_type?: string; parent_code?: string; is_control?: boolean; bank_group?: string | null; description?: string; default_tax_code_id?: string | null }) {
-    const sub = dto.sub_type ?? this.defaultSub(dto.type, dto.code);
-    this.checkAccount({ ...dto, sub_type: sub });
-    if (await this.db.one(`SELECT 1 FROM accounts WHERE code = $1`, [dto.code])) throw new ConflictException(`Account ${dto.code} already exists`);
+  /** What the form calls an account: the kinds an accountant adds. Operations, Development and Savings are bank accounts; Investment is an asset. */
+  static KINDS: Record<string, { type: string; sub: string; group?: string; range: [number, number] }> = {
+    operations: { type: 'asset', sub: 'bank', group: 'operations', range: [1010, 1049] }, development: { type: 'asset', sub: 'bank', group: 'development', range: [1010, 1049] },
+    savings: { type: 'asset', sub: 'bank', group: 'savings', range: [1060, 1099] }, investment: { type: 'asset', sub: 'investment', range: [1400, 1499] },
+    income: { type: 'income', sub: 'other_income', range: [4100, 4899] }, expense: { type: 'expense', sub: 'operating_expense', range: [6000, 6999] },
+  };
+
+  /** The next free code for a kind of account: ten after the highest in its range, or the first gap when the range is full. */
+  async nextCode(kind: string): Promise<string> {
+    const k = AccountingFoundationService.KINDS[kind]; if (!k) throw new BadRequestException('Choose what kind of account this is');
+    const [lo, hi] = k.range;
+    const used = new Set((await this.db.rows<{ code: string }>(`SELECT code FROM accounts WHERE code ~ '^[0-9]{4}$' AND code::int BETWEEN $1 AND $2`, [lo, hi])).map((r) => Number(r.code)));
+    const top = Math.max(lo - 10, ...used);
+    for (let n = Math.ceil((top + 1) / 10) * 10; n <= hi; n += 10) if (!used.has(n)) return String(n);
+    for (let n = lo; n <= hi; n++) if (!used.has(n)) return String(n);
+    throw new ConflictException('There is no room for another account of this kind. Ask for the range to be widened.');
+  }
+
+  /** The names added as sub-types so far, for each kind, so the form can offer them again. */
+  async subTypes() {
+    const rows = await this.db.rows<any>(`SELECT category, type, sub_type, bank_group FROM accounts WHERE category IS NOT NULL AND category <> '' GROUP BY category, type, sub_type, bank_group ORDER BY category`);
+    const out: Record<string, string[]> = {};
+    for (const r of rows) { const kind = AccountingFoundationService.kindOf(r); (out[kind] ??= []); if (!out[kind].includes(r.category)) out[kind].push(r.category); }
+    return out;
+  }
+
+  static kindOf(a: { type: string; sub_type: string | null; bank_group?: string | null }): string {
+    if (a.sub_type === 'bank') return a.bank_group ?? 'operations';
+    if (a.sub_type === 'investment') return 'investment';
+    return a.type;
+  }
+
+  async createAccount(dto: { code?: string; name: string; type?: string; kind?: string; category?: string | null; sub_type?: string; parent_code?: string; is_control?: boolean; bank_group?: string | null; description?: string; default_tax_code_id?: string | null }) {
+    let type = dto.type, sub = dto.sub_type, group = dto.bank_group ?? null, code = dto.code;
+    if (dto.kind) {
+      const k = AccountingFoundationService.KINDS[dto.kind]; if (!k) throw new BadRequestException('Choose what kind of account this is');
+      type = k.type; sub = k.sub; group = k.group ?? null; code = code || (await this.nextCode(dto.kind));
+    }
+    if (!type) throw new BadRequestException('Choose what kind of account this is');
+    if (!code) throw new BadRequestException('An account code is four digits');
+    sub = sub ?? this.defaultSub(type, code);
+    this.checkAccount({ code, type, sub_type: sub, bank_group: group });
+    if (await this.db.one(`SELECT 1 FROM accounts WHERE code = $1`, [code])) throw new ConflictException(`Account ${code} already exists`);
+    if (await this.db.one(`SELECT 1 FROM accounts WHERE lower(name) = lower($1)`, [dto.name.trim()])) throw new ConflictException(`There is already an account called ${dto.name.trim()}`);
     let parent: string | null = null;
-    if (dto.parent_code) { const p = await this.db.one<{ id: string; type: string }>(`SELECT id, type FROM accounts WHERE code = $1`, [dto.parent_code]); if (!p) throw new BadRequestException(`Parent account ${dto.parent_code} does not exist`); if (p.type !== dto.type) throw new BadRequestException('A parent account must be of the same type'); parent = p.id; }
+    if (dto.parent_code) { const p = await this.db.one<{ id: string; type: string }>(`SELECT id, type FROM accounts WHERE code = $1`, [dto.parent_code]); if (!p) throw new BadRequestException(`Parent account ${dto.parent_code} does not exist`); if (p.type !== type) throw new BadRequestException('A parent account must be of the same type'); parent = p.id; }
     if (dto.default_tax_code_id && !(await this.db.one(`SELECT 1 FROM tax_codes WHERE id = $1`, [dto.default_tax_code_id]))) throw new BadRequestException('That tax code does not exist');
-    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type, sub_type, parent_id, is_control, bank_group, description, default_tax_code_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [this.db.companyId, dto.code, dto.name, dto.type, sub, parent, dto.is_control ?? false, dto.bank_group ?? null, dto.description ?? null, dto.default_tax_code_id ?? null]);
+    const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type, sub_type, parent_id, is_control, bank_group, description, default_tax_code_id, category) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [this.db.companyId, code, dto.name.trim(), type, sub, parent, dto.is_control ?? false, group, dto.description ?? null, dto.default_tax_code_id ?? null, dto.category?.trim() || null]);
     await this.audit.record({ action: 'account.created', entity: 'account', entityId: row.id, after: row });
     return row;
   }
 
   /** Name, description, sub-type, parent, control flag, bank group and active flag can change. The code and type cannot once the account has postings. */
-  async updateAccount(code: string, dto: { name?: string; sub_type?: string; parent_code?: string | null; is_control?: boolean; bank_group?: string | null; description?: string | null; active?: boolean; default_tax_code_id?: string | null }) {
+  async updateAccount(code: string, dto: { name?: string; category?: string | null; sub_type?: string; parent_code?: string | null; is_control?: boolean; bank_group?: string | null; description?: string | null; active?: boolean; default_tax_code_id?: string | null }) {
     const a = await this.db.one<any>(`SELECT * FROM accounts WHERE code = $1`, [code]);
     if (!a) throw new NotFoundException('Account not found');
     const next = { code, type: a.type, sub_type: dto.sub_type ?? a.sub_type, bank_group: dto.bank_group === undefined ? a.bank_group : dto.bank_group };
@@ -67,8 +107,8 @@ export class AccountingFoundationService {
     }
     const tax = dto.default_tax_code_id === undefined ? a.default_tax_code_id : dto.default_tax_code_id;
     if (tax && !(await this.db.one(`SELECT 1 FROM tax_codes WHERE id = $1`, [tax]))) throw new BadRequestException('That tax code does not exist');
-    const row = await this.db.one(`UPDATE accounts SET name = $2, sub_type = $3, parent_id = $4, is_control = $5, bank_group = $6, description = $7, active = $8, default_tax_code_id = $9 WHERE id = $1 RETURNING *`,
-      [a.id, dto.name ?? a.name, next.sub_type, parent, dto.is_control ?? a.is_control, next.bank_group, dto.description === undefined ? a.description : dto.description, dto.active ?? a.active, tax]);
+    const row = await this.db.one(`UPDATE accounts SET name = $2, sub_type = $3, parent_id = $4, is_control = $5, bank_group = $6, description = $7, active = $8, default_tax_code_id = $9, category = $10 WHERE id = $1 RETURNING *`,
+      [a.id, dto.name ?? a.name, next.sub_type, parent, dto.is_control ?? a.is_control, next.bank_group, dto.description === undefined ? a.description : dto.description, dto.active ?? a.active, tax, dto.category === undefined ? a.category : (dto.category?.trim() || null)]);
     await this.audit.record({ action: 'account.updated', entity: 'account', entityId: a.id, before: a, after: row });
     return row;
   }
@@ -108,7 +148,7 @@ export class AccountingFoundationService {
     if (o.estate_id) { p.push(o.estate_id); tag.push(`l.estate_id = $${p.length}`); }
     if (o.department_id) { p.push(o.department_id); tag.push(`l.department_id = $${p.length}`); }
     return this.db.rows<Row>(
-      `SELECT a.id, a.code, a.name, a.type, a.sub_type, a.is_control, a.bank_group, a.parent_id, a.active, a.description, a.default_tax_code_id, coalesce(sum(x.debit_kobo),0)::bigint AS debit_kobo, coalesce(sum(x.credit_kobo),0)::bigint AS credit_kobo
+      `SELECT a.id, a.code, a.name, a.type, a.sub_type, a.is_control, a.bank_group, a.category, a.parent_id, a.active, a.description, a.default_tax_code_id, coalesce(sum(x.debit_kobo),0)::bigint AS debit_kobo, coalesce(sum(x.credit_kobo),0)::bigint AS credit_kobo
          FROM accounts a LEFT JOIN (
            SELECT l.account_id, l.debit_kobo, l.credit_kobo FROM journal_lines l JOIN journals j ON j.id = l.journal_id JOIN accounts b ON b.id = l.account_id
             WHERE j.entry_date <= $1 AND (b.type IN ('asset','liability','equity') OR (j.entry_date >= $2 ${tag.length ? 'AND ' + tag.join(' AND ') : ''}))
@@ -119,6 +159,7 @@ export class AccountingFoundationService {
   static shown(r: Pick<Row, 'type' | 'debit_kobo' | 'credit_kobo'>) { const raw = Number(r.debit_kobo) - Number(r.credit_kobo); return NORMAL_DEBIT.has(r.type) ? raw : -raw; }
 
   /** Accounts with a balance on the wrong side (a bank in credit, a payable in debit) so the page can show them in red. */
+  private shownSum(rows: Row[], type: string) { return rows.filter((r) => r.type === type).reduce((s, r) => s + AccountingFoundationService.shown(r), 0); }
   wrongSide(rows: Row[]) { return rows.filter((r) => AccountingFoundationService.shown(r) < 0 && !['accumulated_depreciation', 'opening_balance'].includes(r.sub_type ?? '')).map((r) => ({ code: r.code, name: r.name, type: r.type, balance_kobo: AccountingFoundationService.shown(r) })); }
 
   // ───────── the five cards ─────────
@@ -134,7 +175,8 @@ export class AccountingFoundationService {
     return {
       fy: fy.fy, label: fy.label, from: fy.from, to: fy.to, as_of: asOf, years, journals_awaiting_approval: pending,
       assets_kobo: pos.assets, liabilities_kobo: pos.liabilities, equity_kobo: pos.equity, profit_kobo: pos.profit,
-      cash_kobo: sumBy(() => true), cash_operations_kobo: sumBy((r) => r.bank_group === 'operations'), cash_development_kobo: sumBy((r) => r.bank_group === 'development'), cash_petty_kobo: sumBy((r) => r.sub_type === 'cash'),
+      cash_kobo: sumBy(() => true), cash_operations_kobo: sumBy((r) => r.bank_group === 'operations'), cash_development_kobo: sumBy((r) => r.bank_group === 'development'), cash_savings_kobo: sumBy((r) => r.bank_group === 'savings'), cash_petty_kobo: sumBy((r) => r.sub_type === 'cash'),
+      income_kobo: this.shownSum(pos.rows, 'income'), expenses_kobo: this.shownSum(pos.rows, 'expense'),
       accounts_by_type: { asset: pos.rows.filter((r) => r.type === 'asset' && Number(r.debit_kobo) + Number(r.credit_kobo)).length, liability: pos.rows.filter((r) => r.type === 'liability' && Number(r.debit_kobo) + Number(r.credit_kobo)).length },
       wrong_side: this.wrongSide(pos.rows),
     };
@@ -158,7 +200,7 @@ export class AccountingFoundationService {
   // ───────── an account's ledger ─────────
 
   async accountLedger(code: string, from?: string, to?: string) {
-    const a = await this.db.one<any>(`SELECT id, code, name, type, sub_type, is_control, active, description, parent_id, bank_group, default_tax_code_id FROM accounts WHERE code = $1`, [code]);
+    const a = await this.db.one<any>(`SELECT id, code, name, type, sub_type, is_control, active, description, parent_id, bank_group, category, default_tax_code_id FROM accounts WHERE code = $1`, [code]);
     if (!a) throw new NotFoundException('Account not found');
     const end = to ?? today(); const fy = await this.fyOf(end); const start = from ?? fy.from;
     const sign = NORMAL_DEBIT.has(a.type) ? 1 : -1;

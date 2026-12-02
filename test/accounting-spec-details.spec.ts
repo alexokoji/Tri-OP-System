@@ -2,7 +2,7 @@ import { boot, Ctx } from './helpers';
 
 /** The finer points of the accounting specification: account details, reversal numbers, attachments on every document, payment vouchers. */
 const N = (n: number) => n * 100;
-const FIN1 = 'finance1@triconna.demo', FIN2 = 'finance2@triconna.demo', COO = 'coo@triconna.demo', STAFF = 'staff@triconna.demo';
+const SALES = 'sales1@triconna.demo', MGR = 'sales.manager@triconna.demo', FIN1 = 'finance1@triconna.demo', FIN2 = 'finance2@triconna.demo', COO = 'coo@triconna.demo', STAFF = 'staff@triconna.demo';
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
 const day = (d = 0) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
 
@@ -101,5 +101,87 @@ describe('Accounting specification details', () => {
     const text = JSON.stringify(doc.rows);
     expect(text).toContain(String(N(620_000)));                       // PAYE
     expect(text).toContain(String(N(480_000 + 600_000)));             // employee and employer pension
+  });
+
+  describe('Accountant feedback, round two', () => {
+    it('adds an account by kind with a code the system chooses, remembers sub-types, and bank kinds become bank groups', async () => {
+      const ops = await c.post(FIN1, '/accounting/accounts', { name: 'Kuda Operations', kind: 'operations', category: 'Digital banks' });
+      expect(ops.status).toBe(201); expect(ops.body).toMatchObject({ type: 'asset', sub_type: 'bank', bank_group: 'operations', category: 'Digital banks' });
+      expect(ops.body.code).toMatch(/^10[1-4]\d$/);
+      const sav = await c.post(FIN1, '/accounting/accounts', { name: 'Fixed deposit pot', kind: 'savings' });
+      expect(sav.body).toMatchObject({ type: 'asset', sub_type: 'bank', bank_group: 'savings' }); expect(Number(sav.body.code)).toBeGreaterThanOrEqual(1060);
+      const inv = await c.post(FIN1, '/accounting/accounts', { name: 'Treasury bills', kind: 'investment' });
+      expect(inv.body).toMatchObject({ type: 'asset', sub_type: 'investment' }); expect(Number(inv.body.code)).toBeGreaterThanOrEqual(1400);
+      const inc = await c.post(FIN1, '/accounting/accounts', { name: 'Interest earned', kind: 'income' }); expect(inc.body.type).toBe('income');
+      const e1 = await c.post(FIN1, '/accounting/accounts', { name: 'Cleaning supplies', kind: 'expense', category: 'Office' });
+      const e2 = await c.post(FIN1, '/accounting/accounts', { name: 'Security guards', kind: 'expense', category: 'Office' });
+      expect(Number(e2.body.code)).toBeGreaterThan(Number(e1.body.code));                     // numbered in order, never reused
+      expect((await c.post(FIN1, '/accounting/accounts', { name: 'cleaning SUPPLIES', kind: 'expense' })).status).toBe(409);   // same name twice
+      expect((await c.get(FIN1, '/accounting/accounts/sub-types')).body.data).toMatchObject({ operations: ['Digital banks'], expense: ['Office'] });
+      const chart = (await c.get(FIN1, '/accounting/chart')).body.data;
+      expect(chart.find((x: any) => x.code === ops.body.code)).toMatchObject({ kind: 'operations', category: 'Digital banks' });
+      expect(chart.find((x: any) => x.code === sav.body.code).kind).toBe('savings');
+      const sum = (await c.get(FIN1, '/accounting/summary')).body; expect(sum).toHaveProperty('income_kobo'); expect(sum).toHaveProperty('expenses_kobo'); expect(sum).toHaveProperty('cash_savings_kobo');
+    });
+
+    it('lets staff add an expense category, which is an expense account the system numbers', async () => {
+      const r = await c.post(SALES, '/accounting/expenses/categories', { name: 'Generator diesel' });
+      expect(r.status).toBe(201); expect(r.body).toMatchObject({ name: 'Generator diesel', created: true });
+      const again = await c.post(SALES, '/accounting/expenses/categories', { name: 'generator DIESEL' });
+      expect(again.body).toMatchObject({ code: r.body.code, created: false });
+      expect((await c.get(SALES, '/accounting/expenses/accounts')).body.data.some((a: any) => a.code === r.body.code)).toBe(true);
+    });
+
+    it('lets the accountant put an approved requisition in progress, back, reject it with a reason, or disburse it', async () => {
+      const raise = async () => (await c.post(SALES, '/requisitions', { title: 'Fuel', amount_kobo: N(20_000), expense_account_code: '6200', category: 'Fuel', items: [{ description: 'Fuel', quantity: 1, unit_cost_kobo: N(20_000) }] })).body;
+      const r = await raise();
+      expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/progress`, { on: true })).status).toBe(409);       // not approved yet
+      await approveAll(r.approval_request_id, FIN1);
+      expect((await c.post(SALES, `/accounting/expenses/requisitions/${r.id}/progress`, { on: true })).status).toBe(403);
+      expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/progress`, { on: true })).body.status).toBe('in_progress');
+      expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/progress`, { on: false })).body.status).toBe('approved');
+      await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/progress`, { on: true });
+      expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/reject`, { reason: '' })).status).toBe(400);
+      const rej = await c.post(FIN1, `/accounting/expenses/requisitions/${r.id}/reject`, { reason: 'Use the existing stock' });
+      expect(rej.body.status).toBe('rejected');
+      expect((await c.get(SALES, `/requisitions/${r.id}`)).body).toMatchObject({ status: 'rejected', reject_reason: 'Use the existing stock' });
+      const r2 = await raise(); await approveAll(r2.approval_request_id, FIN1);
+      await c.post(FIN1, `/accounting/expenses/requisitions/${r2.id}/progress`, { on: true });
+      expect((await c.post(FIN1, `/requisitions/${r2.id}/pay`, { paid_from_code: '1012' })).status).toBe(201);               // disbursed straight from in progress
+      expect((await c.post(FIN1, `/accounting/expenses/requisitions/${r2.id}/reject`, { reason: 'Too late' })).status).toBe(409);   // not once disbursed
+      // proof of payment goes on after it is disbursed, and both the staff member and the accountant can see it
+      const pf = await c.post(FIN1, '/accounting/expenses/attachments', { doc_type: 'requisition', doc_id: r2.id, file: await upload(), label: 'payment_proof' });
+      expect(pf.status).toBe(201);
+      expect((await c.get(SALES, `/accounting/expenses/attachments?doc_type=requisition&doc_id=${r2.id}`)).body.data[0]).toMatchObject({ label: 'payment_proof' });
+    });
+
+    it('does the same for an approved claim, and a rejected claim takes back what was posted when it was approved', async () => {
+      const line = async () => ({ spent_on: day(), merchant: 'Shell', account_code: '6300', amount_kobo: N(8_000), description: 'Fuel for the site run', receipt: await upload(SALES) });
+      const raise = async () => (await c.post(SALES, '/accounting/expenses/claims', { lines: [await line()] })).body;
+      const bal = async (code: string) => (await c.get(FIN1, `/accounting/accounts/${code}/ledger`)).body.closing_kobo as number;
+      const c1 = await raise(); expect(c1.claim_no).toBeTruthy();
+      const before = await bal('6300');
+      for (const u of [MGR, FIN1]) await c.post(u, `/approvals/${c1.approval_request_id}/approve`, {}); 
+      expect((await c.get(FIN1, `/accounting/expenses/claims/${c1.id}`)).body.status).toBe('approved');
+      expect((await bal('6300')) - before).toBe(N(8_000));
+      expect((await c.post(FIN1, `/accounting/expenses/claims/${c1.id}/progress`, { on: true })).body.status).toBe('in_progress');
+      const rej = await c.post(FIN1, `/accounting/expenses/claims/${c1.id}/reject`, { reason: 'Personal trip' });
+      expect(rej.status).toBe(201); expect(rej.body).toMatchObject({ status: 'rejected', reject_reason: 'Personal trip' });
+      expect((await bal('6300')) - before).toBe(0);                                                                         // the cost was reversed
+      const c2 = await raise(); for (const u of [MGR, FIN1]) await c.post(u, `/approvals/${c2.approval_request_id}/approve`, {});
+      expect((await c.post(FIN1, `/accounting/expenses/claims/${c2.id}/pay`, { paid_from_code: '1012' })).status).toBe(201);
+      expect((await c.post(FIN1, `/accounting/expenses/claims/${c2.id}/reject`, { reason: 'Late' })).status).toBe(409);
+      expect((await c.post(SALES, '/accounting/expenses/attachments', { doc_type: 'claim', doc_id: c2.id, file: await upload(SALES), label: 'payment_proof' })).status).toBe(201);
+    });
+
+    it('reports the three cards for the month and prints each journal with its debit and credit', async () => {
+      const s = (await c.get(FIN1, '/accounting/expenses/summary')).body.period;
+      expect(s).toMatchObject({ month: day().slice(0, 7) });
+      expect(s.expenses.n).toBeGreaterThan(0); expect(s.rejected.n).toBeGreaterThan(0); expect(s.approved.n).toBeGreaterThan(0);
+      expect(s.expenses.kobo).toBeGreaterThan(0);
+      const doc = (await c.get(FIN1, `/accounting/reports/doc/journal_listing?from=${day(-30)}&to=${day()}`)).body;
+      const sub = doc.rows.find((r: any) => r.kind === 'sub' && r.cells.debit);
+      expect(sub.cells.debit).toBe(sub.cells.credit);
+    });
   });
 });
