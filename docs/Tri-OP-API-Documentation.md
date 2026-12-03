@@ -11,7 +11,7 @@ This document is for the developers of the systems that connect to **Tri-OP**, t
 
 | You receive | What it is |
 |---|---|
-| **Base address** | The web address of Tri-OP, for example `https://<tri-op-address>`. Every call in this document starts with it. |
+| **Base address** | The web address of Tri-OP: **`https://ops.triconna.com`**. Every call in this document starts with it. |
 | **API key** | A secret that starts with `triop_live_`. It is shown to Triconna once and passed on to you. One key for each system. |
 | **Webhook signing secret** | Only if you want Tri-OP to call you when something changes (section 7). Shown once when the webhook is created. |
 | **Shared signing secret for Tri-Pay events** | Only for Tri-Pay (sections 8 and 9). |
@@ -21,7 +21,7 @@ This document is for the developers of the systems that connect to **Tri-OP**, t
 1. Check your key works:
 
 ```
-curl https://<tri-op-address>/api/v1/me -H "Authorization: Bearer triop_live_xxxxxxxx"
+curl https://ops.triconna.com/api/v1/me -H "Authorization: Bearer triop_live_xxxxxxxx"
 ```
 
 2. You should get your key's name, its permissions and the company:
@@ -50,7 +50,7 @@ curl https://<tri-op-address>/api/v1/me -H "Authorization: Bearer triop_live_xxx
 
 ## 2.1 Address and format
 
-* **Base path:** `https://<tri-op-address>/api/v1`. Use **HTTPS** only.
+* **Base path:** `https://ops.triconna.com/api/v1`. Use **HTTPS** only.
 * **Format:** JSON in and out (`Content-Type: application/json`), except the two file uploads, which are multipart.
 * **Money** is always a whole number of **kobo** (₦1 = 100 kobo). ₦4,500,000 is `450000000`. Never send decimals.
 * **Dates** are `YYYY-MM-DD`. **Times** are `HH:MM` (24 hour). **Timestamps** are ISO 8601 in UTC, for example `2026-12-03T07:04:17.483Z`.
@@ -394,7 +394,7 @@ The client form. Creates the client, or **updates** the one who already has this
 Multipart form data with one field named `file`. The photo must be a PNG, JPG, GIF or WebP picture; the ID document may also be a PDF.
 
 ```
-curl -X POST https://<tri-op-address>/api/v1/clients/703ebda0-…/photo -H "Authorization: Bearer triop_live_…" -F "file=@passport.jpg"
+curl -X POST https://ops.triconna.com/api/v1/clients/703ebda0-…/photo -H "Authorization: Bearer triop_live_…" -F "file=@passport.jpg"
 ```
 
 The answer is `{ "data": { "id": "…", "registration": { … } } }`, so you can see what is still missing.
@@ -663,7 +663,7 @@ def verify(raw_body: bytes, headers, secret: str) -> bool:
 
 *Only Tri-Pay uses this section.* Money events, plan and price changes, and Tri-Pay's tickets and realtors reach Tri-OP as signed events.
 
-**Address:** `POST https://<tri-op-address>/integrations/tripay/webhooks`
+**Address:** `POST https://ops.triconna.com/integrations/tripay/webhooks`
 
 **Headers**
 
