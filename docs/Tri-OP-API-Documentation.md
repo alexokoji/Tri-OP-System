@@ -7,21 +7,39 @@ subtitle: "Developer documentation · Version 1 · Triconna Real Estate · 3 Dec
 
 This document is for the developers of the systems that connect to **Tri-OP**, the Triconna operations system: the **Triconna.com website** and **Tri-Pay**. It lists every call you can make, every message Tri-OP sends you, and everything you need to build on your side. You do not need access to Tri-OP itself.
 
-**What you will receive from Triconna**
+**Connection details (copy these)**
+
+| | |
+|---|---|
+| **Tri-OP address** | `https://ops.triconna.com` |
+| **API base** | `https://ops.triconna.com/api/v1` |
+| **Your key goes in this header** | `Authorization: Bearer YOUR_API_KEY` |
+| **Format** | JSON in, JSON out. Money in whole kobo |
+
+`YOUR_API_KEY` is the only thing you have to replace. Triconna gives you the key (it starts with `triop_live_`). Nothing else in the examples needs changing.
+
+**What Triconna gives you**
 
 | You receive | What it is |
 |---|---|
-| **Base address** | The web address of Tri-OP: **`https://ops.triconna.com`**. Every call in this document starts with it. |
-| **API key** | A secret that starts with `triop_live_`. It is shown to Triconna once and passed on to you. One key for each system. |
-| **Webhook signing secret** | Only if you want Tri-OP to call you when something changes (section 7). Shown once when the webhook is created. |
-| **Shared signing secret for Tri-Pay events** | Only for Tri-Pay (sections 8 and 9). |
+| **API key** | One key for each system, with only the permissions it needs. Shown to Triconna once and passed on to you |
+| **Webhook signing secret** | Only if you want Tri-OP to call you when something changes (section 7). Shown once when the webhook is created |
+| **Shared signing secret** | Only for Tri-Pay: it signs the events in both directions (sections 8 and 9) |
 
-**Five minutes to a first call**
+**Files that come with this document** (import them, do not retype anything)
 
-1. Check your key works:
+| File | Use it to |
+|---|---|
+| `Tri-OP-API-v1.postman_collection.json` | Import into **Postman** (or Insomnia). The address is already set. Paste your key into the variable `api_key` and press Send |
+| `Tri-OP-API-v1.openapi.json` | The same API as an **OpenAPI 3** file. Import it into Swagger UI, Postman or Insomnia, or generate a client in your language |
+| `api-examples/` | Working code to copy: a Tri-OP client in **JavaScript, Python and PHP**, and a signed-event sender for Tri-Pay in the same three languages (section 14) |
+
+**Two minutes to a first call**
+
+1. Check your key works (replace only `YOUR_API_KEY`):
 
 ```
-curl https://ops.triconna.com/api/v1/me -H "Authorization: Bearer triop_live_xxxxxxxx"
+curl https://ops.triconna.com/api/v1/me -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
 2. You should get your key's name, its permissions and the company:
@@ -35,8 +53,8 @@ curl https://ops.triconna.com/api/v1/me -H "Authorization: Bearer triop_live_xxx
 }
 ```
 
-3. List what is for sale: `GET /api/v1/plots?status=available`.
-4. If you want to be told about changes instead of asking, give Triconna a web address (section 7).
+3. List what is for sale: `curl "https://ops.triconna.com/api/v1/plots?status=available" -H "Authorization: Bearer YOUR_API_KEY"`.
+4. Every other call is in section 13, ready to paste. If you want to be told about changes instead of asking, give Triconna a web address (section 7).
 
 **Two directions**
 
@@ -61,8 +79,8 @@ curl https://ops.triconna.com/api/v1/me -H "Authorization: Bearer triop_live_xxx
 Send the key on every call, in either header:
 
 ```
-Authorization: Bearer triop_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-x-api-key: triop_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Authorization: Bearer YOUR_API_KEY
+x-api-key: YOUR_API_KEY
 ```
 
 * A key belongs to one company and has a list of **permissions** (scopes). A call outside them answers `403`.
@@ -127,6 +145,8 @@ All of these need `inventory:read`.
 
 ## 3.1 `GET /api/v1/estates`
 
+**URL:** `GET https://ops.triconna.com/api/v1/estates`
+
 Every estate. Optional: `?status=active`, `page`, `page_size`.
 
 ```json
@@ -183,9 +203,13 @@ Every estate. Optional: `?status=active`, `page`, `page_size`.
 
 ## 3.2 `GET /api/v1/estates/{id}`
 
+**URL:** `GET https://ops.triconna.com/api/v1/estates/{id}`
+
 One estate, with the same fields.
 
 ## 3.3 `GET /api/v1/estates/{id}/layout`
+
+**URL:** `GET https://ops.triconna.com/api/v1/estates/{id}/layout`
 
 The plot map: the survey-plan picture and a marker for each plot.
 
@@ -197,9 +221,13 @@ Each marker gives the plot, its position as percentages (`x`, `y`) of the pictur
 
 ## 3.4 `GET /api/v1/files/{id}`
 
+**URL:** `GET https://ops.triconna.com/api/v1/files/{id}`
+
 Returns the picture or survey plan itself (the file's own content type). Only estate pictures and survey plans can be fetched this way. Cacheable for an hour.
 
 ## 3.5 `GET /api/v1/plots`
+
+**URL:** `GET https://ops.triconna.com/api/v1/plots`
 
 Filters: `estate_id`, `status`, `size_class` (`mini`, `standard`, `premium`), `min_price_kobo`, `max_price_kobo`, `page`, `page_size`.
 
@@ -231,6 +259,8 @@ Filters: `estate_id`, `status`, `size_class` (`mini`, `standard`, `premium`), `m
 
 ## 3.6 `GET /api/v1/plots/{id}`
 
+**URL:** `GET https://ops.triconna.com/api/v1/plots/{id}`
+
 One plot, with the same fields and `survey_number`.
 
 # 4. Inspections and the inspection code
@@ -238,6 +268,8 @@ One plot, with the same fields and `survey_number`.
 An **inspection code** is the key that ties a visitor to an inspection. Tri-OP makes one for every booking and sends it to the person by SMS and email. A person who books two inspections has two codes.
 
 ## 4.1 `POST /api/v1/inspections` · `inspections:write`
+
+**URL:** `POST https://ops.triconna.com/api/v1/inspections`
 
 The website's inspection form. Tri-OP finds or creates the person as a lead, books the inspection and sends the code.
 
@@ -273,6 +305,8 @@ The website's inspection form. Tri-OP finds or creates the person as a lead, boo
 `subscription_id` is the id of the form (it equals `inspection_id`). When Tri-Pay's checkout address is configured, `checkout_url` holds the link for the "Continue to payment" button.
 
 ## 4.2 `GET /api/v1/inspection-codes/{code}` · `inspections:read`
+
+**URL:** `GET https://ops.triconna.com/api/v1/inspection-codes/{code}`
 
 Everything a code opens. Tri-Pay calls this to fill its payment page.
 
@@ -343,15 +377,21 @@ Everything a code opens. Tri-Pay calls this to fill its payment page.
 
 ## 4.3 `GET /api/v1/subscriptions/{id}` · `inspections:read`
 
+**URL:** `GET https://ops.triconna.com/api/v1/subscriptions/{id}`
+
 The same answer, found by the form's unique id (what the checkout link carries) instead of by code.
 
 ## 4.4 `GET /api/v1/inspections` · `inspections:read`
+
+**URL:** `GET https://ops.triconna.com/api/v1/inspections`
 
 Filters: `status`, `estate_id`, `client_id`, `created_since` (a timestamp), `page`, `page_size`. Each row: `id`, `code`, `status`, `result`, `mode`, `source`, `scheduled_date`, `scheduled_time`, `estate_id`, `estate_name`, `client_id`, `lead_id`, `created_at`, `completed_at`.
 
 # 5. People: clients, leads, tickets, realtors
 
 ## 5.1 `POST /api/v1/clients` · `clients:write`
+
+**URL:** `POST https://ops.triconna.com/api/v1/clients`
 
 The client form. Creates the client, or **updates** the one who already has this phone number. Send `inspection_code` to tie the client to that inspection.
 
@@ -391,15 +431,21 @@ The client form. Creates the client, or **updates** the one who already has this
 
 ## 5.2 `POST /api/v1/clients/{id}/photo` and `POST /api/v1/clients/{id}/identity-document` · `clients:write`
 
+**URL:** `POST https://ops.triconna.com/api/v1/clients/{id}/photo`
+
+**URL:** `POST https://ops.triconna.com/api/v1/clients/{id}/identity-document`
+
 Multipart form data with one field named `file`. The photo must be a PNG, JPG, GIF or WebP picture; the ID document may also be a PDF.
 
 ```
-curl -X POST https://ops.triconna.com/api/v1/clients/703ebda0-…/photo -H "Authorization: Bearer triop_live_…" -F "file=@passport.jpg"
+curl -X POST https://ops.triconna.com/api/v1/clients/703ebda0-…/photo -H "Authorization: Bearer YOUR_API_KEY" -F "file=@passport.jpg"
 ```
 
 The answer is `{ "data": { "id": "…", "registration": { … } } }`, so you can see what is still missing.
 
 ## 5.3 `GET /api/v1/referral-codes/{code}` · `clients:write`
+
+**URL:** `GET https://ops.triconna.com/api/v1/referral-codes/{code}`
 
 Is a realtor's referral code valid? Call it as the person types, so a wrong code is caught before the form is sent.
 
@@ -409,9 +455,15 @@ Is a realtor's referral code valid? Call it as the person types, so a wrong code
 
 ## 5.4 `GET /api/v1/clients` and `GET /api/v1/clients/{id}` · `clients:read`
 
+**URL:** `GET https://ops.triconna.com/api/v1/clients`
+
+**URL:** `GET https://ops.triconna.com/api/v1/clients/{id}`
+
 Filters: `phone`, `q` (name or email), `page`, `page_size`. Each client: `id`, `name`, `phone`, `email`, `created_at` (the single client also has `address`).
 
 ## 5.5 `POST /api/v1/leads` · `leads:write`
+
+**URL:** `POST https://ops.triconna.com/api/v1/leads`
 
 | Field | Notes |
 |---|---|
@@ -430,6 +482,8 @@ A person already in the system is flagged `is_duplicate` and is not repeated.
 
 ## 5.6 `POST /api/v1/tickets` · `tickets:write`
 
+**URL:** `POST https://ops.triconna.com/api/v1/tickets`
+
 The enquiry form.
 
 | Field | Notes |
@@ -446,6 +500,8 @@ The enquiry form.
 Show `ticket_no` to the person as their reference number.
 
 ## 5.7 `POST /api/v1/realtors/applications` · `realtors:write`
+
+**URL:** `POST https://ops.triconna.com/api/v1/realtors/applications`
 
 The TARP application form.
 
@@ -467,11 +523,15 @@ A phone number that is already registered is thanked and not repeated: `{ "data"
 
 ## 5.8 `GET /api/v1/realtors` · `realtors:read`
 
+**URL:** `GET https://ops.triconna.com/api/v1/realtors`
+
 Filters: `level` (`associate` or `maverick`), `stage`, `page`, `page_size`. Each realtor: `id`, `name`, `phone`, `email`, `stage`, `referral_code`, `tripay_realtor_ref`, `upline_id`, `created_at`.
 
 # 6. Sales and purchases
 
 ## 6.1 `POST /api/v1/purchases` · `sales:write`
+
+**URL:** `POST https://ops.triconna.com/api/v1/purchases`
 
 For **Tri-Pay**, when a person identified by an inspection code has chosen plots. Tri-OP makes **one sale for each plot**, in the client's name, and moves each plot to *allocated*.
 
@@ -524,6 +584,10 @@ Rules:
 * **`sale_no` is the key for everything after this.** Every later payment event refers to the sale by `sale_no` (as `sale_ref`).
 
 ## 6.2 `GET /api/v1/sales` and `GET /api/v1/sales/{id}` · `sales:read`
+
+**URL:** `GET https://ops.triconna.com/api/v1/sales`
+
+**URL:** `GET https://ops.triconna.com/api/v1/sales/{id}`
 
 Filters: `status`, `client_id`, `created_since`, `page`, `page_size`.
 
@@ -663,7 +727,7 @@ def verify(raw_body: bytes, headers, secret: str) -> bool:
 
 *Only Tri-Pay uses this section.* Money events, plan and price changes, and Tri-Pay's tickets and realtors reach Tri-OP as signed events.
 
-**Address:** `POST https://ops.triconna.com/integrations/tripay/webhooks`
+**Address:** `POST https://ops.triconna.com/integrations/tripay/webhooks`  (this is Tri-OP's, so you can use it as written)
 
 **Headers**
 
@@ -716,7 +780,7 @@ Requests older than **5 minutes** are refused (`401`).
 
 *Only Tri-Pay uses this section.* Tri-OP delivers these from a queue, with retries.
 
-**Address (Tri-Pay's):** `POST <Tri-Pay base address>/v1/events`
+**Address (Tri-Pay's own, which Tri-Pay gives to Triconna):** `POST https://<your Tri-Pay address>/v1/events`. Tri-Pay chooses it, so this is the one address in this document that Triconna does not know yet.
 
 | Header | Value |
 |---|---|
@@ -742,7 +806,7 @@ Requests older than **5 minutes** are refused (`401`).
 | `realtor.inducted` | `realtor_ref`, `name`, `phone`, `email`, `source`, `upline_ref`, `upline_referral_code`, `referral_earner { type, realtor_ref }`. Tri-Pay creates the Associate and replies with `associate.created` |
 | `estate.sync_requested` | `estate_ref`, `estate`. Tri-OP asks Tri-Pay to send that estate's plans and prices again |
 
-Tri-OP also calls Tri-Pay **while a person types a referral code**: `GET <referral address>?realtor-ref-code=<code>`, answered with `{ "is-valid": true }` or `{ "is-valid": false }`. If Tri-Pay cannot be reached, Tri-OP falls back to its own realtor list.
+Tri-OP also calls Tri-Pay **while a person types a referral code**: `GET <the referral address Tri-Pay gives Triconna>?realtor-ref-code=<code>`, answered with `{ "is-valid": true }` or `{ "is-valid": false }`. If Tri-Pay cannot be reached, Tri-OP falls back to its own realtor list.
 
 # 10. How it fits together
 
@@ -769,7 +833,6 @@ Tri-OP also calls Tri-Pay **while a person types a referral code**: `GET <referr
 
 | Item | For |
 |---|---|
-| Base address of Tri-OP | everyone |
 | An API key with the right permissions | everyone |
 | A webhook signing secret (shown once) | anyone receiving Tri-OP's events (section 7) |
 | The shared signing secret for Tri-Pay events | Tri-Pay (sections 8 and 9) |
@@ -823,3 +886,335 @@ There is no separate sandbox today: you work against the live address with your 
 **Everything an integration does is recorded** in Tri-OP's audit trail under the actor *Integration (website and Tri-Pay)*.
 
 **Questions.** Write to Triconna with your key's name, the time of the call, and the error body you saw.
+
+# 13. Copy and paste: every call
+
+Each line works as written once you replace `YOUR_API_KEY` (and the capitals such as `PLOT_ID` with a real id from an earlier answer). On Windows PowerShell use `curl.exe`. Every `POST` carries an `Idempotency-Key`; change it for each new submission.
+
+**Check the key**
+
+```
+curl "https://ops.triconna.com/api/v1/me" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**List estates**
+
+```
+curl "https://ops.triconna.com/api/v1/estates?page_size=25" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**One estate**
+
+```
+curl "https://ops.triconna.com/api/v1/estates/ESTATE_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**The plot map of an estate**
+
+```
+curl "https://ops.triconna.com/api/v1/estates/ESTATE_ID/layout" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**An estate picture or survey plan**
+
+```
+curl "https://ops.triconna.com/api/v1/files/FILE_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Plots that are available**
+
+```
+curl "https://ops.triconna.com/api/v1/plots?status=available&page_size=50" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**One plot**
+
+```
+curl "https://ops.triconna.com/api/v1/plots/PLOT_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Book an inspection**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/inspections" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"name":"Ngozi Eze","phone":"08031234567","email":"ngozi@example.com","estate_code":"ACH","preferred_date":"2026-12-08","preferred_time":"10:00","mode":"physical"}'
+```
+
+**List inspections**
+
+```
+curl "https://ops.triconna.com/api/v1/inspections?status=completed" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Look up an inspection code**
+
+```
+curl "https://ops.triconna.com/api/v1/inspection-codes/INS-XXXX-XXXX" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Look up a form by its unique id**
+
+```
+curl "https://ops.triconna.com/api/v1/subscriptions/SUBSCRIPTION_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Is a referral code valid**
+
+```
+curl "https://ops.triconna.com/api/v1/referral-codes/AB12CD" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Register a client (the client form)**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/clients" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"name":"Ngozi Eze","phone":"08031234567","email":"ngozi@example.com","address":"12 Admiralty Way, Lekki","gender":"female","date_of_birth":"1990-04-02","nin":"12345678901","inspection_code":"INS-XXXX-XXXX","terms_accepted":true,"signature_name":"Ngozi Eze","next_of_kin":{"name":"Chidi Eze","relationship":"Brother","phone":"08039876543"}}'
+```
+
+**Upload the passport photo**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/clients/CLIENT_ID/photo" -H "Authorization: Bearer YOUR_API_KEY" -F "file=@passport.jpg"
+```
+
+**Upload the ID document**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/clients/CLIENT_ID/identity-document" -H "Authorization: Bearer YOUR_API_KEY" -F "file=@id-card.pdf"
+```
+
+**List clients**
+
+```
+curl "https://ops.triconna.com/api/v1/clients?phone=08031234567" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**One client**
+
+```
+curl "https://ops.triconna.com/api/v1/clients/CLIENT_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Send a lead**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/leads" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"name":"Tola Bello","phone":"08051112222","email":"tola@example.com","property_interest":"Achievers Estate","ready_for_inspection":true}'
+```
+
+**Open a support ticket**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/tickets" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"subject":"Enquiry: payment plans","description":"Please send the 12 month plan.","requester_name":"Tola Bello","requester_phone":"08051112222","category":"enquiry"}'
+```
+
+**Send a realtor application**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/realtors/applications" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"name":"Femi Ade","phone":"08061112233","email":"femi@example.com","city_state":"Ikeja, Lagos","sales_experience":"2 years","referred_by":"AB12CD","terms_accepted":true}'
+```
+
+**List realtors**
+
+```
+curl "https://ops.triconna.com/api/v1/realtors?level=associate" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Create a purchase from an inspection code (Tri-Pay)**
+
+```
+curl -X POST "https://ops.triconna.com/api/v1/purchases" -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" -H "Idempotency-Key: my-unique-id-001" -d '{"inspection_code":"INS-XXXX-XXXX","plots":[{"plot_id":"PLOT_ID"}],"plan_ref":"TP-ACH-12M","deposit_kobo":162000000,"external_ref":"TP-ORDER-77"}'
+```
+
+**List sales**
+
+```
+curl "https://ops.triconna.com/api/v1/sales?status=active" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**One sale with its instalments and payments**
+
+```
+curl "https://ops.triconna.com/api/v1/sales/SALE_ID" -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Tri-Pay: send a signed event** (the signature must be made from the exact body, so use the code in section 14 rather than curl).
+
+# 14. Ready-made code
+
+Copy the code you need. The same files are in the `api-examples` folder. The examples at the bottom of each file are commented out, so nothing is sent until you choose to. Put the key in the environment variable `TRIOP_API_KEY` (never in the code, a web page or a public repository). The address is already `https://ops.triconna.com`.
+
+## 14.1 JavaScript (Node.js 18 or newer, no libraries): a Tri-OP client
+
+```js
+// Tri-OP client for Node.js 18 or newer (no libraries needed).
+import { randomUUID } from 'node:crypto';
+const BASE_URL = process.env.TRIOP_BASE_URL || 'https://ops.triconna.com';
+const API_KEY  = process.env.TRIOP_API_KEY;            // the key Triconna gave you. Keep it on your server.
+
+export async function triop(method, path, { query, body, idempotencyKey, file, fileName } = {}) {
+  const url = new URL(BASE_URL + '/api/v1' + path);
+  for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== '') url.searchParams.set(k, v);
+  const headers = { Authorization: `Bearer ${API_KEY}` };
+  let payload;
+  if (file) { payload = new FormData(); payload.append('file', new Blob([file]), fileName || 'file'); }
+  else if (body) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  if (method === 'POST' && !file) headers['Idempotency-Key'] = idempotencyKey || randomUUID();   // a retry with the same key never creates a second record
+  const res = await fetch(url, { method, headers, body: payload });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new Error(data?.message || res.statusText), { status: res.status, body: data });
+  return data;
+}
+
+// ---- examples: remove the comment marks to try them ----
+// const available = await triop('GET', '/plots', { query: { status: 'available', page_size: 5 } });
+// console.log('plots:', available.data.map(p => `${p.estate_code} ${p.plot_number} ${p.status}`).join(', '));
+
+// const booking = await triop('POST', '/inspections', { idempotencyKey: 'website-form-1001', body: {
+//   name: 'Ada Obi', phone: '08035550101', email: 'ada@example.com', estate_code: available.data[0].estate_code,
+//   preferred_date: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10), preferred_time: '10:00', mode: 'physical' } });
+// console.log('inspection code:', booking.data.inspection_code);
+
+// const look = await triop('GET', '/inspection-codes/' + booking.data.inspection_code);
+// console.log('can pay yet?', look.data.can_proceed_to_payment);
+```
+
+## 14.2 Python 3 (`pip install requests`): a Tri-OP client
+
+```python
+# Tri-OP client for Python 3 (pip install requests). Keep the key on your server.
+import os, uuid, requests
+
+BASE_URL = os.environ.get("TRIOP_BASE_URL", "https://ops.triconna.com")
+API_KEY = os.environ["TRIOP_API_KEY"]          # the key Triconna gave you
+
+def triop(method, path, query=None, body=None, idempotency_key=None, files=None):
+    headers = {"Authorization": "Bearer " + API_KEY}
+    if method == "POST" and not files:
+        headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())   # a retry with the same key never creates a second record
+    r = requests.request(method, BASE_URL + "/api/v1" + path, params=query, json=body, files=files, headers=headers, timeout=30)
+    data = r.json() if r.content else None
+    if not r.ok:
+        raise RuntimeError(f"Tri-OP answered {r.status_code}: {data and data.get('message')}")
+    return data
+
+# ---- examples: remove the comment marks to try them ----
+# estates = triop("GET", "/estates", query={"page_size": 3})
+# print("estates:", [e["name"] for e in estates["data"]])
+
+# lead = triop("POST", "/leads", idempotency_key="website-lead-5521",
+#              body={"name": "Tola Bello", "phone": "08051112222", "email": "tola@example.com", "ready_for_inspection": True})
+# print("lead id:", lead["data"]["id"])
+
+# ticket = triop("POST", "/tickets", body={"subject": "Enquiry: payment plans", "requester_name": "Tola Bello",
+#                "requester_phone": "08051112222", "category": "enquiry", "description": "Please send the 12 month plan."})
+# print("reference to show the person:", ticket["data"]["ticket_no"])
+```
+
+## 14.3 PHP 7.4 or newer (curl extension): a Tri-OP client
+
+```php
+<?php
+// Tri-OP client for PHP 7.4 or newer (needs the curl extension). Keep the key on your server.
+const BASE_URL = 'https://ops.triconna.com';
+function triop(string $method, string $path, array $query = [], ?array $body = null, ?string $idempotencyKey = null, ?string $filePath = null): array {
+    $apiKey = getenv('TRIOP_API_KEY');                       // the key Triconna gave you
+    $base = getenv('TRIOP_BASE_URL') ?: BASE_URL;
+    $url = $base . '/api/v1' . $path . ($query ? '?' . http_build_query($query) : '');
+    $headers = ['Authorization: Bearer ' . $apiKey];
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_TIMEOUT => 30]);
+    if ($filePath) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, ['file' => new CURLFile($filePath)]);
+    } elseif ($body !== null) {
+        $headers[] = 'Content-Type: application/json';
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
+    }
+    if ($method === 'POST' && !$filePath) $headers[] = 'Idempotency-Key: ' . ($idempotencyKey ?: bin2hex(random_bytes(16)));   // a retry with the same key never creates a second record
+    curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    $raw = curl_exec($ch); $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    $data = json_decode($raw, true);
+    if ($status >= 400) throw new RuntimeException("Tri-OP answered $status: " . ($data['message'] ?? ''));
+    return $data;
+}
+
+// ---- examples: remove the comment marks to try them ----
+// $plots = triop('GET', '/plots', ['status' => 'available', 'page_size' => 3]);
+// foreach ($plots['data'] as $p) echo $p['estate_code'], ' ', $p['plot_number'], ' ', $p['status'], "\n";
+// $lead = triop('POST', '/leads', [], ['name' => 'Tola Bello', 'phone' => '08051112222', 'ready_for_inspection' => true], 'website-lead-5522');
+// echo 'lead id: ', $lead['data']['id'], "\n";
+```
+
+## 14.4 Tri-Pay: send a signed event to Tri-OP
+
+Set `TRIPAY_WEBHOOK_SECRET` to the shared secret Triconna gives you. Sign **the exact text you send**. Use a new `event_id` for each new event and the **same** one when you send the same event again.
+
+**Node.js**
+
+```js
+// Tri-Pay: send a signed event to Tri-OP (Node.js 18 or newer).
+import { createHmac, randomUUID } from 'node:crypto';
+const TRIOP = process.env.TRIOP_BASE_URL || 'https://ops.triconna.com';
+const SECRET = process.env.TRIPAY_WEBHOOK_SECRET;       // the shared secret Triconna gave you
+
+export async function sendEvent(type, data, eventId = randomUUID()) {
+  const body = JSON.stringify({ event_id: eventId, type, company_code: 'TRC', data });   // sign exactly these bytes
+  const ts = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', SECRET).update(`${ts}.${body}`).digest('hex');
+  const res = await fetch(TRIOP + '/integrations/tripay/webhooks', {
+    method: 'POST', body,
+    headers: { 'Content-Type': 'application/json', 'x-tripay-timestamp': ts, 'x-tripay-signature': signature },
+  });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Tri-OP answered ${res.status}: ${answer.message}`);   // not 2xx: send it again later with the same eventId
+  return answer;                                         // { status: 'processed' | 'duplicate', type }
+}
+
+// ---- example (remove the comment marks to try it): the price list of an estate ----
+// const first = await sendEvent('estate.prices.synced', { estate_ref: 'TP-EST-ACH', prices: [{ size_sqm: 450, price_kobo: 405000000 }, { size_sqm: 500, price_kobo: 450000000 }] }, 'price-sync-1');
+// console.log(first);
+// console.log(await sendEvent('estate.prices.synced', { estate_ref: 'TP-EST-ACH', prices: [{ size_sqm: 450, price_kobo: 405000000 }] }, 'price-sync-1'));   // same event id: answered as a duplicate
+```
+
+**Python**
+
+```python
+# Tri-Pay: send a signed event to Tri-OP (Python 3, pip install requests).
+import hashlib, hmac, json, os, time, uuid, requests
+TRIOP = os.environ.get("TRIOP_BASE_URL", "https://ops.triconna.com")
+SECRET = os.environ["TRIPAY_WEBHOOK_SECRET"].encode()      # the shared secret Triconna gave you
+
+def send_event(type_, data, event_id=None):
+    body = json.dumps({"event_id": event_id or str(uuid.uuid4()), "type": type_, "company_code": "TRC", "data": data}, separators=(",", ":"))
+    ts = str(int(time.time()))
+    sig = hmac.new(SECRET, f"{ts}.{body}".encode(), hashlib.sha256).hexdigest()      # sign exactly these bytes
+    r = requests.post(TRIOP + "/integrations/tripay/webhooks", data=body.encode(),
+                      headers={"Content-Type": "application/json", "x-tripay-timestamp": ts, "x-tripay-signature": sig}, timeout=30)
+    if not r.ok: raise RuntimeError(f"Tri-OP answered {r.status_code}: {r.json().get('message')}")   # not 2xx: send again later with the same event id
+    return r.json()
+
+# ---- example: remove the # marks to try it ----
+# print(send_event("estate.prices.synced", {"estate_ref": "TP-EST-ACH", "prices": [{"size_sqm": 450, "price_kobo": 405000000}]}, "price-sync-1"))
+```
+
+**PHP**
+
+```php
+<?php
+// Tri-Pay: send a signed event to Tri-OP (PHP 7.4 or newer, curl extension).
+function send_event(string $type, array $data, ?string $eventId = null): array {
+    $triop = getenv('TRIOP_BASE_URL') ?: 'https://ops.triconna.com';
+    $secret = getenv('TRIPAY_WEBHOOK_SECRET');                 // the shared secret Triconna gave you
+    $body = json_encode(['event_id' => $eventId ?: bin2hex(random_bytes(16)), 'type' => $type, 'company_code' => 'TRC', 'data' => $data]);
+    $ts = (string) time();
+    $sig = hash_hmac('sha256', $ts . '.' . $body, $secret);   // sign exactly these bytes
+    $ch = curl_init($triop . '/integrations/tripay/webhooks');
+    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-tripay-timestamp: ' . $ts, 'x-tripay-signature: ' . $sig]]);
+    $raw = curl_exec($ch); $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
+    $answer = json_decode($raw, true);
+    if ($status >= 300) throw new RuntimeException("Tri-OP answered $status: " . ($answer['message'] ?? ''));   // not 2xx: send again later with the same event id
+    return $answer;
+}
+// ---- example: remove the // marks to try it ----
+// print_r(send_event('estate.prices.synced', ['estate_ref' => 'TP-EST-ACH', 'prices' => [['size_sqm' => 450, 'price_kobo' => 405000000]]], 'price-sync-1'));
+```
+
+Answers: `{ "status": "processed" }` the first time, `{ "status": "duplicate" }` if the same `event_id` was already received. Anything that is not `2xx` means send it again later with the same `event_id`.

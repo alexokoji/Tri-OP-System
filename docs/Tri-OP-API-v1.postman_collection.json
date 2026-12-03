@@ -1,0 +1,2313 @@
+{
+  "info": {
+    "name": "Tri-OP Integration API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set the collection variable api_key to the key Triconna gave you, then send. The address is already https://ops.triconna.com. See Tri-OP-API-Documentation.pdf."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{api_key}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://ops.triconna.com"
+    },
+    {
+      "key": "api_key",
+      "value": "PASTE_YOUR_API_KEY_HERE"
+    },
+    {
+      "key": "tripay_secret",
+      "value": "PASTE_THE_SHARED_SECRET_HERE (Tri-Pay only)"
+    }
+  ],
+  "item": [
+    {
+      "name": "Account",
+      "item": [
+        {
+          "name": "Who this key is",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "me"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Use it to check a key works. Any permission will do."
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/me",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "me"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "Use it to check a key works. Any permission will do."
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"key\": {\n      \"id\": \"6f3ed7ab-6fc9-44d8-866d-87c05f64d2a8\",\n      \"name\": \"Triconna website\",\n      \"scopes\": [\n        \"inventory:read\",\n        \"leads:write\"\n      ]\n    },\n    \"company\": {\n      \"id\": \"39302f17-d6e6-472e-8914-6ed2b71bd7de\",\n      \"code\": \"TRC\",\n      \"name\": \"Triconna Real Estate\"\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Estates and plots",
+      "item": [
+        {
+          "name": "List estates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/estates?status=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "estates"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "For example active"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "Every estate with its prices by plot size, payment plans, picture ids and plot counts.\n\nPermission needed: inventory:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/estates?status=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "estates"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "For example active"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "Every estate with its prices by plot size, payment plans, picture ids and plot counts.\n\nPermission needed: inventory:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"code\": \"ACH\",\n      \"name\": \"Achievers Estate\",\n      \"location\": \"Lagos–Ibadan corridor\",\n      \"status\": \"active\",\n      \"tripay_estate_ref\": \"TP-EST-ACH\",\n      \"description\": null,\n      \"promo\": null,\n      \"inspection_schedule\": null,\n      \"title_type\": \"C of O\",\n      \"initial_deposit_kobo\": null,\n      \"website_visible\": true,\n      \"plots_total\": 20,\n      \"plots_available\": 19,\n      \"plots_reserved\": 0,\n      \"plots_sold\": 1,\n      \"title_types\": [\n        \"C of O\",\n        \"Deed of Assignment\",\n        \"Governor's Consent\"\n      ],\n      \"prices\": [\n        {\n          \"size_sqm\": 450,\n          \"price_kobo\": 405000000\n        },\n        {\n          \"size_sqm\": 500,\n          \"price_kobo\": 450000000\n        }\n      ],\n      \"plans\": [\n        {\n          \"plan_ref\": \"TP-ACH-OUT\",\n          \"name\": \"Outright payment\",\n          \"months\": 0,\n          \"deposit_pct\": 0,\n          \"uplift_pct\": 0\n        },\n        {\n          \"plan_ref\": \"TP-ACH-12M\",\n          \"name\": \"12-month plan\",\n          \"months\": 12,\n          \"deposit_pct\": 30,\n          \"uplift_pct\": 10\n        }\n      ],\n      \"images\": [],\n      \"plot_map_available\": false,\n      \"price_from_kobo\": 405000000,\n      \"instalments_available\": true\n    }\n  ],\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "One estate",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/estates/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "estates",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The estate id"
+                }
+              ]
+            },
+            "description": "The same fields as the list.\n\nPermission needed: inventory:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/estates/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "estates",
+                    ":id"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The estate id"
+                    }
+                  ]
+                },
+                "description": "The same fields as the list.\n\nPermission needed: inventory:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n    \"code\": \"ACH\",\n    \"name\": \"Achievers Estate\",\n    \"location\": \"Lagos–Ibadan corridor\",\n    \"status\": \"active\",\n    \"tripay_estate_ref\": \"TP-EST-ACH\",\n    \"description\": null,\n    \"promo\": null,\n    \"inspection_schedule\": null,\n    \"title_type\": \"C of O\",\n    \"initial_deposit_kobo\": null,\n    \"website_visible\": true,\n    \"plots_total\": 20,\n    \"plots_available\": 19,\n    \"plots_reserved\": 0,\n    \"plots_sold\": 1,\n    \"title_types\": [\n      \"C of O\",\n      \"Deed of Assignment\",\n      \"Governor's Consent\"\n    ],\n    \"prices\": [\n      {\n        \"size_sqm\": 450,\n        \"price_kobo\": 405000000\n      },\n      {\n        \"size_sqm\": 500,\n        \"price_kobo\": 450000000\n      }\n    ],\n    \"plans\": [\n      {\n        \"plan_ref\": \"TP-ACH-OUT\",\n        \"name\": \"Outright payment\",\n        \"months\": 0,\n        \"deposit_pct\": 0,\n        \"uplift_pct\": 0\n      },\n      {\n        \"plan_ref\": \"TP-ACH-12M\",\n        \"name\": \"12-month plan\",\n        \"months\": 12,\n        \"deposit_pct\": 30,\n        \"uplift_pct\": 10\n      }\n    ],\n    \"images\": [],\n    \"plot_map_available\": false,\n    \"price_from_kobo\": 405000000,\n    \"instalments_available\": true\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "The plot map",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/estates/:id/layout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "estates",
+                ":id",
+                "layout"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The estate id"
+                }
+              ]
+            },
+            "description": "The survey-plan picture (a file id for GET /files/{id}) and a marker for each plot: its x and y position as percentages of the picture, its status and its size class.\n\nPermission needed: inventory:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/estates/:id/layout",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "estates",
+                    ":id",
+                    "layout"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The estate id"
+                    }
+                  ]
+                },
+                "description": "The survey-plan picture (a file id for GET /files/{id}) and a marker for each plot: its x and y position as percentages of the picture, its status and its size class.\n\nPermission needed: inventory:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"estate_id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n    \"image\": null,\n    \"markers\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "An estate picture or survey plan",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/files/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "files",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The file id"
+                }
+              ]
+            },
+            "description": "Returns the file itself with its own content type. Only estate pictures and survey plans can be fetched. Cacheable for an hour.\n\nPermission needed: inventory:read"
+          },
+          "response": []
+        },
+        {
+          "name": "List plots",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/plots?estate_id=&status=&size_class=&min_price_kobo=&max_price_kobo=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plots"
+              ],
+              "query": [
+                {
+                  "key": "estate_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Only this estate"
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "available, reserved, allocated, paid, documented, withheld or revoked"
+                },
+                {
+                  "key": "size_class",
+                  "value": "",
+                  "disabled": true,
+                  "description": "mini, standard or premium"
+                },
+                {
+                  "key": "min_price_kobo",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Whole kobo"
+                },
+                {
+                  "key": "max_price_kobo",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Whole kobo"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "Offer plots whose status is available. size_class: below the standard range is mini, inside it standard, above it premium. The range comes back as standard_plot_sqm.\n\nPermission needed: inventory:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/plots?estate_id=&status=&size_class=&min_price_kobo=&max_price_kobo=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "plots"
+                  ],
+                  "query": [
+                    {
+                      "key": "estate_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Only this estate"
+                    },
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "available, reserved, allocated, paid, documented, withheld or revoked"
+                    },
+                    {
+                      "key": "size_class",
+                      "value": "",
+                      "disabled": true,
+                      "description": "mini, standard or premium"
+                    },
+                    {
+                      "key": "min_price_kobo",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Whole kobo"
+                    },
+                    {
+                      "key": "max_price_kobo",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Whole kobo"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "Offer plots whose status is available. size_class: below the standard range is mini, inside it standard, above it premium. The range comes back as standard_plot_sqm.\n\nPermission needed: inventory:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"3008d02f-c794-429a-b24c-9214698efbf1\",\n      \"plot_number\": \"A1\",\n      \"block\": \"Block A\",\n      \"size_sqm\": 600,\n      \"price_kobo\": 540000000,\n      \"status\": \"available\",\n      \"title_type\": \"C of O\",\n      \"estate_id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"estate_code\": \"ACH\",\n      \"estate_name\": \"Achievers Estate\",\n      \"size_class\": \"premium\"\n    }\n  ],\n  \"standard_plot_sqm\": {\n    \"min\": 450,\n    \"max\": 465\n  },\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "One plot",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/plots/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "plots",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The plot id"
+                }
+              ]
+            },
+            "description": "Adds survey_number.\n\nPermission needed: inventory:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/plots/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "plots",
+                    ":id"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The plot id"
+                    }
+                  ]
+                },
+                "description": "Adds survey_number.\n\nPermission needed: inventory:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"3008d02f-c794-429a-b24c-9214698efbf1\",\n    \"plot_number\": \"A1\",\n    \"block\": \"Block A\",\n    \"size_sqm\": 600,\n    \"price_kobo\": 540000000,\n    \"status\": \"available\",\n    \"title_type\": \"C of O\",\n    \"estate_id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n    \"estate_code\": \"ACH\",\n    \"estate_name\": \"Achievers Estate\",\n    \"size_class\": \"premium\",\n    \"survey_number\": null\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Inspections",
+      "item": [
+        {
+          "name": "Book an inspection",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspections",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inspections"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "The website's inspection form. Finds or creates the person as a lead, books the inspection, makes its inspection code and sends it to the person by SMS and email.\n\nPermission needed: inspections:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"location\": \"Lagos\",\n  \"estate_code\": \"ACH\",\n  \"preferred_date\": \"2026-12-08\",\n  \"preferred_time\": \"10:00\",\n  \"mode\": \"physical\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspections",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "inspections"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "The website's inspection form. Finds or creates the person as a lead, books the inspection, makes its inspection code and sends it to the person by SMS and email.\n\nPermission needed: inspections:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"location\": \"Lagos\",\n  \"estate_code\": \"ACH\",\n  \"preferred_date\": \"2026-12-08\",\n  \"preferred_time\": \"10:00\",\n  \"mode\": \"physical\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"inspection_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"inspection_code\": \"INS-RBWX-Y6EM\",\n    \"estate\": {\n      \"id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"code\": \"ACH\",\n      \"name\": \"Achievers Estate\"\n    },\n    \"scheduled_date\": \"2026-12-08\",\n    \"scheduled_time\": \"10:00\",\n    \"mode\": \"physical\",\n    \"code_sent\": true\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "List inspections",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspections?status=&estate_id=&client_id=&created_since=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inspections"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "scheduled, completed or cancelled"
+                },
+                {
+                  "key": "estate_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "client_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "created_since",
+                  "value": "",
+                  "disabled": true,
+                  "description": "A timestamp, ISO 8601"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "Each row has its inspection code.\n\nPermission needed: inspections:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspections?status=&estate_id=&client_id=&created_since=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "inspections"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": "scheduled, completed or cancelled"
+                    },
+                    {
+                      "key": "estate_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": ""
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": ""
+                    },
+                    {
+                      "key": "created_since",
+                      "value": "",
+                      "disabled": true,
+                      "description": "A timestamp, ISO 8601"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "Each row has its inspection code.\n\nPermission needed: inspections:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n      \"code\": \"INS-RBWX-Y6EM\",\n      \"status\": \"scheduled\",\n      \"result\": null,\n      \"mode\": \"physical\",\n      \"source\": \"website\",\n      \"scheduled_date\": \"2026-12-08\",\n      \"scheduled_time\": \"10:00\",\n      \"estate_id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"estate_name\": \"Achievers Estate\",\n      \"client_id\": null,\n      \"lead_id\": \"4829041a-1912-4e04-9480-0a8a37380509\",\n      \"created_at\": \"2026-12-03T07:04:00.000Z\",\n      \"completed_at\": null\n    }\n  ],\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "Look up an inspection code",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/inspection-codes/:code",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "inspection-codes",
+                ":code"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "code",
+                  "value": "INS-XXXX-XXXX",
+                  "description": "The inspection code, for example INS-RBWX-Y6EM. Not case-sensitive"
+                }
+              ]
+            },
+            "description": "Everything the code opens: the person, what they inspected and chose, their history, the estate's prices and plans, and whether they may now pay. can_proceed_to_payment is true only once the inspection is completed. Full NIN and ID numbers are never returned. Ten unknown codes in a minute stop the key for a minute.\n\nPermission needed: inspections:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/inspection-codes/:code",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "inspection-codes",
+                    ":code"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "code",
+                      "value": "INS-XXXX-XXXX",
+                      "description": "The inspection code, for example INS-RBWX-Y6EM. Not case-sensitive"
+                    }
+                  ]
+                },
+                "description": "Everything the code opens: the person, what they inspected and chose, their history, the estate's prices and plans, and whether they may now pay. can_proceed_to_payment is true only once the inspection is completed. Full NIN and ID numbers are never returned. Ten unknown codes in a minute stop the key for a minute.\n\nPermission needed: inspections:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"submitted_at\": \"2026-12-03T07:04:17.483Z\",\n    \"code\": \"INS-RBWX-Y6EM\",\n    \"inspected\": false,\n    \"can_proceed_to_payment\": false,\n    \"inspection\": {\n      \"id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n      \"status\": \"scheduled\",\n      \"result\": null,\n      \"mode\": \"physical\",\n      \"source\": \"website\",\n      \"scheduled_date\": \"2026-12-08\",\n      \"scheduled_time\": \"10:00\",\n      \"completed_at\": null,\n      \"cancel_reason\": null,\n      \"officer_name\": \"Sade Sales Executive\",\n      \"notes_for_client\": null\n    },\n    \"person\": {\n      \"type\": \"client\",\n      \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n      \"name\": \"Ngozi Eze\",\n      \"phone\": \"08031234567\",\n      \"email\": \"ngozi@example.com\",\n      \"address\": \"12 Admiralty Way, Lekki\",\n      \"profile\": {\n        \"gender\": \"female\",\n        \"date_of_birth\": \"1990-04-02\",\n        \"nin_masked\": \"*******8901\",\n        \"id_number_masked\": null,\n        \"next_of_kin\": {\n          \"name\": \"Chidi Eze\",\n          \"relationship\": \"Brother\",\n          \"phone\": \"08039876543\"\n        }\n      }\n    },\n    \"referral\": null,\n    \"form\": {\n      \"terms_accepted\": true,\n      \"signature_name\": \"Ngozi Eze\",\n      \"signed_on\": \"2026-12-03\",\n      \"extra\": null\n    },\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": false,\n      \"terms_signed\": true\n    },\n    \"estate\": {\n      \"id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"code\": \"ACH\",\n      \"name\": \"Achievers Estate\",\n      \"location\": \"Lagos–Ibadan corridor\",\n      \"status\": \"active\",\n      \"tripay_estate_ref\": \"TP-EST-ACH\",\n      \"description\": null,\n      \"promo\": null,\n      \"inspection_schedule\": null,\n      \"title_type\": \"C of O\",\n      \"initial_deposit_kobo\": null,\n      \"website_visible\": true,\n      \"plots_total\": 20,\n      \"plots_available\": 19,\n      \"plots_reserved\": 0,\n      \"plots_sold\": 1,\n      \"title_types\": [\n        \"C of O\",\n        \"Deed of Assignment\",\n        \"Governor's Consent\"\n      ],\n      \"prices\": [\n        {\n          \"size_sqm\": 450,\n          \"price_kobo\": 405000000\n        },\n        {\n          \"size_sqm\": 500,\n          \"price_kobo\": 450000000\n        }\n      ],\n      \"plans\": [\n        {\n          \"plan_ref\": \"TP-ACH-OUT\",\n          \"name\": \"Outright payment\",\n          \"months\": 0,\n          \"deposit_pct\": 0,\n          \"uplift_pct\": 0\n        },\n        {\n          \"plan_ref\": \"TP-ACH-12M\",\n          \"name\": \"12-month plan\",\n          \"months\": 12,\n          \"deposit_pct\": 30,\n          \"uplift_pct\": 10\n        }\n      ],\n      \"images\": [],\n      \"plot_map_available\": false,\n      \"price_from_kobo\": 405000000,\n      \"instalments_available\": true\n    },\n    \"chosen_plots\": [],\n    \"history\": {\n      \"inspections\": [],\n      \"purchases\": []\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Look up a form by its unique id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/subscriptions/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "subscriptions",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The subscription (form) id, equal to the inspection id"
+                }
+              ]
+            },
+            "description": "The same answer as the inspection code lookup, found by the id the checkout link carries.\n\nPermission needed: inspections:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/subscriptions/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "subscriptions",
+                    ":id"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The subscription (form) id, equal to the inspection id"
+                    }
+                  ]
+                },
+                "description": "The same answer as the inspection code lookup, found by the id the checkout link carries.\n\nPermission needed: inspections:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"submitted_at\": \"2026-12-03T07:04:17.483Z\",\n    \"code\": \"INS-RBWX-Y6EM\",\n    \"inspected\": false,\n    \"can_proceed_to_payment\": false,\n    \"inspection\": {\n      \"id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n      \"status\": \"scheduled\",\n      \"result\": null,\n      \"mode\": \"physical\",\n      \"source\": \"website\",\n      \"scheduled_date\": \"2026-12-08\",\n      \"scheduled_time\": \"10:00\",\n      \"completed_at\": null,\n      \"cancel_reason\": null,\n      \"officer_name\": \"Sade Sales Executive\",\n      \"notes_for_client\": null\n    },\n    \"person\": {\n      \"type\": \"client\",\n      \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n      \"name\": \"Ngozi Eze\",\n      \"phone\": \"08031234567\",\n      \"email\": \"ngozi@example.com\",\n      \"address\": \"12 Admiralty Way, Lekki\",\n      \"profile\": {\n        \"gender\": \"female\",\n        \"date_of_birth\": \"1990-04-02\",\n        \"nin_masked\": \"*******8901\",\n        \"id_number_masked\": null,\n        \"next_of_kin\": {\n          \"name\": \"Chidi Eze\",\n          \"relationship\": \"Brother\",\n          \"phone\": \"08039876543\"\n        }\n      }\n    },\n    \"referral\": null,\n    \"form\": {\n      \"terms_accepted\": true,\n      \"signature_name\": \"Ngozi Eze\",\n      \"signed_on\": \"2026-12-03\",\n      \"extra\": null\n    },\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": false,\n      \"terms_signed\": true\n    },\n    \"estate\": {\n      \"id\": \"1e8072ea-e268-4695-95a6-902a016028da\",\n      \"code\": \"ACH\",\n      \"name\": \"Achievers Estate\",\n      \"location\": \"Lagos–Ibadan corridor\",\n      \"status\": \"active\",\n      \"tripay_estate_ref\": \"TP-EST-ACH\",\n      \"description\": null,\n      \"promo\": null,\n      \"inspection_schedule\": null,\n      \"title_type\": \"C of O\",\n      \"initial_deposit_kobo\": null,\n      \"website_visible\": true,\n      \"plots_total\": 20,\n      \"plots_available\": 19,\n      \"plots_reserved\": 0,\n      \"plots_sold\": 1,\n      \"title_types\": [\n        \"C of O\",\n        \"Deed of Assignment\",\n        \"Governor's Consent\"\n      ],\n      \"prices\": [\n        {\n          \"size_sqm\": 450,\n          \"price_kobo\": 405000000\n        },\n        {\n          \"size_sqm\": 500,\n          \"price_kobo\": 450000000\n        }\n      ],\n      \"plans\": [\n        {\n          \"plan_ref\": \"TP-ACH-OUT\",\n          \"name\": \"Outright payment\",\n          \"months\": 0,\n          \"deposit_pct\": 0,\n          \"uplift_pct\": 0\n        },\n        {\n          \"plan_ref\": \"TP-ACH-12M\",\n          \"name\": \"12-month plan\",\n          \"months\": 12,\n          \"deposit_pct\": 30,\n          \"uplift_pct\": 10\n        }\n      ],\n      \"images\": [],\n      \"plot_map_available\": false,\n      \"price_from_kobo\": 405000000,\n      \"instalments_available\": true\n    },\n    \"chosen_plots\": [],\n    \"history\": {\n      \"inspections\": [],\n      \"purchases\": []\n    }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Clients",
+      "item": [
+        {
+          "name": "Register a client (the client form)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/clients",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clients"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"address\": \"12 Admiralty Way, Lekki\",\n  \"gender\": \"female\",\n  \"date_of_birth\": \"1990-04-02\",\n  \"nin\": \"12345678901\",\n  \"inspection_code\": \"INS-RBWX-Y6EM\",\n  \"terms_accepted\": true,\n  \"signature_name\": \"Ngozi Eze\",\n  \"next_of_kin\": {\n    \"name\": \"Chidi Eze\",\n    \"relationship\": \"Brother\",\n    \"phone\": \"08039876543\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/clients",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clients"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"address\": \"12 Admiralty Way, Lekki\",\n  \"gender\": \"female\",\n  \"date_of_birth\": \"1990-04-02\",\n  \"nin\": \"12345678901\",\n  \"inspection_code\": \"INS-RBWX-Y6EM\",\n  \"terms_accepted\": true,\n  \"signature_name\": \"Ngozi Eze\",\n  \"next_of_kin\": {\n    \"name\": \"Chidi Eze\",\n    \"relationship\": \"Brother\",\n    \"phone\": \"08039876543\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"created\": true,\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": false,\n      \"terms_signed\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Upload the client's passport photo",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/clients/:id/photo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clients",
+                ":id",
+                "photo"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The client id"
+                }
+              ]
+            },
+            "description": "Multipart form data with one field named file. A PNG, JPG, GIF or WebP picture, up to 15 MB.\n\nPermission needed: clients:write",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/clients/:id/photo",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clients",
+                    ":id",
+                    "photo"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The client id"
+                    }
+                  ]
+                },
+                "description": "Multipart form data with one field named file. A PNG, JPG, GIF or WebP picture, up to 15 MB.\n\nPermission needed: clients:write",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": true,\n      \"id_document\": false,\n      \"terms_signed\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Upload the client's ID document",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/clients/:id/identity-document",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clients",
+                ":id",
+                "identity-document"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The client id"
+                }
+              ]
+            },
+            "description": "Multipart form data with one field named file. A PDF or a PNG, JPG, GIF or WebP picture, up to 15 MB.\n\nPermission needed: clients:write",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/clients/:id/identity-document",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clients",
+                    ":id",
+                    "identity-document"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The client id"
+                    }
+                  ]
+                },
+                "description": "Multipart form data with one field named file. A PDF or a PNG, JPG, GIF or WebP picture, up to 15 MB.\n\nPermission needed: clients:write",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": []
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": true,\n      \"terms_signed\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Is a referral code valid?",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/referral-codes/:code",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "referral-codes",
+                ":code"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "code",
+                  "value": "INS-XXXX-XXXX",
+                  "description": "The realtor referral code"
+                }
+              ]
+            },
+            "description": "Call it as the person types, so a wrong code is caught before the form is sent.\n\nPermission needed: clients:write"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/referral-codes/:code",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "referral-codes",
+                    ":code"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "code",
+                      "value": "INS-XXXX-XXXX",
+                      "description": "The realtor referral code"
+                    }
+                  ]
+                },
+                "description": "Call it as the person types, so a wrong code is caught before the form is sent.\n\nPermission needed: clients:write"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"is-valid\": true,\n  \"data\": {\n    \"code\": \"AB12CD\",\n    \"valid\": true\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "List clients",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/clients?phone=&q=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clients"
+              ],
+              "query": [
+                {
+                  "key": "phone",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Exact phone number"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Part of a name or email"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "\n\nPermission needed: clients:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/clients?phone=&q=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clients"
+                  ],
+                  "query": [
+                    {
+                      "key": "phone",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Exact phone number"
+                    },
+                    {
+                      "key": "q",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Part of a name or email"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "\n\nPermission needed: clients:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n      \"name\": \"Ngozi Eze\",\n      \"phone\": \"08031234567\",\n      \"email\": \"ngozi@example.com\",\n      \"created_at\": \"2026-12-03T07:04:17.483Z\"\n    }\n  ],\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "One client",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/clients/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "clients",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The client id"
+                }
+              ]
+            },
+            "description": "Adds address.\n\nPermission needed: clients:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/clients/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "clients",
+                    ":id"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The client id"
+                    }
+                  ]
+                },
+                "description": "Adds address.\n\nPermission needed: clients:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"name\": \"Ngozi Eze\",\n    \"phone\": \"08031234567\",\n    \"email\": \"ngozi@example.com\",\n    \"address\": \"12 Admiralty Way, Lekki\",\n    \"created_at\": \"2026-12-03T07:04:17.483Z\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Leads and tickets",
+      "item": [
+        {
+          "name": "Send a lead",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/leads",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "leads"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "A person already in the system is flagged is_duplicate and is not repeated.\n\nPermission needed: leads:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Tola Bello\",\n  \"phone\": \"08051112222\",\n  \"email\": \"tola@example.com\",\n  \"property_interest\": \"Achievers Estate\",\n  \"ready_for_inspection\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/leads",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "leads"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "A person already in the system is flagged is_duplicate and is not repeated.\n\nPermission needed: leads:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Tola Bello\",\n  \"phone\": \"08051112222\",\n  \"email\": \"tola@example.com\",\n  \"property_interest\": \"Achievers Estate\",\n  \"ready_for_inspection\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"4829041a-1912-4e04-9480-0a8a37380509\",\n    \"is_duplicate\": false,\n    \"existing_client\": false\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Open a support ticket (the enquiry form)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/tickets",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Show ticket_no to the person as their reference number.\n\nPermission needed: tickets:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"Enquiry: payment plans\",\n  \"description\": \"Please send the 12 month plan.\",\n  \"requester_name\": \"Tola Bello\",\n  \"requester_phone\": \"08051112222\",\n  \"category\": \"enquiry\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/tickets",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "tickets"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "Show ticket_no to the person as their reference number.\n\nPermission needed: tickets:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"subject\": \"Enquiry: payment plans\",\n  \"description\": \"Please send the 12 month plan.\",\n  \"requester_name\": \"Tola Bello\",\n  \"requester_phone\": \"08051112222\",\n  \"category\": \"enquiry\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"33431b2e-e043-4f3d-a915-5400e1a34f40\",\n    \"ticket_no\": \"TKT-2027-00006\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Realtors",
+      "item": [
+        {
+          "name": "Send a realtor application (the TARP form)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/realtors/applications",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "realtors",
+                "applications"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "A phone number that is already registered is thanked and not repeated: { \"data\": { \"received\": true, \"already_registered\": true } }.\n\nPermission needed: realtors:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Femi Ade\",\n  \"phone\": \"08061112233\",\n  \"email\": \"femi@example.com\",\n  \"city_state\": \"Ikeja, Lagos\",\n  \"sales_experience\": \"2 years\",\n  \"referred_by\": \"AB12CD\",\n  \"terms_accepted\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/realtors/applications",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "realtors",
+                    "applications"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "A phone number that is already registered is thanked and not repeated: { \"data\": { \"received\": true, \"already_registered\": true } }.\n\nPermission needed: realtors:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Femi Ade\",\n  \"phone\": \"08061112233\",\n  \"email\": \"femi@example.com\",\n  \"city_state\": \"Ikeja, Lagos\",\n  \"sales_experience\": \"2 years\",\n  \"referred_by\": \"AB12CD\",\n  \"terms_accepted\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"received\": true,\n    \"application_id\": \"0b9f3c1e-6c5a-4d8e-9d62-1f6a8a7e44aa\",\n    \"reference\": \"0B9F3C1E\",\n    \"stage\": \"entry_registered\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "List realtors",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/realtors?level=&stage=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "realtors"
+              ],
+              "query": [
+                {
+                  "key": "level",
+                  "value": "",
+                  "disabled": true,
+                  "description": "associate or maverick"
+                },
+                {
+                  "key": "stage",
+                  "value": "",
+                  "disabled": true,
+                  "description": "The realtor stage"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "\n\nPermission needed: realtors:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/realtors?level=&stage=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "realtors"
+                  ],
+                  "query": [
+                    {
+                      "key": "level",
+                      "value": "",
+                      "disabled": true,
+                      "description": "associate or maverick"
+                    },
+                    {
+                      "key": "stage",
+                      "value": "",
+                      "disabled": true,
+                      "description": "The realtor stage"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "\n\nPermission needed: realtors:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"0b9f3c1e-6c5a-4d8e-9d62-1f6a8a7e44aa\",\n      \"name\": \"Femi Ade\",\n      \"phone\": \"08061112233\",\n      \"email\": \"femi@example.com\",\n      \"stage\": \"inducted\",\n      \"referral_code\": \"AB12CD\",\n      \"tripay_realtor_ref\": null,\n      \"upline_id\": null,\n      \"created_at\": \"2026-12-03T07:04:17.483Z\"\n    }\n  ],\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Sales",
+      "item": [
+        {
+          "name": "Create a purchase from an inspection code (Tri-Pay)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}",
+                "description": "Make this unique for each submission (for example your form submission id)"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/purchases",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "purchases"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "One sale for each plot, in the client's name; each plot becomes allocated. Allowed only when the inspection is completed and the client form exists; every plot must be in the inspected estate and available. All or nothing. Use sale_no as the key for every later payment event.\n\nPermission needed: sales:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inspection_code\": \"INS-K7M2-Q9XA\",\n  \"plots\": [\n    {\n      \"plot_id\": \"3008d02f-c794-429a-b24c-9214698efbf1\"\n    }\n  ],\n  \"plan_ref\": \"TP-ACH-12M\",\n  \"deposit_kobo\": 162000000,\n  \"external_ref\": \"TP-ORDER-77\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}",
+                    "description": "Make this unique for each submission (for example your form submission id)"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/purchases",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "purchases"
+                  ],
+                  "query": [],
+                  "variable": []
+                },
+                "description": "One sale for each plot, in the client's name; each plot becomes allocated. Allowed only when the inspection is completed and the client form exists; every plot must be in the inspected estate and available. All or nothing. Use sale_no as the key for every later payment event.\n\nPermission needed: sales:write",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"inspection_code\": \"INS-K7M2-Q9XA\",\n  \"plots\": [\n    {\n      \"plot_id\": \"3008d02f-c794-429a-b24c-9214698efbf1\"\n    }\n  ],\n  \"plan_ref\": \"TP-ACH-12M\",\n  \"deposit_kobo\": 162000000,\n  \"external_ref\": \"TP-ORDER-77\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 201,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"client_id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"inspection_code\": \"INS-K7M2-Q9XA\",\n    \"sales\": [\n      {\n        \"sale_id\": \"c943e839-1ded-46df-b704-354d648e6fdf\",\n        \"sale_no\": \"SAL-2027-00007\",\n        \"plot_id\": \"3008d02f-c794-429a-b24c-9214698efbf1\",\n        \"price_kobo\": 540000000,\n        \"deposit_kobo\": 162000000,\n        \"plan_name\": \"12-month plan\",\n        \"installments\": [\n          {\n            \"seq\": 1,\n            \"due_date\": \"2026-12-03\",\n            \"amount_kobo\": 162000000\n          }\n        ]\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "List sales",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales?status=&client_id=&created_since=&page=&page_size=",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sales"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "client_id",
+                  "value": "",
+                  "disabled": true,
+                  "description": ""
+                },
+                {
+                  "key": "created_since",
+                  "value": "",
+                  "disabled": true,
+                  "description": "A timestamp, ISO 8601"
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Page number, from 1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Rows per page, 1 to 200"
+                }
+              ],
+              "variable": []
+            },
+            "description": "\n\nPermission needed: sales:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/sales?status=&client_id=&created_since=&page=&page_size=",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "sales"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "",
+                      "disabled": true,
+                      "description": ""
+                    },
+                    {
+                      "key": "client_id",
+                      "value": "",
+                      "disabled": true,
+                      "description": ""
+                    },
+                    {
+                      "key": "created_since",
+                      "value": "",
+                      "disabled": true,
+                      "description": "A timestamp, ISO 8601"
+                    },
+                    {
+                      "key": "page",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Page number, from 1"
+                    },
+                    {
+                      "key": "page_size",
+                      "value": "",
+                      "disabled": true,
+                      "description": "Rows per page, 1 to 200"
+                    }
+                  ],
+                  "variable": []
+                },
+                "description": "\n\nPermission needed: sales:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": \"c943e839-1ded-46df-b704-354d648e6fdf\",\n      \"sale_no\": \"SAL-2027-00006\",\n      \"status\": \"completed\",\n      \"client_id\": \"7037100c-1802-48b8-a686-e210d0adff02\",\n      \"plot_id\": \"1f56daa0-76e5-449c-a609-de4edb9a4b05\",\n      \"estate_id\": \"80defe61-e2ed-4c92-a85e-21ff58b5da7a\",\n      \"plan_ref\": \"TP-PLAN-6M\",\n      \"price_kobo\": 492480000,\n      \"deposit_kobo\": 0,\n      \"paid_kobo\": 492480000,\n      \"balance_kobo\": 0,\n      \"realtor_ref\": null,\n      \"tripay_ref\": \"TP-SAL-2027-00006\",\n      \"created_at\": \"2026-12-03T07:03:36.268Z\"\n    }\n  ],\n  \"page\": 1,\n  \"has_more\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "One sale with its instalments and payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sales/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sales",
+                ":id"
+              ],
+              "query": [],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "The sale id"
+                }
+              ]
+            },
+            "description": "\n\nPermission needed: sales:read"
+          },
+          "response": [
+            {
+              "name": "Example",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/api/v1/sales/:id",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "sales",
+                    ":id"
+                  ],
+                  "query": [],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "",
+                      "description": "The sale id"
+                    }
+                  ]
+                },
+                "description": "\n\nPermission needed: sales:read"
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": \"c943e839-1ded-46df-b704-354d648e6fdf\",\n    \"sale_no\": \"SAL-2027-00006\",\n    \"status\": \"completed\",\n    \"client_id\": \"7037100c-1802-48b8-a686-e210d0adff02\",\n    \"plot_id\": \"1f56daa0-76e5-449c-a609-de4edb9a4b05\",\n    \"estate_id\": \"80defe61-e2ed-4c92-a85e-21ff58b5da7a\",\n    \"plan_ref\": \"TP-PLAN-6M\",\n    \"price_kobo\": 492480000,\n    \"deposit_kobo\": 0,\n    \"paid_kobo\": 492480000,\n    \"balance_kobo\": 0,\n    \"realtor_ref\": null,\n    \"tripay_ref\": \"TP-SAL-2027-00006\",\n    \"created_at\": \"2026-12-03T07:03:36.268Z\",\n    \"installments\": [\n      {\n        \"seq\": 1,\n        \"due_date\": \"2026-12-03\",\n        \"amount_kobo\": 82080000,\n        \"paid_kobo\": 82080000\n      }\n    ],\n    \"payments\": [\n      {\n        \"id\": \"e1b3…\",\n        \"amount_kobo\": 82080000,\n        \"status\": \"confirmed\",\n        \"paid_on\": \"2026-12-03\",\n        \"created_at\": \"2026-12-03T07:05:00.000Z\"\n      }\n    ]\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tri-Pay events into Tri-OP",
+      "item": [
+        {
+          "name": "Event: payment.confirmed",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Signs the body with the shared secret (set the collection variable tripay_secret).",
+                  "const ts = Math.floor(Date.now() / 1000).toString();",
+                  "const body = pm.request.body.raw;",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + body, pm.variables.get('tripay_secret')).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'x-tripay-timestamp', value: ts });",
+                  "pm.request.headers.upsert({ key: 'x-tripay-signature', value: sig });",
+                  "// Give every send its own event id so it is not seen as a repeat:",
+                  "pm.request.body.raw = body.replace('evt-REPLACE', 'evt-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/tripay/webhooks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "integrations",
+                "tripay",
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"evt-REPLACE\",\n  \"type\": \"payment.confirmed\",\n  \"company_code\": \"TRC\",\n  \"data\": {\n    \"payment_id\": \"PAY-123\",\n    \"sale_ref\": \"SAL-2027-00007\",\n    \"amount_kobo\": 162000000,\n    \"receipt_ref\": \"RCT-9981\",\n    \"confirmed_at\": \"2026-12-03T09:30:00Z\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tri-Pay only. Set the collection variable tripay_secret to the shared secret."
+          }
+        },
+        {
+          "name": "Event: plan.published",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Signs the body with the shared secret (set the collection variable tripay_secret).",
+                  "const ts = Math.floor(Date.now() / 1000).toString();",
+                  "const body = pm.request.body.raw;",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + body, pm.variables.get('tripay_secret')).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'x-tripay-timestamp', value: ts });",
+                  "pm.request.headers.upsert({ key: 'x-tripay-signature', value: sig });",
+                  "// Give every send its own event id so it is not seen as a repeat:",
+                  "pm.request.body.raw = body.replace('evt-REPLACE', 'evt-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/tripay/webhooks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "integrations",
+                "tripay",
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"evt-REPLACE\",\n  \"type\": \"plan.published\",\n  \"company_code\": \"TRC\",\n  \"data\": {\n    \"sale_ref\": \"SAL-2027-00007\",\n    \"installments\": [\n      {\n        \"due_date\": \"2026-12-03\",\n        \"amount_kobo\": 162000000\n      },\n      {\n        \"due_date\": \"2027-01-03\",\n        \"amount_kobo\": 31500000\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tri-Pay only. Set the collection variable tripay_secret to the shared secret."
+          }
+        },
+        {
+          "name": "Event: estate.prices.synced",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Signs the body with the shared secret (set the collection variable tripay_secret).",
+                  "const ts = Math.floor(Date.now() / 1000).toString();",
+                  "const body = pm.request.body.raw;",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + body, pm.variables.get('tripay_secret')).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'x-tripay-timestamp', value: ts });",
+                  "pm.request.headers.upsert({ key: 'x-tripay-signature', value: sig });",
+                  "// Give every send its own event id so it is not seen as a repeat:",
+                  "pm.request.body.raw = body.replace('evt-REPLACE', 'evt-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/tripay/webhooks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "integrations",
+                "tripay",
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"evt-REPLACE\",\n  \"type\": \"estate.prices.synced\",\n  \"company_code\": \"TRC\",\n  \"data\": {\n    \"estate_ref\": \"TP-EST-ACH\",\n    \"prices\": [\n      {\n        \"size_sqm\": 450,\n        \"price_kobo\": 405000000\n      },\n      {\n        \"size_sqm\": 500,\n        \"price_kobo\": 450000000\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tri-Pay only. Set the collection variable tripay_secret to the shared secret."
+          }
+        },
+        {
+          "name": "Event: plan.template.synced",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Signs the body with the shared secret (set the collection variable tripay_secret).",
+                  "const ts = Math.floor(Date.now() / 1000).toString();",
+                  "const body = pm.request.body.raw;",
+                  "const sig = CryptoJS.HmacSHA256(ts + '.' + body, pm.variables.get('tripay_secret')).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'x-tripay-timestamp', value: ts });",
+                  "pm.request.headers.upsert({ key: 'x-tripay-signature', value: sig });",
+                  "// Give every send its own event id so it is not seen as a repeat:",
+                  "pm.request.body.raw = body.replace('evt-REPLACE', 'evt-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/integrations/tripay/webhooks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "integrations",
+                "tripay",
+                "webhooks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"evt-REPLACE\",\n  \"type\": \"plan.template.synced\",\n  \"company_code\": \"TRC\",\n  \"data\": {\n    \"estate_ref\": \"TP-EST-ACH\",\n    \"replace_all\": true,\n    \"plans\": [\n      {\n        \"plan_ref\": \"TP-ACH-12M\",\n        \"name\": \"12-month plan\",\n        \"months\": 12,\n        \"deposit_pct\": 30,\n        \"uplift_pct\": 10,\n        \"active\": true\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Tri-Pay only. Set the collection variable tripay_secret to the shared secret."
+          }
+        }
+      ]
+    }
+  ]
+}

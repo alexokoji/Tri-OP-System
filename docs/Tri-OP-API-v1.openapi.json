@@ -1,0 +1,3611 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Tri-OP Integration API",
+    "version": "1.0.0",
+    "description": "The API of Tri-OP, the Triconna operations system, for the Triconna.com website and Tri-Pay.\n\nBase address: **https://ops.triconna.com** (all calls start with `/api/v1`).\n\nAuthenticate every call with the API key Triconna gives you: `Authorization: Bearer triop_live_…` (or the `x-api-key` header). Money is whole kobo. Send an `Idempotency-Key` on every POST that creates something. 300 calls a minute for each key.\n\nThe full guide, including webhooks, is in Tri-OP-API-Documentation.pdf."
+  },
+  "servers": [
+    {
+      "url": "https://ops.triconna.com",
+      "description": "Tri-OP"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyHeader": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Account"
+    },
+    {
+      "name": "Estates and plots"
+    },
+    {
+      "name": "Inspections"
+    },
+    {
+      "name": "Clients"
+    },
+    {
+      "name": "Leads and tickets"
+    },
+    {
+      "name": "Realtors"
+    },
+    {
+      "name": "Sales"
+    },
+    {
+      "name": "Tri-Pay events into Tri-OP"
+    }
+  ],
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Who this key is",
+        "operationId": "get_me",
+        "description": "Use it to check a key works. Any permission will do.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "key": {
+                      "id": "6f3ed7ab-6fc9-44d8-866d-87c05f64d2a8",
+                      "name": "Triconna website",
+                      "scopes": [
+                        "inventory:read",
+                        "leads:write"
+                      ]
+                    },
+                    "company": {
+                      "id": "39302f17-d6e6-472e-8914-6ed2b71bd7de",
+                      "code": "TRC",
+                      "name": "Triconna Real Estate"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/estates": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "List estates",
+        "operationId": "get_estates",
+        "description": "Every estate with its prices by plot size, payment plans, picture ids and plot counts.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "For example active",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "code": "ACH",
+                      "name": "Achievers Estate",
+                      "location": "Lagos–Ibadan corridor",
+                      "status": "active",
+                      "tripay_estate_ref": "TP-EST-ACH",
+                      "description": null,
+                      "promo": null,
+                      "inspection_schedule": null,
+                      "title_type": "C of O",
+                      "initial_deposit_kobo": null,
+                      "website_visible": true,
+                      "plots_total": 20,
+                      "plots_available": 19,
+                      "plots_reserved": 0,
+                      "plots_sold": 1,
+                      "title_types": [
+                        "C of O",
+                        "Deed of Assignment",
+                        "Governor's Consent"
+                      ],
+                      "prices": [
+                        {
+                          "size_sqm": 450,
+                          "price_kobo": 405000000
+                        },
+                        {
+                          "size_sqm": 500,
+                          "price_kobo": 450000000
+                        }
+                      ],
+                      "plans": [
+                        {
+                          "plan_ref": "TP-ACH-OUT",
+                          "name": "Outright payment",
+                          "months": 0,
+                          "deposit_pct": 0,
+                          "uplift_pct": 0
+                        },
+                        {
+                          "plan_ref": "TP-ACH-12M",
+                          "name": "12-month plan",
+                          "months": 12,
+                          "deposit_pct": 30,
+                          "uplift_pct": 10
+                        }
+                      ],
+                      "images": [],
+                      "plot_map_available": false,
+                      "price_from_kobo": 405000000,
+                      "instalments_available": true
+                    }
+                  ],
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/estates/{id}": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "One estate",
+        "operationId": "get_estates_id",
+        "description": "The same fields as the list.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The estate id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "1e8072ea-e268-4695-95a6-902a016028da",
+                    "code": "ACH",
+                    "name": "Achievers Estate",
+                    "location": "Lagos–Ibadan corridor",
+                    "status": "active",
+                    "tripay_estate_ref": "TP-EST-ACH",
+                    "description": null,
+                    "promo": null,
+                    "inspection_schedule": null,
+                    "title_type": "C of O",
+                    "initial_deposit_kobo": null,
+                    "website_visible": true,
+                    "plots_total": 20,
+                    "plots_available": 19,
+                    "plots_reserved": 0,
+                    "plots_sold": 1,
+                    "title_types": [
+                      "C of O",
+                      "Deed of Assignment",
+                      "Governor's Consent"
+                    ],
+                    "prices": [
+                      {
+                        "size_sqm": 450,
+                        "price_kobo": 405000000
+                      },
+                      {
+                        "size_sqm": 500,
+                        "price_kobo": 450000000
+                      }
+                    ],
+                    "plans": [
+                      {
+                        "plan_ref": "TP-ACH-OUT",
+                        "name": "Outright payment",
+                        "months": 0,
+                        "deposit_pct": 0,
+                        "uplift_pct": 0
+                      },
+                      {
+                        "plan_ref": "TP-ACH-12M",
+                        "name": "12-month plan",
+                        "months": 12,
+                        "deposit_pct": 30,
+                        "uplift_pct": 10
+                      }
+                    ],
+                    "images": [],
+                    "plot_map_available": false,
+                    "price_from_kobo": 405000000,
+                    "instalments_available": true
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/estates/{id}/layout": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "The plot map",
+        "operationId": "get_estates_id_layout",
+        "description": "The survey-plan picture (a file id for GET /files/{id}) and a marker for each plot: its x and y position as percentages of the picture, its status and its size class.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The estate id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "estate_id": "1e8072ea-e268-4695-95a6-902a016028da",
+                    "image": null,
+                    "markers": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "An estate picture or survey plan",
+        "operationId": "get_files_id",
+        "description": "Returns the file itself with its own content type. Only estate pictures and survey plans can be fetched. Cacheable for an hour.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The file id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file itself",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plots": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "List plots",
+        "operationId": "get_plots",
+        "description": "Offer plots whose status is available. size_class: below the standard range is mini, inside it standard, above it premium. The range comes back as standard_plot_sqm.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "estate_id",
+            "in": "query",
+            "required": false,
+            "description": "Only this estate",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "available, reserved, allocated, paid, documented, withheld or revoked",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "size_class",
+            "in": "query",
+            "required": false,
+            "description": "mini, standard or premium",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "min_price_kobo",
+            "in": "query",
+            "required": false,
+            "description": "Whole kobo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "max_price_kobo",
+            "in": "query",
+            "required": false,
+            "description": "Whole kobo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "3008d02f-c794-429a-b24c-9214698efbf1",
+                      "plot_number": "A1",
+                      "block": "Block A",
+                      "size_sqm": 600,
+                      "price_kobo": 540000000,
+                      "status": "available",
+                      "title_type": "C of O",
+                      "estate_id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "estate_code": "ACH",
+                      "estate_name": "Achievers Estate",
+                      "size_class": "premium"
+                    }
+                  ],
+                  "standard_plot_sqm": {
+                    "min": 450,
+                    "max": 465
+                  },
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plots/{id}": {
+      "get": {
+        "tags": [
+          "Estates and plots"
+        ],
+        "summary": "One plot",
+        "operationId": "get_plots_id",
+        "description": "Adds survey_number.\n\n**Permission needed:** `inventory:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The plot id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "3008d02f-c794-429a-b24c-9214698efbf1",
+                    "plot_number": "A1",
+                    "block": "Block A",
+                    "size_sqm": 600,
+                    "price_kobo": 540000000,
+                    "status": "available",
+                    "title_type": "C of O",
+                    "estate_id": "1e8072ea-e268-4695-95a6-902a016028da",
+                    "estate_code": "ACH",
+                    "estate_name": "Achievers Estate",
+                    "size_class": "premium",
+                    "survey_number": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspections": {
+      "post": {
+        "tags": [
+          "Inspections"
+        ],
+        "summary": "Book an inspection",
+        "operationId": "post_inspections",
+        "description": "The website's inspection form. Finds or creates the person as a lead, books the inspection, makes its inspection code and sends it to the person by SMS and email.\n\n**Permission needed:** `inspections:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "inspection_id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                    "subscription_id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                    "checkout_url": null,
+                    "inspection_code": "INS-RBWX-Y6EM",
+                    "estate": {
+                      "id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "code": "ACH",
+                      "name": "Achievers Estate"
+                    },
+                    "scheduled_date": "2026-12-08",
+                    "scheduled_time": "10:00",
+                    "mode": "physical",
+                    "code_sent": true
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionBooking"
+              },
+              "example": {
+                "name": "Ngozi Eze",
+                "phone": "08031234567",
+                "email": "ngozi@example.com",
+                "location": "Lagos",
+                "estate_code": "ACH",
+                "preferred_date": "2026-12-08",
+                "preferred_time": "10:00",
+                "mode": "physical"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Inspections"
+        ],
+        "summary": "List inspections",
+        "operationId": "get_inspections",
+        "description": "Each row has its inspection code.\n\n**Permission needed:** `inspections:read`",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "scheduled, completed or cancelled",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "estate_id",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_since",
+            "in": "query",
+            "required": false,
+            "description": "A timestamp, ISO 8601",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                      "code": "INS-RBWX-Y6EM",
+                      "status": "scheduled",
+                      "result": null,
+                      "mode": "physical",
+                      "source": "website",
+                      "scheduled_date": "2026-12-08",
+                      "scheduled_time": "10:00",
+                      "estate_id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "estate_name": "Achievers Estate",
+                      "client_id": null,
+                      "lead_id": "4829041a-1912-4e04-9480-0a8a37380509",
+                      "created_at": "2026-12-03T07:04:00.000Z",
+                      "completed_at": null
+                    }
+                  ],
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inspection-codes/{code}": {
+      "get": {
+        "tags": [
+          "Inspections"
+        ],
+        "summary": "Look up an inspection code",
+        "operationId": "get_inspection_codes_code",
+        "description": "Everything the code opens: the person, what they inspected and chose, their history, the estate's prices and plans, and whether they may now pay. can_proceed_to_payment is true only once the inspection is completed. Full NIN and ID numbers are never returned. Ten unknown codes in a minute stop the key for a minute.\n\n**Permission needed:** `inspections:read`",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The inspection code, for example INS-RBWX-Y6EM. Not case-sensitive",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "subscription_id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                    "checkout_url": null,
+                    "submitted_at": "2026-12-03T07:04:17.483Z",
+                    "code": "INS-RBWX-Y6EM",
+                    "inspected": false,
+                    "can_proceed_to_payment": false,
+                    "inspection": {
+                      "id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                      "status": "scheduled",
+                      "result": null,
+                      "mode": "physical",
+                      "source": "website",
+                      "scheduled_date": "2026-12-08",
+                      "scheduled_time": "10:00",
+                      "completed_at": null,
+                      "cancel_reason": null,
+                      "officer_name": "Sade Sales Executive",
+                      "notes_for_client": null
+                    },
+                    "person": {
+                      "type": "client",
+                      "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                      "name": "Ngozi Eze",
+                      "phone": "08031234567",
+                      "email": "ngozi@example.com",
+                      "address": "12 Admiralty Way, Lekki",
+                      "profile": {
+                        "gender": "female",
+                        "date_of_birth": "1990-04-02",
+                        "nin_masked": "*******8901",
+                        "id_number_masked": null,
+                        "next_of_kin": {
+                          "name": "Chidi Eze",
+                          "relationship": "Brother",
+                          "phone": "08039876543"
+                        }
+                      }
+                    },
+                    "referral": null,
+                    "form": {
+                      "terms_accepted": true,
+                      "signature_name": "Ngozi Eze",
+                      "signed_on": "2026-12-03",
+                      "extra": null
+                    },
+                    "registration": {
+                      "client_registered": true,
+                      "identification": true,
+                      "next_of_kin": true,
+                      "passport_photo": false,
+                      "id_document": false,
+                      "terms_signed": true
+                    },
+                    "estate": {
+                      "id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "code": "ACH",
+                      "name": "Achievers Estate",
+                      "location": "Lagos–Ibadan corridor",
+                      "status": "active",
+                      "tripay_estate_ref": "TP-EST-ACH",
+                      "description": null,
+                      "promo": null,
+                      "inspection_schedule": null,
+                      "title_type": "C of O",
+                      "initial_deposit_kobo": null,
+                      "website_visible": true,
+                      "plots_total": 20,
+                      "plots_available": 19,
+                      "plots_reserved": 0,
+                      "plots_sold": 1,
+                      "title_types": [
+                        "C of O",
+                        "Deed of Assignment",
+                        "Governor's Consent"
+                      ],
+                      "prices": [
+                        {
+                          "size_sqm": 450,
+                          "price_kobo": 405000000
+                        },
+                        {
+                          "size_sqm": 500,
+                          "price_kobo": 450000000
+                        }
+                      ],
+                      "plans": [
+                        {
+                          "plan_ref": "TP-ACH-OUT",
+                          "name": "Outright payment",
+                          "months": 0,
+                          "deposit_pct": 0,
+                          "uplift_pct": 0
+                        },
+                        {
+                          "plan_ref": "TP-ACH-12M",
+                          "name": "12-month plan",
+                          "months": 12,
+                          "deposit_pct": 30,
+                          "uplift_pct": 10
+                        }
+                      ],
+                      "images": [],
+                      "plot_map_available": false,
+                      "price_from_kobo": 405000000,
+                      "instalments_available": true
+                    },
+                    "chosen_plots": [],
+                    "history": {
+                      "inspections": [],
+                      "purchases": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subscriptions/{id}": {
+      "get": {
+        "tags": [
+          "Inspections"
+        ],
+        "summary": "Look up a form by its unique id",
+        "operationId": "get_subscriptions_id",
+        "description": "The same answer as the inspection code lookup, found by the id the checkout link carries.\n\n**Permission needed:** `inspections:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The subscription (form) id, equal to the inspection id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "subscription_id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                    "checkout_url": null,
+                    "submitted_at": "2026-12-03T07:04:17.483Z",
+                    "code": "INS-RBWX-Y6EM",
+                    "inspected": false,
+                    "can_proceed_to_payment": false,
+                    "inspection": {
+                      "id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                      "status": "scheduled",
+                      "result": null,
+                      "mode": "physical",
+                      "source": "website",
+                      "scheduled_date": "2026-12-08",
+                      "scheduled_time": "10:00",
+                      "completed_at": null,
+                      "cancel_reason": null,
+                      "officer_name": "Sade Sales Executive",
+                      "notes_for_client": null
+                    },
+                    "person": {
+                      "type": "client",
+                      "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                      "name": "Ngozi Eze",
+                      "phone": "08031234567",
+                      "email": "ngozi@example.com",
+                      "address": "12 Admiralty Way, Lekki",
+                      "profile": {
+                        "gender": "female",
+                        "date_of_birth": "1990-04-02",
+                        "nin_masked": "*******8901",
+                        "id_number_masked": null,
+                        "next_of_kin": {
+                          "name": "Chidi Eze",
+                          "relationship": "Brother",
+                          "phone": "08039876543"
+                        }
+                      }
+                    },
+                    "referral": null,
+                    "form": {
+                      "terms_accepted": true,
+                      "signature_name": "Ngozi Eze",
+                      "signed_on": "2026-12-03",
+                      "extra": null
+                    },
+                    "registration": {
+                      "client_registered": true,
+                      "identification": true,
+                      "next_of_kin": true,
+                      "passport_photo": false,
+                      "id_document": false,
+                      "terms_signed": true
+                    },
+                    "estate": {
+                      "id": "1e8072ea-e268-4695-95a6-902a016028da",
+                      "code": "ACH",
+                      "name": "Achievers Estate",
+                      "location": "Lagos–Ibadan corridor",
+                      "status": "active",
+                      "tripay_estate_ref": "TP-EST-ACH",
+                      "description": null,
+                      "promo": null,
+                      "inspection_schedule": null,
+                      "title_type": "C of O",
+                      "initial_deposit_kobo": null,
+                      "website_visible": true,
+                      "plots_total": 20,
+                      "plots_available": 19,
+                      "plots_reserved": 0,
+                      "plots_sold": 1,
+                      "title_types": [
+                        "C of O",
+                        "Deed of Assignment",
+                        "Governor's Consent"
+                      ],
+                      "prices": [
+                        {
+                          "size_sqm": 450,
+                          "price_kobo": 405000000
+                        },
+                        {
+                          "size_sqm": 500,
+                          "price_kobo": 450000000
+                        }
+                      ],
+                      "plans": [
+                        {
+                          "plan_ref": "TP-ACH-OUT",
+                          "name": "Outright payment",
+                          "months": 0,
+                          "deposit_pct": 0,
+                          "uplift_pct": 0
+                        },
+                        {
+                          "plan_ref": "TP-ACH-12M",
+                          "name": "12-month plan",
+                          "months": 12,
+                          "deposit_pct": 30,
+                          "uplift_pct": 10
+                        }
+                      ],
+                      "images": [],
+                      "plot_map_available": false,
+                      "price_from_kobo": 405000000,
+                      "instalments_available": true
+                    },
+                    "chosen_plots": [],
+                    "history": {
+                      "inspections": [],
+                      "purchases": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Register a client (the client form)",
+        "operationId": "post_clients",
+        "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\n**Permission needed:** `clients:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                    "created": true,
+                    "subscription_id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                    "checkout_url": null,
+                    "registration": {
+                      "client_registered": true,
+                      "identification": true,
+                      "next_of_kin": true,
+                      "passport_photo": false,
+                      "id_document": false,
+                      "terms_signed": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientRegistration"
+              },
+              "example": {
+                "name": "Ngozi Eze",
+                "phone": "08031234567",
+                "email": "ngozi@example.com",
+                "address": "12 Admiralty Way, Lekki",
+                "gender": "female",
+                "date_of_birth": "1990-04-02",
+                "nin": "12345678901",
+                "inspection_code": "INS-RBWX-Y6EM",
+                "terms_accepted": true,
+                "signature_name": "Ngozi Eze",
+                "next_of_kin": {
+                  "name": "Chidi Eze",
+                  "relationship": "Brother",
+                  "phone": "08039876543"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "List clients",
+        "operationId": "get_clients",
+        "description": "**Permission needed:** `clients:read`",
+        "parameters": [
+          {
+            "name": "phone",
+            "in": "query",
+            "required": false,
+            "description": "Exact phone number",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Part of a name or email",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                      "name": "Ngozi Eze",
+                      "phone": "08031234567",
+                      "email": "ngozi@example.com",
+                      "created_at": "2026-12-03T07:04:17.483Z"
+                    }
+                  ],
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{id}/photo": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Upload the client's passport photo",
+        "operationId": "post_clients_id_photo",
+        "description": "Multipart form data with one field named file. A PNG, JPG, GIF or WebP picture, up to 15 MB.\n\n**Permission needed:** `clients:write`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The client id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                    "registration": {
+                      "client_registered": true,
+                      "identification": true,
+                      "next_of_kin": true,
+                      "passport_photo": true,
+                      "id_document": false,
+                      "terms_signed": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{id}/identity-document": {
+      "post": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Upload the client's ID document",
+        "operationId": "post_clients_id_identity_document",
+        "description": "Multipart form data with one field named file. A PDF or a PNG, JPG, GIF or WebP picture, up to 15 MB.\n\n**Permission needed:** `clients:write`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The client id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                    "registration": {
+                      "client_registered": true,
+                      "identification": true,
+                      "next_of_kin": true,
+                      "passport_photo": false,
+                      "id_document": true,
+                      "terms_signed": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referral-codes/{code}": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "Is a referral code valid?",
+        "operationId": "get_referral_codes_code",
+        "description": "Call it as the person types, so a wrong code is caught before the form is sent.\n\n**Permission needed:** `clients:write`",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The realtor referral code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "is-valid": true,
+                  "data": {
+                    "code": "AB12CD",
+                    "valid": true
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{id}": {
+      "get": {
+        "tags": [
+          "Clients"
+        ],
+        "summary": "One client",
+        "operationId": "get_clients_id",
+        "description": "Adds address.\n\n**Permission needed:** `clients:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The client id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                    "name": "Ngozi Eze",
+                    "phone": "08031234567",
+                    "email": "ngozi@example.com",
+                    "address": "12 Admiralty Way, Lekki",
+                    "created_at": "2026-12-03T07:04:17.483Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leads": {
+      "post": {
+        "tags": [
+          "Leads and tickets"
+        ],
+        "summary": "Send a lead",
+        "operationId": "post_leads",
+        "description": "A person already in the system is flagged is_duplicate and is not repeated.\n\n**Permission needed:** `leads:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "4829041a-1912-4e04-9480-0a8a37380509",
+                    "is_duplicate": false,
+                    "existing_client": false
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lead"
+              },
+              "example": {
+                "name": "Tola Bello",
+                "phone": "08051112222",
+                "email": "tola@example.com",
+                "property_interest": "Achievers Estate",
+                "ready_for_inspection": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tickets": {
+      "post": {
+        "tags": [
+          "Leads and tickets"
+        ],
+        "summary": "Open a support ticket (the enquiry form)",
+        "operationId": "post_tickets",
+        "description": "Show ticket_no to the person as their reference number.\n\n**Permission needed:** `tickets:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "33431b2e-e043-4f3d-a915-5400e1a34f40",
+                    "ticket_no": "TKT-2027-00006"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ticket"
+              },
+              "example": {
+                "subject": "Enquiry: payment plans",
+                "description": "Please send the 12 month plan.",
+                "requester_name": "Tola Bello",
+                "requester_phone": "08051112222",
+                "category": "enquiry"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/realtors/applications": {
+      "post": {
+        "tags": [
+          "Realtors"
+        ],
+        "summary": "Send a realtor application (the TARP form)",
+        "operationId": "post_realtors_applications",
+        "description": "A phone number that is already registered is thanked and not repeated: { \"data\": { \"received\": true, \"already_registered\": true } }.\n\n**Permission needed:** `realtors:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "received": true,
+                    "application_id": "0b9f3c1e-6c5a-4d8e-9d62-1f6a8a7e44aa",
+                    "reference": "0B9F3C1E",
+                    "stage": "entry_registered"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RealtorApplication"
+              },
+              "example": {
+                "name": "Femi Ade",
+                "phone": "08061112233",
+                "email": "femi@example.com",
+                "city_state": "Ikeja, Lagos",
+                "sales_experience": "2 years",
+                "referred_by": "AB12CD",
+                "terms_accepted": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/realtors": {
+      "get": {
+        "tags": [
+          "Realtors"
+        ],
+        "summary": "List realtors",
+        "operationId": "get_realtors",
+        "description": "**Permission needed:** `realtors:read`",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "associate or maverick",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "description": "The realtor stage",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "0b9f3c1e-6c5a-4d8e-9d62-1f6a8a7e44aa",
+                      "name": "Femi Ade",
+                      "phone": "08061112233",
+                      "email": "femi@example.com",
+                      "stage": "inducted",
+                      "referral_code": "AB12CD",
+                      "tripay_realtor_ref": null,
+                      "upline_id": null,
+                      "created_at": "2026-12-03T07:04:17.483Z"
+                    }
+                  ],
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/purchases": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "summary": "Create a purchase from an inspection code (Tri-Pay)",
+        "operationId": "post_purchases",
+        "description": "One sale for each plot, in the client's name; each plot becomes allocated. Allowed only when the inspection is completed and the client form exists; every plot must be in the inspected estate and available. All or nothing. Use sale_no as the key for every later payment event.\n\n**Permission needed:** `sales:write`",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "A unique string you make up (for example your form submission id). Sending the same key again returns the first answer and creates nothing new."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "client_id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
+                    "inspection_code": "INS-K7M2-Q9XA",
+                    "sales": [
+                      {
+                        "sale_id": "c943e839-1ded-46df-b704-354d648e6fdf",
+                        "sale_no": "SAL-2027-00007",
+                        "plot_id": "3008d02f-c794-429a-b24c-9214698efbf1",
+                        "price_kobo": 540000000,
+                        "deposit_kobo": 162000000,
+                        "plan_name": "12-month plan",
+                        "installments": [
+                          {
+                            "seq": 1,
+                            "due_date": "2026-12-03",
+                            "amount_kobo": 162000000
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A rule stopped it, for example the inspection has not been done yet"
+          },
+          "409": {
+            "description": "A clash, for example the plot was just taken"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Purchase"
+              },
+              "example": {
+                "inspection_code": "INS-K7M2-Q9XA",
+                "plots": [
+                  {
+                    "plot_id": "3008d02f-c794-429a-b24c-9214698efbf1"
+                  }
+                ],
+                "plan_ref": "TP-ACH-12M",
+                "deposit_kobo": 162000000,
+                "external_ref": "TP-ORDER-77"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "summary": "List sales",
+        "operationId": "get_sales",
+        "description": "**Permission needed:** `sales:read`",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "created_since",
+            "in": "query",
+            "required": false,
+            "description": "A timestamp, ISO 8601",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "c943e839-1ded-46df-b704-354d648e6fdf",
+                      "sale_no": "SAL-2027-00006",
+                      "status": "completed",
+                      "client_id": "7037100c-1802-48b8-a686-e210d0adff02",
+                      "plot_id": "1f56daa0-76e5-449c-a609-de4edb9a4b05",
+                      "estate_id": "80defe61-e2ed-4c92-a85e-21ff58b5da7a",
+                      "plan_ref": "TP-PLAN-6M",
+                      "price_kobo": 492480000,
+                      "deposit_kobo": 0,
+                      "paid_kobo": 492480000,
+                      "balance_kobo": 0,
+                      "realtor_ref": null,
+                      "tripay_ref": "TP-SAL-2027-00006",
+                      "created_at": "2026-12-03T07:03:36.268Z"
+                    }
+                  ],
+                  "page": 1,
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sales/{id}": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "summary": "One sale with its instalments and payments",
+        "operationId": "get_sales_id",
+        "description": "**Permission needed:** `sales:read`",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The sale id",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": "c943e839-1ded-46df-b704-354d648e6fdf",
+                    "sale_no": "SAL-2027-00006",
+                    "status": "completed",
+                    "client_id": "7037100c-1802-48b8-a686-e210d0adff02",
+                    "plot_id": "1f56daa0-76e5-449c-a609-de4edb9a4b05",
+                    "estate_id": "80defe61-e2ed-4c92-a85e-21ff58b5da7a",
+                    "plan_ref": "TP-PLAN-6M",
+                    "price_kobo": 492480000,
+                    "deposit_kobo": 0,
+                    "paid_kobo": 492480000,
+                    "balance_kobo": 0,
+                    "realtor_ref": null,
+                    "tripay_ref": "TP-SAL-2027-00006",
+                    "created_at": "2026-12-03T07:03:36.268Z",
+                    "installments": [
+                      {
+                        "seq": 1,
+                        "due_date": "2026-12-03",
+                        "amount_kobo": 82080000,
+                        "paid_kobo": 82080000
+                      }
+                    ],
+                    "payments": [
+                      {
+                        "id": "e1b3…",
+                        "amount_kobo": 82080000,
+                        "status": "confirmed",
+                        "paid_on": "2026-12-03",
+                        "created_at": "2026-12-03T07:05:00.000Z"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input is wrong. The message says which field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a wrong key, a revoked key or an expired key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key does not have the permission this call needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls: 300 a minute for each key. Wait a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/integrations/tripay/webhooks": {
+      "post": {
+        "tags": [
+          "Tri-Pay events into Tri-OP"
+        ],
+        "summary": "Tri-Pay sends a signed event to Tri-OP",
+        "operationId": "post_tripay_webhooks",
+        "description": "Only Tri-Pay uses this. Sign the exact body you send: `x-tripay-signature` is the hex HMAC-SHA256, with the shared secret, of `\"<x-tripay-timestamp>.<raw body>\"`. Requests older than 5 minutes are refused. `event_id` is the idempotency key: a repeat answers `{ \"status\": \"duplicate\" }` with HTTP 200 and changes nothing. A non-2xx answer means retry. Money is whole kobo. Nothing counts as paid until `payment.confirmed`.\n\nEvent types: plan.template.synced, plan.template.removed, estate.prices.synced, plan.published, payment.pending, payment.confirmed, payment.rejected, deposit.confirmed, commission.calculated, commission.approved, associate.created, realtor.stage_changed, ticket.created, realtor.lead_submitted. The `data` for each is in section 8 of the documentation.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "x-tripay-timestamp",
+            "in": "header",
+            "required": true,
+            "description": "Unix seconds now",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-tripay-signature",
+            "in": "header",
+            "required": true,
+            "description": "Hex HMAC-SHA256 of \"<timestamp>.<raw body>\" with the shared secret",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriPayEvent"
+              },
+              "examples": {
+                "payment.confirmed": {
+                  "summary": "payment.confirmed",
+                  "value": {
+                    "event_id": "evt-20261203-0001",
+                    "type": "payment.confirmed",
+                    "company_code": "TRC",
+                    "data": {
+                      "payment_id": "PAY-123",
+                      "sale_ref": "SAL-2027-00007",
+                      "amount_kobo": 162000000,
+                      "receipt_ref": "RCT-9981",
+                      "confirmed_at": "2026-12-03T09:30:00Z"
+                    }
+                  }
+                },
+                "plan.published": {
+                  "summary": "plan.published",
+                  "value": {
+                    "event_id": "evt-20261203-0002",
+                    "type": "plan.published",
+                    "company_code": "TRC",
+                    "data": {
+                      "sale_ref": "SAL-2027-00007",
+                      "installments": [
+                        {
+                          "due_date": "2026-12-03",
+                          "amount_kobo": 162000000
+                        },
+                        {
+                          "due_date": "2027-01-03",
+                          "amount_kobo": 31500000
+                        }
+                      ]
+                    }
+                  }
+                },
+                "estate.prices.synced": {
+                  "summary": "estate.prices.synced",
+                  "value": {
+                    "event_id": "evt-20261203-0003",
+                    "type": "estate.prices.synced",
+                    "company_code": "TRC",
+                    "data": {
+                      "estate_ref": "TP-EST-ACH",
+                      "prices": [
+                        {
+                          "size_sqm": 450,
+                          "price_kobo": 405000000
+                        },
+                        {
+                          "size_sqm": 500,
+                          "price_kobo": 450000000
+                        }
+                      ]
+                    }
+                  }
+                },
+                "plan.template.synced": {
+                  "summary": "plan.template.synced",
+                  "value": {
+                    "event_id": "evt-20261203-0004",
+                    "type": "plan.template.synced",
+                    "company_code": "TRC",
+                    "data": {
+                      "estate_ref": "TP-EST-ACH",
+                      "replace_all": true,
+                      "plans": [
+                        {
+                          "plan_ref": "TP-ACH-12M",
+                          "name": "12-month plan",
+                          "months": 12,
+                          "deposit_pct": 30,
+                          "uplift_pct": 10,
+                          "active": true
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Processed or already processed",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "processed",
+                  "type": "payment.confirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong body or unknown company_code"
+          },
+          "401": {
+            "description": "Bad signature or timestamp too old"
+          },
+          "404": {
+            "description": "Unknown estate_ref"
+          },
+          "409": {
+            "description": "A rule, for example rejecting a confirmed payment"
+          },
+          "422": {
+            "description": "A rule, for example a payment larger than the balance"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Your API key, which starts with triop_live_"
+      },
+      "apiKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "The same API key, in this header instead"
+      }
+    },
+    "schemas": {
+      "InspectionBooking": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Full name, 2 to 200 characters",
+            "minLength": 2,
+            "maxLength": 200
+          },
+          "phone": {
+            "type": "string",
+            "description": "Nigerian number in any usual form (0803…, +234803…)",
+            "minLength": 5,
+            "maxLength": 40
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "location": {
+            "type": "string",
+            "description": "Where the person lives"
+          },
+          "estate_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The estate to inspect. Send this or estate_code"
+          },
+          "estate_code": {
+            "type": "string",
+            "description": "The estate code, for example ACH. Send this or estate_id"
+          },
+          "plot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Plots the person likes. Must belong to the estate"
+          },
+          "preferred_date": {
+            "type": "string",
+            "description": "YYYY-MM-DD, today or later",
+            "format": "date"
+          },
+          "preferred_time": {
+            "type": "string",
+            "description": "HH:MM, 24 hour. Default 10:00",
+            "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+          },
+          "mode": {
+            "type": "string",
+            "description": "Default physical",
+            "enum": [
+              "physical",
+              "virtual"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          },
+          "campaign": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "phone",
+          "preferred_date"
+        ]
+      },
+      "ClientRegistration": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Required"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Required. A phone that already belongs to a client updates that client"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "address": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "alternate_phone": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "male",
+              "female",
+              "other"
+            ]
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date"
+          },
+          "marital_status": {
+            "type": "string"
+          },
+          "nationality": {
+            "type": "string"
+          },
+          "state_of_origin": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": "string"
+          },
+          "employer": {
+            "type": "string"
+          },
+          "nin": {
+            "type": "string",
+            "description": "Exactly 11 digits. Stored encrypted, shown masked",
+            "pattern": "^[0-9]{11}$"
+          },
+          "id_type": {
+            "type": "string"
+          },
+          "id_number": {
+            "type": "string"
+          },
+          "next_of_kin": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "relationship": {
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "address": {
+                "type": "string"
+              }
+            }
+          },
+          "referral_code": {
+            "type": "string",
+            "description": "A realtor referral code. A code that is not valid stops the form (400, field referral_code)"
+          },
+          "signature_name": {
+            "type": "string",
+            "description": "The typed signature"
+          },
+          "terms_accepted": {
+            "type": "boolean"
+          },
+          "inspection_code": {
+            "type": "string",
+            "description": "Ties the client to that inspection, for example INS-K7M2-Q9XA"
+          },
+          "extra": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Any other answers, kept with the record"
+          }
+        },
+        "required": [
+          "name",
+          "phone"
+        ]
+      },
+      "Lead": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Required, at least 2 characters"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "source": {
+            "type": "string",
+            "description": "Default website"
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "budget_kobo": {
+            "type": "integer",
+            "description": "Whole kobo",
+            "minimum": 0
+          },
+          "property_interest": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "ready_for_inspection": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "Send a phone number or an email as well as the name."
+      },
+      "Ticket": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "3 to 200 characters",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "description": "The message, up to 4000 characters"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "payment",
+              "allocation",
+              "site",
+              "complaint",
+              "account",
+              "enquiry"
+            ]
+          },
+          "requester_name": {
+            "type": "string"
+          },
+          "requester_phone": {
+            "type": "string",
+            "description": "A phone that belongs to a client links the ticket to that client"
+          },
+          "requester_email": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "required": [
+          "subject"
+        ]
+      },
+      "RealtorApplication": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "city_state": {
+            "type": "string"
+          },
+          "sales_experience": {
+            "type": "string"
+          },
+          "referred_by": {
+            "type": "string",
+            "description": "The referral code of the realtor who invited them"
+          },
+          "campaign": {
+            "type": "string"
+          },
+          "terms_accepted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Must be true"
+          }
+        },
+        "required": [
+          "name",
+          "phone",
+          "email",
+          "city_state",
+          "terms_accepted"
+        ]
+      },
+      "Purchase": {
+        "type": "object",
+        "properties": {
+          "inspection_code": {
+            "type": "string",
+            "description": "Required"
+          },
+          "plots": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "plot_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "plan_ref": {
+                  "type": "string",
+                  "description": "This plot's own plan"
+                }
+              },
+              "required": [
+                "plot_id"
+              ]
+            }
+          },
+          "plan_ref": {
+            "type": "string",
+            "description": "The default plan for plots that do not name one"
+          },
+          "deposit_kobo": {
+            "type": "integer",
+            "description": "Whole kobo, if it differs from the plan",
+            "minimum": 0
+          },
+          "realtor_ref": {
+            "type": "string",
+            "description": "The realtor who gets the commission"
+          },
+          "external_ref": {
+            "type": "string",
+            "description": "Your own order reference. Kept on the sale"
+          }
+        },
+        "required": [
+          "inspection_code",
+          "plots"
+        ]
+      },
+      "TriPayEvent": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "Unique for this event. It is the idempotency key: a repeat answers {\"status\":\"duplicate\"}"
+          },
+          "type": {
+            "type": "string",
+            "description": "The event type, see the table in the documentation",
+            "enum": [
+              "plan.template.synced",
+              "plan.template.removed",
+              "estate.prices.synced",
+              "plan.published",
+              "payment.pending",
+              "payment.confirmed",
+              "payment.rejected",
+              "deposit.confirmed",
+              "commission.calculated",
+              "commission.approved",
+              "associate.created",
+              "realtor.stage_changed",
+              "ticket.created",
+              "realtor.lead_submitted"
+            ]
+          },
+          "company_code": {
+            "type": "string",
+            "description": "Always TRC"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "event_id",
+          "type",
+          "company_code"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
