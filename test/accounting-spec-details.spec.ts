@@ -251,4 +251,12 @@ describe('Accounting specification details', () => {
     const bad = await c.get(FIN1, `/accounting/payroll-journals/${j.body.id}/bank-file`);
     expect(bad.status).toBe(422); expect(JSON.stringify(bad.body)).toContain('Bayo Two');
   });
+
+  it('does not serve the internal API reference on the site', async () => {
+    for (const path of ['/docs', '/docs/', '/openapi.json']) {
+      const r = await c.http.get(path);
+      expect(r.status).toBe(404);
+      expect(JSON.stringify(r.body) + r.text).not.toMatch(/swagger-ui|"paths"|"openapi":/i);
+    }
+  });
 });

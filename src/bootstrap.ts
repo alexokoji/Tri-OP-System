@@ -30,18 +30,21 @@ export async function createApp(opts: { logger?: boolean; seed?: boolean; startJ
     app.useStaticAssets(web);
   }
 
-  patchNestJsSwagger();
-  const doc = SwaggerModule.createDocument(app, new DocumentBuilder()
-    .setTitle('Tri-OP Management System API')
-    .setDescription('Backend for Triconna Real Estate. Money is in kobo (integer). Dates are ISO 8601.')
-    .setVersion('0.1.0').addBearerAuth().build());
-  // On serverless hosts the Swagger UI assets are loaded from a CDN (static files from node_modules are not bundled there).
-  const cdn = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14';
-  SwaggerModule.setup('docs', app, doc, {
-    jsonDocumentUrl: 'openapi.json',
-    swaggerOptions: { persistAuthorization: true },
-    ...(process.env.VERCEL ? { customCssUrl: `${cdn}/swagger-ui.css`, customJs: [`${cdn}/swagger-ui-bundle.js`, `${cdn}/swagger-ui-standalone-preset.js`] } : {}),
-  });
+  // The interactive API reference lists every internal endpoint, so it is off unless someone turns it on (ENABLE_API_DOCS=true). It is never shown on the live site.
+  if (process.env.ENABLE_API_DOCS === 'true') {
+    patchNestJsSwagger();
+    const doc = SwaggerModule.createDocument(app, new DocumentBuilder()
+      .setTitle('Tri-OP Management System API')
+      .setDescription('Backend for Triconna Real Estate. Money is in kobo (integer). Dates are ISO 8601.')
+      .setVersion('0.1.0').addBearerAuth().build());
+    // On serverless hosts the Swagger UI assets are loaded from a CDN (static files from node_modules are not bundled there).
+    const cdn = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14';
+    SwaggerModule.setup('docs', app, doc, {
+      jsonDocumentUrl: 'openapi.json',
+      swaggerOptions: { persistAuthorization: true },
+      ...(process.env.VERCEL ? { customCssUrl: `${cdn}/swagger-ui.css`, customJs: [`${cdn}/swagger-ui-bundle.js`, `${cdn}/swagger-ui-standalone-preset.js`] } : {}),
+    });
+  }
 
   if (opts.seed && cfg.demoMode) {
     await app.init();
