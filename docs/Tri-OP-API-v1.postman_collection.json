@@ -942,7 +942,7 @@
               "query": [],
               "variable": []
             },
-            "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
+            "description": "Creates the client, or updates the one who already has this phone number. The response always carries the inspection code: the one sent in, the one the person already has, or a new one made now when an inspection block is sent. The code is also texted and emailed. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"address\": \"12 Admiralty Way, Lekki\",\n  \"gender\": \"female\",\n  \"date_of_birth\": \"1990-04-02\",\n  \"nin\": \"12345678901\",\n  \"inspection_code\": \"INS-RBWX-Y6EM\",\n  \"terms_accepted\": true,\n  \"signature_name\": \"Ngozi Eze\",\n  \"next_of_kin\": {\n    \"name\": \"Chidi Eze\",\n    \"relationship\": \"Brother\",\n    \"phone\": \"08039876543\"\n  }\n}",
@@ -982,7 +982,7 @@
                   "query": [],
                   "variable": []
                 },
-                "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
+                "description": "Creates the client, or updates the one who already has this phone number. The response always carries the inspection code: the one sent in, the one the person already has, or a new one made now when an inspection block is sent. The code is also texted and emailed. A referral code that is not valid stops the form and nothing is saved.\n\nPermission needed: clients:write",
                 "body": {
                   "mode": "raw",
                   "raw": "{\n  \"name\": \"Ngozi Eze\",\n  \"phone\": \"08031234567\",\n  \"email\": \"ngozi@example.com\",\n  \"address\": \"12 Admiralty Way, Lekki\",\n  \"gender\": \"female\",\n  \"date_of_birth\": \"1990-04-02\",\n  \"nin\": \"12345678901\",\n  \"inspection_code\": \"INS-RBWX-Y6EM\",\n  \"terms_accepted\": true,\n  \"signature_name\": \"Ngozi Eze\",\n  \"next_of_kin\": {\n    \"name\": \"Chidi Eze\",\n    \"relationship\": \"Brother\",\n    \"phone\": \"08039876543\"\n  }\n}",
@@ -1001,7 +1001,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"created\": true,\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": false,\n      \"terms_signed\": true\n    }\n  }\n}"
+              "body": "{\n  \"data\": {\n    \"id\": \"703ebda0-938c-40d5-a557-5825a8ffe1cc\",\n    \"created\": true,\n    \"inspection_code\": \"INS-RBWX-Y6EM\",\n    \"code_sent\": true,\n    \"inspection\": {\n      \"id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n      \"status\": \"scheduled\",\n      \"estate\": {\n        \"id\": \"3d5a0c1e-7d52-4f0e-9b2a-6a0f1c0b7a11\",\n        \"code\": \"ACH\",\n        \"name\": \"Achievers Court\"\n      },\n      \"scheduled_date\": \"2027-03-12\",\n      \"scheduled_time\": \"10:00\",\n      \"mode\": \"physical\"\n    },\n    \"subscription_id\": \"625f07cf-463d-44fc-a6d9-13f144619533\",\n    \"checkout_url\": null,\n    \"registration\": {\n      \"client_registered\": true,\n      \"identification\": true,\n      \"next_of_kin\": true,\n      \"passport_photo\": false,\n      \"id_document\": false,\n      \"terms_signed\": true\n    }\n  }\n}"
             }
           ]
         },

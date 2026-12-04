@@ -57,7 +57,7 @@ describe('What the website and Tri-Pay send in', () => {
       nin: '98765432109', id_type: 'NIN', next_of_kin: { name: 'Ngozi Web', relationship: 'Mother', phone: '08040003333' }, signature_name: 'Chioma Web', terms_accepted: true, inspection_code: code1 };
     const r = await post(siteKey, '/clients', form);
     expect(r.status).toBe(201); clientId = r.body.data.id;
-    expect(r.body.data).toMatchObject({ created: true, registration: { identification: true, next_of_kin: true, passport_photo: false, id_document: false, terms_signed: true } });
+    expect(r.body.data).toMatchObject({ created: true, inspection_code: code1, subscription_id: expect.any(String), inspection: { status: 'scheduled' }, registration: { identification: true, next_of_kin: true, passport_photo: false, id_document: false, terms_signed: true } });
     let d = (await lookup(code1)).body.data;
     expect(d.person).toMatchObject({ type: 'client', id: clientId, name: 'Chioma Web', address: '9 Aba Road' });
     expect(d.person.profile).toMatchObject({ occupation: 'Nurse', nin_masked: '*******2109' }); expect(JSON.stringify(d)).not.toContain('98765432109');
@@ -73,6 +73,32 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await lookup(code1)).body.data.person.profile.occupation).toBe('Doctor');
     expect((await post(siteKey, '/clients', { name: 'No Code', phone: '08040004444', inspection_code: 'INS-NOPE-NOPE' })).status).toBe(404);
     expect((await post(siteKey, '/clients', { name: 'Bad Nin', phone: '08040004445', nin: '123' })).status).toBe(400);
+  });
+
+  it('sends the inspection code back every time the client form is completed', async () => {
+    const msgs = async (phone: string) => (await c.db.system(`SELECT channel FROM outbound_messages WHERE related_type = 'inspection_code' AND related_id = (SELECT id::text FROM site_inspections WHERE inspection_code = $1)`, [phone])).rows.length;
+    // 1. a form sent with only where and when: the inspection is booked now and the code comes back, texted and emailed
+    const a = await post(siteKey, '/clients', { name: 'Form Only', phone: '08040008001', email: 'form.only@mail.example', inspection: { estate_code: estate.code, preferred_date: future(5), plot_ids: [plots[0].id] } });
+    expect(a.status).toBe(201);
+    expect(a.body.data.inspection_code).toMatch(/^INS-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(a.body.data).toMatchObject({ code_sent: true, inspection: { status: 'scheduled', scheduled_date: future(5), estate: { code: estate.code } } });
+    expect(a.body.data.subscription_id).toBe(a.body.data.inspection.id);
+    expect(await msgs(a.body.data.inspection_code)).toBe(2);
+    const look = (await lookup(a.body.data.inspection_code)).body.data;
+    expect(look.person).toMatchObject({ type: 'client', name: 'Form Only' }); expect(look.chosen_plots.map((p: any) => p.id)).toEqual([plots[0].id]);
+    // sending the form again returns the same code and does not book another inspection
+    const again = await post(siteKey, '/clients', { name: 'Form Only', phone: '08040008001', inspection: { estate_code: other.code, preferred_date: future(6) } });
+    expect(again.body.data.inspection_code).toBe(a.body.data.inspection_code);
+    expect((await c.db.system(`SELECT 1 FROM site_inspections WHERE client_id = $1`, [a.body.data.id])).rows).toHaveLength(1);
+    // 2. someone who booked on the website earlier and then fills the form without quoting the code still gets it
+    const b = await post(siteKey, '/clients', { name: 'Chioma Web', phone: '08040001111' });
+    expect(b.body.data.inspection_code).toMatch(/^INS-/);
+    // 3. nothing to attach and nowhere to book: the field is there, empty, so the website knows
+    const n = await post(siteKey, '/clients', { name: 'Nothing Yet', phone: '08040008002' });
+    expect(n.body.data).toMatchObject({ inspection_code: null, inspection: null, code_sent: false });
+    // a wrong estate or a past date stops the form instead of silently losing the code
+    expect((await post(siteKey, '/clients', { name: 'Bad Estate', phone: '08040008003', inspection: { estate_code: 'NOPE' } })).status).toBe(404);
+    expect((await post(siteKey, '/clients', { name: 'Past Date', phone: '08040008004', inspection: { estate_code: estate.code, preferred_date: '2020-01-01' } })).status).toBe(400);
   });
 
   it('takes a realtor application, once', async () => {

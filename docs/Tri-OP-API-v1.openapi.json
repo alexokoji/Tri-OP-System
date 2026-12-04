@@ -1538,7 +1538,7 @@
         ],
         "summary": "Register a client (the client form)",
         "operationId": "post_clients",
-        "description": "Creates the client, or updates the one who already has this phone number. Send inspection_code to tie the client to that inspection. A referral code that is not valid stops the form and nothing is saved.\n\n**Permission needed:** `clients:write`",
+        "description": "Creates the client, or updates the one who already has this phone number. The response always carries the inspection code: the one sent in, the one the person already has, or a new one made now when an inspection block is sent. The code is also texted and emailed. A referral code that is not valid stops the form and nothing is saved.\n\n**Permission needed:** `clients:write`",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -1560,6 +1560,20 @@
                   "data": {
                     "id": "703ebda0-938c-40d5-a557-5825a8ffe1cc",
                     "created": true,
+                    "inspection_code": "INS-RBWX-Y6EM",
+                    "code_sent": true,
+                    "inspection": {
+                      "id": "625f07cf-463d-44fc-a6d9-13f144619533",
+                      "status": "scheduled",
+                      "estate": {
+                        "id": "3d5a0c1e-7d52-4f0e-9b2a-6a0f1c0b7a11",
+                        "code": "ACH",
+                        "name": "Achievers Court"
+                      },
+                      "scheduled_date": "2027-03-12",
+                      "scheduled_time": "10:00",
+                      "mode": "physical"
+                    },
                     "subscription_id": "625f07cf-463d-44fc-a6d9-13f144619533",
                     "checkout_url": null,
                     "registration": {
@@ -3363,7 +3377,47 @@
           },
           "inspection_code": {
             "type": "string",
-            "description": "Ties the client to that inspection, for example INS-K7M2-Q9XA"
+            "description": "Ties the client to that inspection, for example INS-K7M2-Q9XA. Leave it out and Tri-OP finds the inspection this person already booked"
+          },
+          "inspection": {
+            "type": "object",
+            "properties": {
+              "estate_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "estate_code": {
+                "type": "string",
+                "description": "Send this or estate_id"
+              },
+              "plot_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "preferred_date": {
+                "type": "string",
+                "description": "YYYY-MM-DD. Default today",
+                "format": "date"
+              },
+              "preferred_time": {
+                "type": "string",
+                "description": "HH:MM. Default 10:00"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "physical",
+                  "virtual"
+                ]
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "description": "Where and when they want to inspect. Used only when the person has no inspection yet: Tri-OP books it and makes the code"
           },
           "extra": {
             "type": "object",

@@ -34,6 +34,10 @@ class ClientRegistrationDto extends createZodDto(z.object({
   occupation: short(120), employer: short(160), alternate_phone: short(30), nin: z.string().regex(/^\d{11}$/, 'The NIN is 11 digits').optional(), id_type: short(40), id_number: short(60),
   next_of_kin: nok.optional(), referral_code: short(40), signature_name: short(200), terms_accepted: z.boolean().optional(), inspection_code: short(20),
   extra: z.record(z.any()).optional(),
+  /** Where and when the person wants to inspect. When the form is sent with no inspection yet, Tri-OP books it here and makes the code. */
+  inspection: z.object({ estate_id: z.string().uuid().optional(), estate_code: short(20), plot_ids: z.array(z.string().uuid()).max(20).optional(), preferred_date: date.optional(),
+    preferred_time: z.string().regex(/^[0-2]\d:[0-5]\d$/).optional(), mode: z.enum(['physical', 'virtual']).optional(), notes: short(1000) })
+    .refine((v) => !!v.estate_id || !!v.estate_code, 'Say which estate: estate_id or estate_code').optional(),
 })) {}
 
 class RealtorApplicationDto extends createZodDto(z.object({
@@ -119,12 +123,39 @@ export class PublicApiWritesController {
         id = r!.id; created = true;
         await this.audit.record({ action: 'client.created', entity: 'client', entityId: id, after: { name: dto.name, via: 'api' } });
       }
-      if (ins) {
-        await this.db.query(`UPDATE site_inspections SET client_id = coalesce(client_id, $2) WHERE id = $1`, [ins.id, id]);
-        if (ins.lead_id) await this.db.query(`UPDATE leads SET client_id = coalesce(client_id, $2), last_activity_at = now() WHERE id = $1`, [ins.lead_id, id]);
+      // Every completed form ends with an inspection code: the one they quoted, the one they already have, or a new one made now.
+      let insId: string | null = ins?.id ?? null; let justBooked = false;
+      if (!insId) {
+        const mine: any = await this.db.one(`SELECT i.id FROM site_inspections i LEFT JOIN leads l ON l.id = i.lead_id WHERE i.status <> 'cancelled' AND (i.client_id = $1 OR l.phone_norm = $2) ORDER BY (i.status = 'scheduled') DESC, i.created_at DESC LIMIT 1`, [id, phone]);
+        insId = mine?.id ?? null;
+      }
+      if (!insId && dto.inspection) {
+        const bk = dto.inspection;
+        const estate: any = await this.db.one(`SELECT id FROM estates WHERE ${bk.estate_id ? 'id = $1' : 'upper(code) = upper($1)'}`, [bk.estate_id ?? bk.estate_code]);
+        if (!estate) throw new NotFoundException('Estate not found');
+        let plotIds: string[] = [];
+        if (bk.plot_ids?.length) {
+          plotIds = (await this.db.rows<{ id: string }>(`SELECT id FROM plots WHERE estate_id = $1 AND id = ANY($2::uuid[])`, [estate.id, bk.plot_ids])).map((p) => p.id);
+          if (plotIds.length !== new Set(bk.plot_ids).size) throw new BadRequestException('One of the plots is not in that estate');
+        }
+        const when = bk.preferred_date ?? today();
+        if (when < today()) throw new BadRequestException('Choose a date that has not passed');
+        insId = (await this.inspections.book({ client_id: id, estate_id: estate.id, date: when, time: bk.preferred_time ?? '10:00', notes: bk.notes, mode: bk.mode ?? 'physical', source: 'website', interest_plot_ids: plotIds }, actor)).id; justBooked = true;
+      }
+      let insRow: any = null;
+      if (insId) {
+        const before: any = await this.db.one(`SELECT lead_id, client_id, code_sent_at FROM site_inspections WHERE id = $1`, [insId]);
+        await this.db.query(`UPDATE site_inspections SET client_id = coalesce(client_id, $2) WHERE id = $1`, [insId, id]);
+        if (before?.lead_id) await this.db.query(`UPDATE leads SET client_id = coalesce(client_id, $2), last_activity_at = now() WHERE id = $1`, [before.lead_id, id]);
+        // the code goes out again only if it never went out, or the form brought an email address it was not yet sent to
+        const emailed = dto.email ? await this.db.one(`SELECT 1 FROM outbound_messages WHERE related_type = 'inspection_code' AND related_id = $1 AND channel = 'email'`, [insId]) : true;
+        if (!justBooked && (!before?.code_sent_at || !emailed)) await this.inspections.sendCode(insId);
+        insRow = await this.db.one(`SELECT i.id, i.inspection_code, i.status, i.scheduled_date, i.scheduled_time, i.mode, i.code_sent_at, e.id AS estate_id, e.code AS estate_code, e.name AS estate_name FROM site_inspections i JOIN estates e ON e.id = i.estate_id WHERE i.id = $1`, [insId]);
       }
       const c: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
-      return { data: { id, created, subscription_id: ins?.id ?? null, checkout_url: ins ? InspectionCodesService.checkoutUrl(ins.id) : null, registration: registrationChecklist(c.profile) } };
+      return { data: { id, created, inspection_code: insRow?.inspection_code ?? null, code_sent: !!insRow?.code_sent_at,
+        inspection: insRow ? { id: insRow.id, status: insRow.status, estate: { id: insRow.estate_id, code: insRow.estate_code, name: insRow.estate_name }, scheduled_date: insRow.scheduled_date, scheduled_time: insRow.scheduled_time, mode: insRow.mode } : null,
+        subscription_id: insId, checkout_url: insId ? InspectionCodesService.checkoutUrl(insId) : null, registration: registrationChecklist(c.profile) } };
     }, this.idem(ik));
   }
 

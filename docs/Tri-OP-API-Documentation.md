@@ -393,7 +393,16 @@ Filters: `status`, `estate_id`, `client_id`, `created_since` (a timestamp), `pag
 
 **URL:** `POST https://ops.triconna.com/api/v1/clients`
 
-The client form. Creates the client, or **updates** the one who already has this phone number. Send `inspection_code` to tie the client to that inspection.
+The client form. Creates the client, or **updates** the one who already has this phone number.
+
+**The response always carries the inspection code**, so the website can show it the moment the form is done:
+
+1. If you send `inspection_code`, the client is tied to that inspection and the same code comes back.
+2. If you do not, Tri-OP finds the inspection this person already booked (by phone number) and returns its code.
+3. If they have none yet, send the `inspection` block (estate, optional plots, date, time) and Tri-OP books it now, makes the code and returns it.
+4. If none of these applies, `inspection_code` is `null`: ask the person to book an inspection first.
+
+The code is also texted and emailed to the person, and `code_sent` says whether that went into the queue. Sending the form again returns the same code and never books a second inspection.
 
 | Field | Notes |
 |---|---|
@@ -407,7 +416,8 @@ The client form. Creates the client, or **updates** the one who already has this
 | `next_of_kin` | `{ "name", "relationship", "phone", "email", "address" }` |
 | `referral_code` | a realtor's code. **A code that is not valid stops the form** (`400`, `"field": "referral_code"`, `"is-valid": false`) and nothing is saved |
 | `signature_name`, `terms_accepted` | the typed signature and the acceptance |
-| `inspection_code` | ties the client to that inspection |
+| `inspection_code` | ties the client to that inspection. Optional: without it Tri-OP finds the person's inspection by phone number |
+| `inspection` | `{ "estate_code" or "estate_id", "plot_ids", "preferred_date", "preferred_time", "mode", "notes" }`. Used only when the person has no inspection yet: Tri-OP books it and makes the code. Date defaults to today, time to 10:00 |
 | `extra` | any other answers, kept with the record |
 
 ```json
@@ -415,6 +425,16 @@ The client form. Creates the client, or **updates** the one who already has this
   "data": {
     "id": "703ebda0-…",
     "created": true,
+    "inspection_code": "INS-RBWX-Y6EM",
+    "code_sent": true,
+    "inspection": {
+      "id": "625f07cf-…",
+      "status": "scheduled",
+      "estate": { "id": "3d5a0c1e-…", "code": "ACH", "name": "Achievers Court" },
+      "scheduled_date": "2027-03-12",
+      "scheduled_time": "10:00",
+      "mode": "physical"
+    },
     "subscription_id": "625f07cf-…",
     "checkout_url": null,
     "registration": {
@@ -815,7 +835,7 @@ Tri-OP also calls Tri-Pay **while a person types a referral code**: `GET <the re
 1. **Show properties.** `GET /estates`, `/plots?status=available`, `/estates/{id}/layout`, `/files/{id}`. Keep them current by listening to `plot.status_changed` and `estate.prices_synced`.
 2. **Enquiry.** `POST /tickets` (or `POST /leads`). Show the `ticket_no`.
 3. **Book an inspection.** `POST /inspections`. The code is already on its way to the person by SMS and email; you may show it too.
-4. **Client form.** As the person types a referral code, `GET /referral-codes/{code}`. On submit `POST /clients` with the `inspection_code`, then `POST /clients/{id}/photo` and `/identity-document`.
+4. **Client form.** As the person types a referral code, `GET /referral-codes/{code}`. On submit `POST /clients` (with the `inspection_code` if you have it, or the `inspection` block if they have not booked yet). **Show `data.inspection_code` from the response**: it is always there once the person has an inspection. Then `POST /clients/{id}/photo` and `/identity-document`.
 5. **Realtor page.** `POST /realtors/applications`.
 6. **Make payment.** Ask for the inspection code and hand over to Tri-Pay.
 
