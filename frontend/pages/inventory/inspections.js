@@ -29,7 +29,7 @@ ACT['insp.new'] = async el => {
     { n: 'officer', l: 'Assigned officer', t: 'select', req: true, o: officers.map(u => [u.id, u.name]), v: officers.some(u => u.id === SESS.uid) ? SESS.uid : (fixed && fixed.officer) || '' },
     { n: 'notes', l: 'Notes', t: 'textarea' }], vals: { who, estateId: (fixed && fixed.estateId) || '' }, submit: 'Book inspection', onSubmit: v => {
     const [k, id] = v.who.split(':');
-    apiAct(() => API.post('/inspections', { [k === 'l' ? 'lead_id' : 'client_id']: id, estate_id: v.estateId, date: v.date, time: v.time, officer_id: v.officer || undefined, notes: v.notes || undefined }), { reload: ['inspections', 'leads'], ok: 'Inspection booked. ' + userName(v.officer) + ' has been told.' });
+    apiAct(() => API.post('/inspections', { [k === 'l' ? 'lead_id' : 'client_id']: id, estate_id: v.estateId, date: v.date, time: v.time, officer_id: v.officer || undefined, notes: v.notes || undefined }), { reload: ['inspections', 'leads'], ok: r => 'Inspection booked. Code ' + (r && r.inspection_code ? r.inspection_code + ' has been sent to them. ' : '') + userName(v.officer) + ' has been told.' });
   } });
 };
 function openInsp(id) {
