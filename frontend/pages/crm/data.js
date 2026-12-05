@@ -85,7 +85,7 @@ Object.assign(APPR_COLL, { transfer: 'sales', restructure: 'sales', revocation: 
 if (typeof decideAct === 'function') { const decideAct0 = decideAct; decideAct = function (id, verdict, note, ok) { const a = DB.get('approvals', id); const t = a && a.type; return decideAct0(id, verdict, note, ok).then(r => { if (['transfer', 'restructure', 'revocation'].includes(t)) DB.invalidate(['sales', 'plots', 'estates', 'reservations', 'saleRequests', 'clients']); return r; }); }; }
 
 NEEDS.crm = (parts) => {
-  const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments'];
+  const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments', 'inspections'];
   if (tab === 'client') return base.concat(['tickets', 'commissions', 'approvals', 'docsLog', 'saleRequests', intsColl('client', parts[1])]);
   if (tab === 'sales') return base.concat(['commissions', 'approvals', 'docsLog', 'saleRequests']);
   if (tab === 'targets') return base.concat(['crmTargets']);

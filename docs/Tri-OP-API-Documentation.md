@@ -837,7 +837,18 @@ Tri-OP also calls Tri-Pay **while a person types a referral code**: `GET <the re
 3. **Book an inspection.** `POST /inspections`. The code is already on its way to the person by SMS and email; you may show it too.
 4. **Client form.** As the person types a referral code, `GET /referral-codes/{code}`. On submit `POST /clients` (with the `inspection_code` if you have it, or the `inspection` block if they have not booked yet). **Show `data.inspection_code` from the response**: it is always there once the person has an inspection. Then `POST /clients/{id}/photo` and `/identity-document`.
 5. **Realtor page.** `POST /realtors/applications`.
-6. **Make payment.** Ask for the inspection code and hand over to Tri-Pay.
+6. **Make payment.** Ask for the inspection code, then call `GET /inspection-codes/{code}` and **fill the form from the answer**, so the person only completes what is missing:
+
+   | Form field | Comes from |
+   |---|---|
+   | Full name, phone, email | `data.person.name`, `.phone`, `.email` |
+   | Address | `data.person.address` (clients) or `data.person.location` (leads) |
+   | Title, gender, date of birth, marital status, nationality, state of origin, occupation, employer, alternate phone, next of kin | `data.person.profile.*` (empty until they have filled the client form once) |
+   | Referral code | `data.referral.code` |
+   | Estate and chosen plots | `data.estate`, `data.chosen_plots` |
+   | Is the person allowed to pay yet? | `data.can_proceed_to_payment` (true once the inspection is completed) |
+
+   Tri-OP returns the data; the website's form has to place it in the fields. ID numbers come back masked, so ask for them again. Then hand over to Tri-Pay.
 
 ## 10.2 Tri-Pay
 
