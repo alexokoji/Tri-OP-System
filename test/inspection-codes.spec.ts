@@ -17,6 +17,16 @@ describe('Inspection codes', () => {
   const lookup = (code: string, k = key) => c.http.get(`/api/v1/inspection-codes/${code}`).set('authorization', `Bearer ${k}`);
   const messages = async (id: string) => (await c.db.system(`SELECT channel, to_address, subject, body FROM outbound_messages WHERE related_type = 'inspection_code' AND related_id = $1 ORDER BY channel`, [id])).rows as any[];
 
+  it('lets staff check a code the way the website and Tri-Pay see it', async () => {
+    const lead = (await c.post(SM, '/leads', { name: 'Check Person', phone: '08031230199', email: 'check.person@mail.example' })).body;
+    const ins = (await c.post(SM, '/inspections', { lead_id: lead.id, estate_id: estate.id, date: future(4), time: '09:00' })).body;
+    expect(ins.code_sent_at).toBeTruthy();                       // the booking answer carries the code and when it was sent
+    const r = await c.get(SM, `/inspections/check-code/${ins.inspection_code.toLowerCase()}`);
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({ code: ins.inspection_code, can_proceed_to_payment: false, person: { name: 'Check Person' } });
+    expect((await c.get(SM, '/inspections/check-code/INS-NOPE-NOPE')).status).toBe(404);
+  });
+
   it('gives every inspection its own code and sends it by SMS and email', async () => {
     const lead = (await c.post(SM, '/leads', { name: 'Code Person', phone: '08031230100', email: 'code.person@mail.example', location: 'Lekki' })).body;
     const a = (await c.post(SM, '/inspections', { lead_id: lead.id, estate_id: estate.id, plot_id: plot.id, date: future(3), time: '10:00' })).body;

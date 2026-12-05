@@ -8,6 +8,7 @@ import { Can, CurrentUser } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { InventoryBackground } from './inventory-demo.service';
 import { InspectionsService } from './inspections.service';
+import { InspectionCodesService } from '../workspace/inspection-codes.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates are YYYY-MM-DD');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Times are HH:MM');
@@ -22,7 +23,7 @@ class OutcomeDto extends createZodDto(z.object({ outcome: z.string().min(3, 'Say
 /** INV-09: site inspections. People see the inspections of their scope (their own, their team's, or the company's). */
 @ApiTags('Inspections') @ApiBearerAuth() @Controller('inspections')
 export class InspectionsController {
-  constructor(private db: DbService, private svc: InspectionsService, private policy: PolicyService, private bg: InventoryBackground) {}
+  constructor(private db: DbService, private svc: InspectionsService, private policy: PolicyService, private bg: InventoryBackground, private codes: InspectionCodesService) {}
 
   /** Row filter for the caller's scope: an inspection belongs to its assigned officer and to whoever booked it. */
   private scoped(u: AuthUser, action: string, startIdx: number) {
@@ -57,6 +58,10 @@ export class InspectionsController {
         WHERE ${w.join(' AND ')} ORDER BY i.scheduled_date DESC, i.scheduled_time DESC LIMIT 500`, p);
     return { data: rows };
   }
+
+  /** Checks an inspection code the way the website and Tri-Pay do: who it belongs to, what they chose, and whether they may pay. */
+  @Get('check-code/:code') @Can('inspections', 'view')
+  async checkCode(@Param('code') code: string) { return { data: (await this.codes.lookup(code)).data }; }
 
   @Get(':id') @Can('inspections', 'view')
   async one(@Param('id') id: string, @CurrentUser() u: AuthUser) { await this.owned(u, id, 'view'); return this.svc.get(id); }
