@@ -1,5 +1,5 @@
 import { CxRelationshipService } from '../cx/relationship.service';
-import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Patch, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Patch, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -30,6 +30,10 @@ const plotShape = z.object({
 class PlotDto extends createZodDto(plotShape) {}
 class BulkPlotsDto extends createZodDto(z.object({ plots: z.array(plotShape).min(1).max(500) })) {}
 class PlotPatchDto extends createZodDto(plotShape.partial().extend({ block_id: z.string().uuid().nullable().optional(), survey_number: z.string().nullable().optional(), title_type: z.string().nullable().optional() })) {}
+class EstatePricesDto extends createZodDto(z.object({
+  prices: z.array(z.object({ size_sqm: z.number().positive().max(1e7), price_kobo: z.number().int().min(0).max(1e15) })).min(1).max(30),
+})) {}
+class RemovePlotsDto extends createZodDto(z.object({ plot_ids: z.array(z.string().uuid()).min(1).max(500) })) {}
 class StatusDto extends createZodDto(z.object({ status: PLOT_STATUS, reason: z.string().min(3, 'A reason is required') })) {}
 class ReserveDto extends createZodDto(z.object({
   lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), days: z.number().int().min(1).max(90).optional(),
@@ -127,6 +131,43 @@ export class InventoryController {
   }
 
   /** INV-06: colour-coded grid data: every plot with its status, plus counts per status. */
+  /**
+   * Sets the price for each plot size of an estate from Tri-Op itself (sizes not yet on the list are added). Plots still for sale follow the new price;
+   * plots in a sale keep theirs, and so does every sale.
+   */
+  @Put('estates/:id/prices') @Can('inventory', 'edit')
+  async setPrices(@Param('id') id: string, @Body() dto: EstatePricesDto, @CurrentUser() u: AuthUser) {
+    if (!(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [id]))) throw new NotFoundException('Estate not found');
+    if (new Set(dto.prices.map((p) => p.size_sqm)).size !== dto.prices.length) throw new BadRequestException('A size appears twice');
+    let plotsUpdated = 0; const changes: any[] = [];
+    for (const p of dto.prices) {
+      const before: any = await this.db.one(`SELECT price_kobo FROM estate_prices WHERE estate_id = $1 AND size_sqm = $2`, [id, p.size_sqm]);
+      await this.db.query(
+        `INSERT INTO estate_prices (company_id, estate_id, size_sqm, price_kobo, synced_at) VALUES ($1,$2,$3,$4, now())
+         ON CONFLICT (estate_id, size_sqm) DO UPDATE SET price_kobo = EXCLUDED.price_kobo, synced_at = now()`, [this.db.companyId, id, p.size_sqm, p.price_kobo]);
+      if (!before || Number(before.price_kobo) !== p.price_kobo) changes.push({ size_sqm: p.size_sqm, from: before ? Number(before.price_kobo) : null, to: p.price_kobo });
+      plotsUpdated += (await this.db.query(`UPDATE plots SET price_kobo = $3 WHERE estate_id = $1 AND size_sqm = $2 AND status IN ('available','reserved','withheld') AND price_kobo <> $3`, [id, p.size_sqm, p.price_kobo])).rowCount;
+    }
+    await this.db.query(`UPDATE estates SET prices_synced_at = now() WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'estate.prices_edited', entity: 'estate', entityId: id, meta: { by: u.email, changes, plots_updated: plotsUpdated } });
+    return { estate_id: id, changed: changes.length, plots_updated: plotsUpdated };
+  }
+
+  /** Removes several plots at once (to bring an estate down to the right number). Plots that were used are kept and reported back with the reason. */
+  @Post('estates/:id/plots/remove') @Can('inventory', 'delete')
+  async removePlots(@Param('id') id: string, @Body() dto: RemovePlotsDto) {
+    if (!(await this.db.one(`SELECT 1 FROM estates WHERE id = $1`, [id]))) throw new NotFoundException('Estate not found');
+    const deleted: string[] = []; const kept: { plot_number: string; reason: string }[] = [];
+    for (const pid of dto.plot_ids) {
+      const before = await this.db.one<any>(`SELECT * FROM plots WHERE id = $1 AND estate_id = $2`, [pid, id]);
+      if (!before) continue;
+      const r = await this.db.attempt(() => this.db.query(`DELETE FROM plots WHERE id = $1`, [pid]));
+      if (r.ok) { deleted.push(before.plot_number); await this.audit.record({ action: 'plot.deleted', entity: 'plot', entityId: pid, before }); }
+      else kept.push({ plot_number: before.plot_number, reason: 'has sales, reservations, titles, inspections or status history' });
+    }
+    return { deleted: deleted.length, deleted_plots: deleted, kept };
+  }
+
   @Get('estates/:id/grid') @Can('inventory', 'view')
   async grid(@Param('id') id: string) {
     const plots = await this.db.rows(

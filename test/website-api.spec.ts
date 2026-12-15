@@ -67,6 +67,8 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await up('photo', PNG, 'passport.png')).body.data.registration.passport_photo).toBe(true);
     expect((await up('identity-document', PDF, 'nin.pdf')).body.data.registration.id_document).toBe(true);
     expect((await c.get(SM, `/clients/${clientId}`)).body.profile).toMatchObject({ has_nin: true, nin_doc: { name: 'nin.pdf' } });
+    // everything the website form carried is on the client's record in Tri-OP (the client page shows it)
+    expect((await c.get(SM, `/clients/${clientId}`)).body.profile).toMatchObject({ occupation: 'Nurse', next_of_kin: { name: 'Ngozi Web' }, website_form: { signature_name: 'Chioma Web', terms_accepted: true } });
     // sending the form again updates the same client
     const upd = await post(siteKey, '/clients', { ...form, occupation: 'Doctor' });
     expect(upd.body.data).toMatchObject({ id: clientId, created: false });

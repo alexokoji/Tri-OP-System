@@ -6,6 +6,7 @@ import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { ensureChain } from '../finance/finance.support';
+import { LoansService } from './loans.service';
 import { Sensitive } from './hr.service';
 import { eachDay, isWeekend } from './leave.service';
 
@@ -15,7 +16,7 @@ const PAYROLL_COLUMNS = ['employee_no', 'name', 'department', 'bank_name', 'acco
 /** Payroll inputs for the payroll provider (HR-07). Tri-OP does not run payroll: no tax, pension or payslips. */
 @Injectable()
 export class PayrollService implements OnModuleInit {
-  constructor(private db: DbService, private audit: AuditService, private approvals: ApprovalsService, private notifications: NotificationsService) {}
+  constructor(private db: DbService, private audit: AuditService, private approvals: ApprovalsService, private notifications: NotificationsService, private loans: LoansService) {}
 
   onModuleInit() {
     this.approvals.register('payroll_run', {
@@ -118,6 +119,7 @@ export class PayrollService implements OnModuleInit {
     const run: any = await this.getRun(month);
     if (!run || run.status !== 'approved') throw new ConflictException('Only an approved payroll can be reopened');
     await this.db.query(`UPDATE payroll_runs SET status = 'draft', snapshot = NULL, approved_at = NULL, approval_request_id = NULL, note = $2, updated_at = now() WHERE id = $1`, [run.id, `Reopened: ${reason}`]);
+    await this.loans.reversePayrollRepayments(month);
     await this.audit.record({ action: 'payroll.reopened', entity: 'payroll', entityId: month, meta: { reason, was_exported: !!run.exported_at, by: user.email } });
     return this.inputs(month);
   }
@@ -126,6 +128,7 @@ export class PayrollService implements OnModuleInit {
     const run: any = await this.db.one(`SELECT * FROM payroll_runs WHERE id = $1 FOR UPDATE`, [req.doc_id]);
     if (!run || run.approval_request_id !== req.id) return;
     await this.db.query(`UPDATE payroll_runs SET status = 'approved', approved_at = now(), updated_at = now() WHERE id = $1`, [run.id]);
+    await this.loans.recordPayrollRepayments(run.month, run.snapshot ?? []);
     await this.audit.record({ action: 'payroll.approved', entity: 'payroll', entityId: run.month, meta: { request_id: req.id, total_kobo: run.total_kobo } });
   }
 
@@ -159,6 +162,7 @@ export class PayrollService implements OnModuleInit {
       `SELECT r.employee_id, r.start_date, r.end_date, r.half_day FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
         WHERE r.status = 'approved' AND NOT t.paid AND r.start_date <= $2::date AND r.end_date >= $1::date`, [start, end]);
     const adj = await this.db.rows(`SELECT employee_id, kind, label, amount_kobo FROM payroll_adjustments WHERE month = $1`, [month]);
+    const loanDue = await this.loans.payrollDeductions(month);
     const rows = emps.map((e: any) => {
       const sens = e.ciphertext ? decryptJson<Sensitive>(e.ciphertext) : {};
       const from = e.start_date > start ? e.start_date : start, to = e.end_date && e.end_date < end ? e.end_date : end;
@@ -170,12 +174,13 @@ export class PayrollService implements OnModuleInit {
       const a = att.find((x: any) => x.employee_id === e.id);
       const mine = adj.filter((x: any) => x.employee_id === e.id);
       const allowances = mine.filter((x: any) => x.kind === 'allowance').reduce((n: number, x: any) => n + x.amount_kobo, 0);
-      const deductions = mine.filter((x: any) => x.kind === 'deduction').reduce((n: number, x: any) => n + x.amount_kobo, 0);
+      const loanItems = loanDue.get(e.id) ?? [];
+      const deductions = mine.filter((x: any) => x.kind === 'deduction').reduce((n: number, x: any) => n + x.amount_kobo, 0) + loanItems.reduce((n, x) => n + x.amount_kobo, 0);
       return {
         employee_no: e.employee_no, name: e.full_name, department: e.department, bank_name: sens.bank_name ?? null, account_number: sens.account_number ?? null,
         base_salary_kobo: sens.salary_kobo ?? null, working_days: workingDays, days_present: a?.present ?? 0, late_count: a?.late ?? 0, unpaid_leave_days: unpaidDays,
         allowances_kobo: allowances, deductions_kobo: deductions, allowance_items: mine.filter((x: any) => x.kind === 'allowance').map((x: any) => x.label),
-        deduction_items: mine.filter((x: any) => x.kind === 'deduction').map((x: any) => x.label),
+        deduction_items: mine.filter((x: any) => x.kind === 'deduction').map((x: any) => x.label).concat(loanItems.map((x) => `Staff loan ${x.loan_no}`)), loan_items: loanItems,
       };
     });
     return rows;

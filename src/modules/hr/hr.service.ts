@@ -13,6 +13,7 @@ import { NotificationsService } from '../../platform/notifications/notifications
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { EmploymentService } from './employment.service';
+import { LoansService } from './loans.service';
 
 export interface EmployeeInput {
   full_name: string; personal_email?: string; phone?: string; date_of_birth?: string; gender?: string; address?: string; job_title?: string; grade?: string;
@@ -26,7 +27,7 @@ export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?:
 
 @Injectable()
 export class HrService implements OnModuleInit {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService, private employment: EmploymentService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService, private employment: EmploymentService, private loans: LoansService) {}
 
   onModuleInit() {
     this.approvals.register('employee_removal', { onApproved: (req) => this.applyRemoval(req), onRejected: (req, c) => this.removalDeclined(req, c), onReturned: (req, c) => this.removalDeclined(req, c) });
@@ -408,7 +409,7 @@ export class HrService implements OnModuleInit {
   // ───────── Scheduled work ─────────
 
   /** Document expiry alerts (once each) and switching off the logins of people whose last day has passed. */
-  async runJobs(): Promise<{ expiry_alerts: number; exits_finalised: number; probation_notices: number; probation_overdue: number }> {
+  async runJobs(): Promise<{ expiry_alerts: number; exits_finalised: number; probation_notices: number; probation_overdue: number; loans_overdue: number }> {
     const co = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
     const days = Number(co?.settings?.doc_expiry_alert_days ?? 30);
     const due = await this.db.rows(
@@ -426,6 +427,6 @@ export class HrService implements OnModuleInit {
       if (l.user_id) await this.db.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [l.user_id]);
       await this.audit.record({ action: 'employee.exited', entity: 'employee', entityId: l.id, meta: { login_disabled: !!l.user_id } });
     }
-    return { expiry_alerts: due.length, exits_finalised: leavers.length, ...(await this.employment.runJobs()) };
+    return { expiry_alerts: due.length, exits_finalised: leavers.length, ...(await this.employment.runJobs()), ...(await this.loans.runJobs()) };
   }
 }

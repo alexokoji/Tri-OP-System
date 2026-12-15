@@ -192,7 +192,7 @@ COLL.empdetail = async () => { const id = (ROUTE.parts[2] || EMPD_ID); EMPD_ID =
 NEEDS.hr = (parts) => {
   const tab = parts[0] || 'directory'; const base = ['employees', 'leaves'];
   if (tab === 'employee') { if (EMPD_ID !== parts[1]) DB.invalidate('empdetail'); return base.concat(['empRemoved', 'empdetail', 'vault', 'appraisals']); }
-  const more = { directory: ['vault', 'appraisals', 'empRemoved', 'hrUnlinked'], leave: ['approvals', 'holidays', 'myLeave', 'hrpolicy'].concat(canManageLeave() ? ['leaveTypes'] : []), probation: ['probation', 'hrpolicy'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
+  const more = { directory: ['vault', 'appraisals', 'empRemoved', 'hrUnlinked'], leave: ['approvals', 'holidays', 'myLeave', 'hrpolicy'].concat(canManageLeave() ? ['leaveTypes'] : []), probation: ['probation', 'hrpolicy'], loans: ['loans', 'loanElig', 'loanSettings'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
     announcements: ['announcements', 'acks'], exit: ['exitslips', 'exitexceptions'] }[tab] || [];
   return base.concat(more);
 };

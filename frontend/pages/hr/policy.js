@@ -105,5 +105,20 @@ function admHrPolicy() {
     tile({ cls: 'lime', ic: 'calendar', title: 'Leave types', value: live, unit: live === 1 ? 'in use' : 'in use', sub: types.length > live ? (types.length - live) + ' switched off' : 'Create more any time' }),
     tile({ ic: 'clock', title: 'Probation period', value: p.probation_months || 6, unit: 'months', sub: 'HR is told ' + (p.probation_alert_days || 30) + ' days before it ends' }),
     admDark({ ic: 'shield', title: 'Access follows employment status', sub: 'Probationary, Confirmed and Intern are kept apart from the system role.' }));
-  return kpis + `<div class="stack adm-gap">${statusPolicyCard()}${probationSettingsCard()}</div>${leaveTypesCard()}`;
+  return kpis + `<div class="stack adm-gap">${statusPolicyCard()}${probationSettingsCard()}${loanSettingsCard()}</div>${leaveTypesCard()}`;
 }
+
+/* Management's loan limits: how much, for how long and how much of salary can go on repayment. */
+function loanSettingsCard() {
+  const s = (DB.q('loanSettings') || [])[0]; if (!s) return '';
+  const adm = perm('admin', 'manage_settings');
+  return card('Staff loans', kv([['Most an employee can borrow', s.salary_multiple + ' times their monthly salary'], ['Longest repayment', s.max_months + ' months'], ['Most deducted from salary a month', s.max_deduction_pct + '%'], ['Service needed before applying', s.min_service_months ? s.min_service_months + ' months' : 'None beyond being confirmed'], ['Open loans at once', s.one_at_a_time ? 'One per employee' : 'No limit'], ['Processing time', s.processing_days + ' days'], ['Overdue reminder after', s.overdue_grace_days + ' days past the due date']])
+    + '<p class="small muted" style="margin-top:10px">Which statuses may apply is set in the table above (Staff loans). The employee sees the most they can borrow before applying, and anything over the limits is refused.</p>', { ic: 'coins', acts: adm ? `<button class="btn sm" data-act="loan.settings">${icon('edit', 'sm')} Change</button>` : '' });
+}
+ACT['loan.settings'] = () => {
+  const s = (DB.q('loanSettings') || [])[0]; if (!s) return;
+  openForm({ title: 'Staff loan limits', vals: { m: s.salary_multiple, mo: s.max_months, p: s.max_deduction_pct, sv: s.min_service_months, one: s.one_at_a_time, d: s.processing_days, g: s.overdue_grace_days },
+    fields: [{ n: 'm', l: 'Most borrowed (times monthly salary)', t: 'number', min: 0.5, max: 36, req: true, half: true }, { n: 'mo', l: 'Longest repayment (months)', t: 'number', min: 1, max: 60, req: true, half: true }, { n: 'p', l: 'Most deducted from salary a month (%)', t: 'number', min: 1, max: 100, req: true, half: true }, { n: 'sv', l: 'Months of service needed', t: 'number', min: 0, max: 120, req: true, half: true },
+      { n: 'd', l: 'Processing time (days)', t: 'number', min: 0, max: 60, req: true, half: true }, { n: 'g', l: 'Remind about overdue after (days)', t: 'number', min: 0, max: 60, req: true, half: true }, { n: 'one', l: 'Only one open loan per employee', t: 'check' }],
+    onSubmit: v => { apiAct(() => API.put('/hr/loans/settings', { salary_multiple: +v.m, max_months: Math.round(+v.mo), max_deduction_pct: +v.p, min_service_months: Math.round(+v.sv), processing_days: Math.round(+v.d), overdue_grace_days: Math.round(+v.g), one_at_a_time: !!v.one }), { reload: ['loanSettings'], ok: 'Saved. It applies to new applications.' }); } });
+};

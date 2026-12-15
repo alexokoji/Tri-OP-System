@@ -5,6 +5,7 @@ import { pageOf, today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { InventoryService, TITLE_DOCS } from './inventory.service';
 
+export const DEFAULT_TITLE_TYPES = ['C of O', "Governor's Consent", 'Deed of Assignment', 'Survey plan only'];
 export const TITLE_STATUS = ['pending', 'in_progress', 'issued'] as const;
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates are YYYY-MM-DD').nullable();
 export const titleDocShape = z.object({
@@ -24,6 +25,23 @@ const LABEL: Record<string, (t: string | null) => string> = { survey: () => 'Sur
 @Injectable()
 export class TitlesService {
   constructor(private db: DbService, private audit: AuditService, private inventory: InventoryService) {}
+
+  /** The documentation types an estate or plot can be set to (the Title document list). The company can add its own; these are the starting ones. */
+  async types(): Promise<string[]> {
+    const co: any = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const custom = co?.settings?.title_types;
+    return Array.isArray(custom) && custom.length ? custom.map(String) : [...DEFAULT_TITLE_TYPES];
+  }
+
+  async setTypes(input: string[], by: string) {
+    const clean: string[] = [];
+    for (const t of input.map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!clean.some((c) => c.toLowerCase() === t.toLowerCase())) clean.push(t);
+    if (!clean.length) throw new BadRequestException('Keep at least one documentation type');
+    const before = await this.types();
+    await this.db.query(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1`, [this.db.companyId, JSON.stringify({ title_types: clean })]);
+    await this.audit.record({ action: 'inventory.title_types_changed', entity: 'company', entityId: this.db.companyId, before: { types: before }, after: { types: clean }, meta: { by } });
+    return clean;
+  }
 
   private shape(rows: any[], titleType: string | null) {
     const docs: Record<string, any> = {};

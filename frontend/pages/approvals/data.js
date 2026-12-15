@@ -5,7 +5,7 @@
 /* API document type -> the screen's approval type (labels and detail panels are keyed by these) */
 const APPR_TYPE = { expense_requisition: 'expense', manual_journal: 'journal', leave_request: 'leave' };
 const APPR_DOC = Object.fromEntries(Object.entries(APPR_TYPE).map(([k, v]) => [v, k]));
-Object.assign(APPROVAL_LABEL, { realtor_source_correction: APPROVAL_LABEL.realtor_source_correction || 'Realtor source correction', offline_payment: 'Offline payment confirmation', timesheet: 'Timesheet', attendance_correction: 'Attendance correction', employee_confirmation: 'Employee confirmation', employee_removal: 'Employee removal', leave_request_extended: 'Leave request (line manager, then HR)' });
+Object.assign(APPROVAL_LABEL, { realtor_source_correction: APPROVAL_LABEL.realtor_source_correction || 'Realtor source correction', offline_payment: 'Offline payment confirmation', timesheet: 'Timesheet', attendance_correction: 'Attendance correction', employee_confirmation: 'Employee confirmation', employee_removal: 'Employee removal', employee_loan: 'Staff loan (HR, Finance, Management)', leave_request_extended: 'Leave request (line manager, then HR)' });
 /* the collection each type's record lives in, reloaded after a decision */
 const APPR_COLL = { expense: 'expenses', journal: 'journals', leave: 'leaves', realtor_source_correction: 'realtors', offline_payment: 'payments', timesheet: 'timesheets', attendance_correction: 'attendance' };
 const VERDICT = { approved: 'approve', rejected: 'reject', returned: 'return' };

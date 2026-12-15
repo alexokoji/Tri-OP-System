@@ -133,6 +133,7 @@ function cxClientPage(id) {
     card('Contact', kv([['Phone', v(c.phone)], ['Alternative phone', v(p.alternate_phone)], ['Email', v(c.email)], ['Residential address', v(c.address)], ['Assigned officer', v(userName(c.officer))]]), { ic: 'phone' }),
     card('Identification', kv([['NIN', p.has_nin ? `<code>${esc(p.nin_masked)}</code>` : '<span class="pill mute">Not on record</span>'], [p.id_type || 'Other ID', p.id_number_masked ? `<code>${esc(p.id_number_masked)}</code>` : dash]]) + cxcNinDoc(c, w) + (p.has_nin || p.id_number_masked ? (w ? `<div style="margin-top:12px"><button class="btn sm" data-act="cxc.nin" data-id="${id}">${icon('eye', 'sm')} Show Full NIN</button><span class="small muted" style="margin-left:10px">Each view is recorded in the audit log.</span></div>` : '') : (w ? `<p class="small muted" style="margin-top:10px">Use Edit Client to add the NIN.</p>` : '')), { ic: 'shield' }),
     card('Next of kin', kv([['Full name', v(k.name)], ['Relationship', v(k.relationship)], ['Phone', v(k.phone)], ['Email', v(k.email)], ['Address', v(k.address)]]), { ic: 'users' }),
+    cxcWebsiteForm(p),
     card('Notes', p.notes ? `<p style="white-space:pre-wrap">${esc(p.notes)}</p>` : emptyState('No notes yet.', 'file'), { ic: 'file' }),
     card('Purchases', ss.length ? ss.map(s => lrow({ ic: 'receipt', title: esc(s.no) + ' · ' + esc((s.plotIds || []).map(i => plotLabel(DB.get('plots', i))).join('; ')), sub: fmtDate(s.date) + ' · ' + money(s.paid) + ' of ' + money(s.total), right: spill(s.status), href: '#/crm/sales' })).join('') : emptyState('No purchases yet.', 'estate'), { ic: 'estate' }),
     card('Tickets', tks.length ? tks.slice(0, 10).map(t => lrow({ ic: 'headset', title: esc(t.subject), sub: esc(t.no) + ' · ' + esc(t.category || ''), right: spill(t.status), href: `#/cx/tickets?t=${t.id}` })).join('') : emptyState('No tickets for this client.', 'headset'), { ic: 'headset' })
@@ -177,3 +178,13 @@ ACT['cxc.stmt'] = async el => {
 };
 ACT['cxc.stmtpdf'] = el => rdSave('/cx/clients/' + el.dataset.id + '/statement/pdf', {}, 'statement-of-account.pdf');
 ACT['cxc.stmtmail'] = el => confirmDlg('Email this statement of account to the client as a PDF?', () => { apiAct(() => API.post('/cx/clients/' + el.dataset.id + '/statement/email', {}), { ok: 'Statement queued for the client' }); }, { title: 'Email statement', yes: 'Send' });
+
+/* What the client filled in on the website subscription form: who referred them, the name they signed with, the terms, and any extra answers. Shown only for clients who came through the form. */
+function cxcWebsiteForm(p) {
+  const f = p.website_form, r = p.referral; if (!f && !r) return '';
+  const extra = f && f.extra ? Object.entries(f.extra).filter(([, x]) => x !== '' && x != null).map(([k, x]) => [esc(capWords(String(k).replace(/_/g, ' '))), esc(typeof x === 'object' ? JSON.stringify(x) : String(x))]) : [];
+  const rows = [['Source', 'Website subscription form']];
+  if (r) { rows.push(['Referral code', '<code>' + esc(r.code || '') + '</code>']); if (r.name) rows.push(['Referred by', esc(r.name)]); }
+  if (f) rows.push(['Signed as', f.signature_name ? esc(f.signature_name) : '<span class="muted">Not set</span>'], ['Terms accepted', f.terms_accepted ? spill('Accepted', 'ok') : spill('Not accepted', 'mute')], ['Form date', f.signed_on ? esc(fmtDate(f.signed_on)) : '<span class="muted">Not set</span>']);
+  return card('Website subscription form', kv(rows.concat(extra)), { ic: 'file' });
+}

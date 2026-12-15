@@ -236,6 +236,7 @@ export const DEFAULT_CHAINS = [
   { doc_type: 'realtor_source_correction', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }] },
   { doc_type: 'leave_request', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'leave_request_extended', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }, { name: 'HR', role: 'hr_officer' }] },
+  { doc_type: 'employee_loan', min: 0, max: null, steps: [{ name: 'HR review', role: 'hr_officer' }, { name: 'Finance review', role: 'finance_officer' }, { name: 'Management approval', role: 'company_executive' }] },
   { doc_type: 'employee_confirmation', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'timesheet', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'attendance_correction', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
