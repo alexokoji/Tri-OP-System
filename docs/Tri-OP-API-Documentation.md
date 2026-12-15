@@ -420,6 +420,8 @@ The code is also texted and emailed to the person, and `code_sent` says whether 
 | `inspection` | `{ "estate_code" or "estate_id", "plot_ids", "preferred_date", "preferred_time", "mode", "notes" }`. Used only when the person has no inspection yet: Tri-OP books it and makes the code. Date defaults to today, time to 10:00 |
 | `extra` | any other answers, kept with the record |
 
+When the form is saved, Tri-OP adds these to `extra` itself (read them back in `form.extra` of the inspection-code lookup; do not send them): `plot_1_id`, `plot_1_number`, `plot_1_block`, `plot_1_size_sqm`, `plot_1_price_kobo` (and `plot_2_…` for each further chosen plot), `plots_total_kobo`, `plots_quantity`, `currency` (`NGN`), `referred` (`yes` or `no`, always present) and `referral_code` (only when referred). Prices are in kobo (divide by 100 for naira) and are the plot prices at the moment the form is saved. The plots are the ones sent as `plot_ids` when the inspection is booked (or in `inspection.plot_ids` on the client form); the lookup returns the same plots, with their current prices, in `chosen_plots`.
+
 ```json
 {
   "data": {

@@ -152,6 +152,18 @@ export class PublicApiWritesController {
         if (!justBooked && (!before?.code_sent_at || !emailed)) await this.inspections.sendCode(insId);
         insRow = await this.db.one(`SELECT i.id, i.inspection_code, i.status, i.scheduled_date, i.scheduled_time, i.mode, i.code_sent_at, e.id AS estate_id, e.code AS estate_code, e.name AS estate_name FROM site_inspections i JOIN estates e ON e.id = i.estate_id WHERE i.id = $1`, [insId]);
       }
+      // Tri-OP adds what the website cannot know to the form's extra answers: the price of each chosen plot as it stands now (in kobo), the totals, and whether they were referred.
+      const ch: any = insId ? await this.db.one(`SELECT interest_plot_ids, plot_id FROM site_inspections WHERE id = $1`, [insId]) : null;
+      const order: string[] = [...new Set<string>([...(ch?.interest_plot_ids ?? []), ...(ch?.plot_id ? [ch.plot_id] : [])])];
+      const found: any[] = order.length ? await this.db.rows(`SELECT p.id, p.plot_number, b.name AS block, p.size_sqm::float AS size_sqm, p.price_kobo FROM plots p LEFT JOIN phases_blocks b ON b.id = p.block_id WHERE p.id = ANY($1::uuid[])`, [order]) : [];
+      const chosen = order.map((pid) => found.find((r) => r.id === pid)).filter(Boolean);
+      const extra: Record<string, any> = { ...(dto.extra ?? {}) };
+      for (const k of Object.keys(extra)) if (/^plot_\d+_(id|number|block|size_sqm|price_kobo)$/.test(k) || ['plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k)) delete extra[k];
+      chosen.forEach((pl, i) => { const n = i + 1; extra[`plot_${n}_id`] = pl.id; extra[`plot_${n}_number`] = pl.plot_number; extra[`plot_${n}_block`] = pl.block ?? null; extra[`plot_${n}_size_sqm`] = pl.size_sqm; extra[`plot_${n}_price_kobo`] = Number(pl.price_kobo); });
+      extra.plots_total_kobo = chosen.reduce((t, pl) => t + Number(pl.price_kobo), 0); extra.plots_quantity = chosen.length; extra.currency = 'NGN';
+      extra.referred = referrer ? 'yes' : 'no'; if (referrer) extra.referral_code = dto.referral_code!.trim().toUpperCase();
+      const cur: any = await this.db.one(`SELECT profile FROM clients WHERE id = $1`, [id]);
+      await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(cur?.profile ?? {}), website_form: { ...(cur?.profile?.website_form ?? {}), extra } })]);
       const c: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
       return { data: { id, created, inspection_code: insRow?.inspection_code ?? null, code_sent: !!insRow?.code_sent_at,
         inspection: insRow ? { id: insRow.id, status: insRow.status, estate: { id: insRow.estate_id, code: insRow.estate_code, name: insRow.estate_name }, scheduled_date: insRow.scheduled_date, scheduled_time: insRow.scheduled_time, mode: insRow.mode } : null,

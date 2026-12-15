@@ -182,9 +182,13 @@ ACT['cxc.stmtmail'] = el => confirmDlg('Email this statement of account to the c
 /* What the client filled in on the website subscription form: who referred them, the name they signed with, the terms, and any extra answers. Shown only for clients who came through the form. */
 function cxcWebsiteForm(p) {
   const f = p.website_form, r = p.referral; if (!f && !r) return '';
-  const extra = f && f.extra ? Object.entries(f.extra).filter(([, x]) => x !== '' && x != null).map(([k, x]) => [esc(capWords(String(k).replace(/_/g, ' '))), esc(typeof x === 'object' ? JSON.stringify(x) : String(x))]) : [];
+  const ex = f && f.extra || {}; const plotsN = Number(ex.plots_quantity) || 0;
+  const plotRows = Array.from({ length: plotsN }, (_, i) => { const n = i + 1; return ['Plot ' + n, esc((ex['plot_' + n + '_number'] ? 'Plot ' + ex['plot_' + n + '_number'] : '') + (ex['plot_' + n + '_block'] ? ' · ' + ex['plot_' + n + '_block'] : '') + (ex['plot_' + n + '_size_sqm'] ? ' · ' + ex['plot_' + n + '_size_sqm'] + ' sqm' : '')) + ' · <b>' + money(naira(ex['plot_' + n + '_price_kobo'] || 0)) + '</b>']; });
+  if (plotsN) plotRows.push(['Total of chosen plots', '<b>' + money(naira(ex.plots_total_kobo || 0)) + '</b>']);
+  const tech = k => /^plot_\d+_/.test(k) || ['plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k);
+  const extra = f && f.extra ? Object.entries(f.extra).filter(([k, x]) => !tech(k) && x !== '' && x != null).map(([k, x]) => [esc(capWords(String(k).replace(/_/g, ' '))), esc(typeof x === 'object' ? JSON.stringify(x) : String(x))]) : [];
   const rows = [['Source', 'Website subscription form']];
   if (r) { rows.push(['Referral code', '<code>' + esc(r.code || '') + '</code>']); if (r.name) rows.push(['Referred by', esc(r.name)]); }
-  if (f) rows.push(['Signed as', f.signature_name ? esc(f.signature_name) : '<span class="muted">Not set</span>'], ['Terms accepted', f.terms_accepted ? spill('Accepted', 'ok') : spill('Not accepted', 'mute')], ['Form date', f.signed_on ? esc(fmtDate(f.signed_on)) : '<span class="muted">Not set</span>']);
-  return card('Website subscription form', kv(rows.concat(extra)), { ic: 'file' });
+  if (f && (f.signature_name || f.terms_accepted || f.signed_on)) rows.push(['Signed as', f.signature_name ? esc(f.signature_name) : '<span class="muted">Not set</span>'], ['Terms accepted', f.terms_accepted ? spill('Accepted', 'ok') : spill('Not accepted', 'mute')], ['Form date', f.signed_on ? esc(fmtDate(f.signed_on)) : '<span class="muted">Not set</span>']);
+  return card('Website subscription form', kv(rows.concat(plotRows, extra)), { ic: 'file' });
 }

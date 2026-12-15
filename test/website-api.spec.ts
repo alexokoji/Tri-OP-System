@@ -69,6 +69,11 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await c.get(SM, `/clients/${clientId}`)).body.profile).toMatchObject({ has_nin: true, nin_doc: { name: 'nin.pdf' } });
     // everything the website form carried is on the client's record in Tri-OP (the client page shows it)
     expect((await c.get(SM, `/clients/${clientId}`)).body.profile).toMatchObject({ occupation: 'Nurse', next_of_kin: { name: 'Ngozi Web' }, website_form: { signature_name: 'Chioma Web', terms_accepted: true } });
+    // Tri-OP puts the chosen plots' prices (kobo), the totals and the referral answer into form.extra, so the website and Tri-Pay need not look them up
+    const ex = (await lookup(code1)).body.data.form.extra;
+    expect(ex).toMatchObject({ plots_quantity: 2, currency: 'NGN', referred: 'no', plot_1_id: expect.any(String), plot_1_number: expect.any(String), plot_1_price_kobo: expect.any(Number), plot_2_price_kobo: expect.any(Number) });
+    expect(ex.plots_total_kobo).toBe(ex.plot_1_price_kobo + ex.plot_2_price_kobo); expect(ex.referral_code).toBeUndefined();
+    expect((await lookup(code1)).body.data.chosen_plots.map((x: any) => x.price_kobo).sort()).toEqual([ex.plot_1_price_kobo, ex.plot_2_price_kobo].sort());
     // sending the form again updates the same client
     const upd = await post(siteKey, '/clients', { ...form, occupation: 'Doctor' });
     expect(upd.body.data).toMatchObject({ id: clientId, created: false });
