@@ -356,19 +356,21 @@ export class WhatsappService {
   private async resolve(from: string, companyId?: string | null) {
     const tail = from.replace(/\D/g, '').slice(-9);
     const lim = companyId ?? null;
-    const [clients, realtors, users, recent] = await Promise.all([
+    const [clients, realtors, users, recent, leads] = await Promise.all([
       this.db.system(`SELECT id, company_id, name FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR company_id = $2)`, [from, lim]),
       this.db.system(`SELECT id, company_id, name FROM realtors WHERE phone_norm = $1 AND ($2::uuid IS NULL OR company_id = $2)`, [from, lim]),
       this.db.system(`SELECT id, company_id, full_name AS name FROM users WHERE status = 'active' AND phone IS NOT NULL AND right(regexp_replace(phone, '\\D', '', 'g'), 9) = $1 AND ($2::uuid IS NULL OR company_id = $2)`, [tail, lim]),
       this.db.system(`SELECT company_id FROM outbound_messages WHERE channel = 'whatsapp' AND to_address = $1 AND ($2::uuid IS NULL OR company_id = $2) ORDER BY created_at DESC LIMIT 1`, [from, lim]),
+      this.db.system(`SELECT id, company_id, name, assigned_to, client_id FROM leads WHERE phone_norm = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR company_id = $2) ORDER BY created_at DESC LIMIT 5`, [from, lim]),
     ]);
-    const companies = [recent.rows[0]?.company_id, clients.rows[0]?.company_id, realtors.rows[0]?.company_id, users.rows[0]?.company_id, lim].filter(Boolean) as string[];
+    const companies = [recent.rows[0]?.company_id, clients.rows[0]?.company_id, realtors.rows[0]?.company_id, users.rows[0]?.company_id, leads.rows[0]?.company_id, lim].filter(Boolean) as string[];
     let company = companies[0] as string | undefined;
     if (!company) { const all = (await this.db.system(`SELECT id FROM companies`)).rows; if (all.length === 1) company = all[0].id; }
     if (!company) return null;
     const pick = (rows: any[]) => rows.find((r) => r.company_id === company);
-    const c = pick(clients.rows), r = pick(realtors.rows), u = pick(users.rows);
-    const subject = c ? { type: 'client' as const, id: c.id, name: c.name } : r ? { type: 'realtor' as const, id: r.id, name: r.name } : u ? { type: 'user' as const, id: u.id, name: u.name } : null;
+    const c = pick(clients.rows), r = pick(realtors.rows), u = pick(users.rows), l = pick(leads.rows);
+    // A lead is only used when the number belongs to no client, realtor or staff member.
+    const subject = c ? { type: 'client' as const, id: c.id, name: c.name } : r ? { type: 'realtor' as const, id: r.id, name: r.name } : u ? { type: 'user' as const, id: u.id, name: u.name } : l ? { type: 'lead' as const, id: l.id, name: l.name, assignedTo: l.assigned_to as string | null, clientId: l.client_id as string | null } : null;
     return { company, subject, alsoRealtor: c && r ? r : null };
   }
 
@@ -402,6 +404,10 @@ export class WhatsappService {
         } else if (found.subject?.type === 'client') {
           const it = await this.db.one<{ id: string }>(`INSERT INTO interactions (company_id, client_id, type, summary, direction) VALUES ($1,$2,'whatsapp',$3,'inbound') RETURNING id`, [found.company, found.subject.id, preview(m.body || '[attachment]')]);
           await this.db.query(`UPDATE whatsapp_inbound SET interaction_id = $2 WHERE id = $1`, [ins.id, it!.id]);
+        } else if (found.subject?.type === 'lead') {
+          const it = await this.db.one<{ id: string }>(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, direction) VALUES ($1,$2,$3,'whatsapp',$4,'inbound') RETURNING id`, [found.company, found.subject.id, (found.subject as any).clientId ?? null, preview(m.body || '[attachment]')]);
+          await this.db.query(`UPDATE whatsapp_inbound SET interaction_id = $2 WHERE id = $1`, [ins.id, it!.id]);
+          await this.db.query(`UPDATE leads SET last_activity_at = now() WHERE id = $1`, [found.subject.id]);
         } else if (found.subject?.type === 'realtor') {
           await this.db.query(`UPDATE realtors SET last_activity_at = now() WHERE id = $1`, [found.subject.id]);
         }
@@ -420,8 +426,14 @@ export class WhatsappService {
   }
 
   /** The person who wrote last to them, and the client's officer, hear about the reply. */
-  private async tellTeam(subject: { type: 'client' | 'realtor' | 'user'; id: string }, who: string, body: string) {
+  private async tellTeam(subject: { type: 'client' | 'realtor' | 'user' | 'lead'; id: string; assignedTo?: string | null }, who: string, body: string) {
     const recipients = new Set<string>();
+    if (subject.type === 'lead') {
+      if (subject.assignedTo) recipients.add(subject.assignedTo);
+      else for (const u of await this.db.rows<any>(`SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.key IN ('sales_manager', 'sales_head') AND u.status = 'active'`)) recipients.add(u.id);
+      await this.notifications.notify([...recipients], { type: 'whatsapp.reply', title: `WhatsApp message from lead ${who}`, body: preview(body, 160), link: { lead_id: subject.id } });
+      return;
+    }
     if (subject.type === 'client') {
       const c = await this.db.one<any>(`SELECT assigned_officer_id FROM clients WHERE id = $1`, [subject.id]);
       if (c?.assigned_officer_id) recipients.add(c.assigned_officer_id);
@@ -552,12 +564,12 @@ export class WhatsappService {
     const limit = Math.min(Math.max(parseInt(q.limit ?? '', 10) || 50, 1), 200);
     return this.db.rows(
       `SELECT i.id, i.from_address, i.profile_name, i.body, i.kind, i.handled, i.subject_type, i.subject_id, i.received_at,
-              CASE i.subject_type WHEN 'client' THEN (SELECT name FROM clients WHERE id = i.subject_id) WHEN 'realtor' THEN (SELECT name FROM realtors WHERE id = i.subject_id) WHEN 'user' THEN (SELECT full_name FROM users WHERE id = i.subject_id) END AS subject_name
+              CASE i.subject_type WHEN 'client' THEN (SELECT name FROM clients WHERE id = i.subject_id) WHEN 'realtor' THEN (SELECT name FROM realtors WHERE id = i.subject_id) WHEN 'user' THEN (SELECT full_name FROM users WHERE id = i.subject_id) WHEN 'lead' THEN (SELECT name FROM leads WHERE id = i.subject_id) END AS subject_name
          FROM whatsapp_inbound i WHERE ($1::text IS NULL OR i.handled = $1) ORDER BY i.received_at DESC LIMIT ${limit}`, [q.handled ?? null]);
   }
 
   /** Attaches a reply nobody could be matched to onto a client or realtor, and logs it there. */
-  async assignInbound(user: AuthUser, id: string, to: { client_id?: string; realtor_id?: string }) {
+  async assignInbound(user: AuthUser, id: string, to: { client_id?: string; realtor_id?: string; lead_id?: string }) {
     const m = await this.db.one<any>(`SELECT * FROM whatsapp_inbound WHERE id = $1`, [id]);
     if (!m) throw new NotFoundException('Message not found');
     if (m.handled !== 'unmatched') throw new ConflictException('That message is already on a record');
@@ -571,8 +583,14 @@ export class WhatsappService {
       if (!r) throw new NotFoundException('Realtor not found');
       await this.db.query(`UPDATE whatsapp_inbound SET subject_type = 'realtor', subject_id = $2, handled = 'logged' WHERE id = $1`, [id, r.id]);
       await this.db.query(`UPDATE realtors SET last_activity_at = now() WHERE id = $1`, [r.id]);
-    } else throw new BadRequestException('Give a client_id or a realtor_id');
-    await this.audit.record({ action: 'whatsapp.reply_assigned', entity: to.client_id ? 'client' : 'realtor', entityId: to.client_id ?? to.realtor_id, meta: { message_id: id } });
+    } else if (to.lead_id) {
+      const l = await this.db.one<any>(`SELECT id, client_id FROM leads WHERE id = $1 AND deleted_at IS NULL`, [to.lead_id]);
+      if (!l) throw new NotFoundException('Lead not found');
+      const it = await this.db.one<{ id: string }>(`INSERT INTO interactions (company_id, lead_id, client_id, type, summary, actor_id, direction, at) VALUES ($1,$2,$3,'whatsapp',$4,$5,'inbound',$6) RETURNING id`, [this.db.companyId, l.id, l.client_id ?? null, preview(m.body || '[attachment]'), user.id, m.received_at]);
+      await this.db.query(`UPDATE whatsapp_inbound SET subject_type = 'lead', subject_id = $2, handled = 'logged', interaction_id = $3 WHERE id = $1`, [id, l.id, it!.id]);
+      await this.db.query(`UPDATE leads SET last_activity_at = now() WHERE id = $1`, [l.id]);
+    } else throw new BadRequestException('Give a client_id, a realtor_id or a lead_id');
+    await this.audit.record({ action: 'whatsapp.reply_assigned', entity: to.client_id ? 'client' : to.lead_id ? 'lead' : 'realtor', entityId: to.client_id ?? to.lead_id ?? to.realtor_id, meta: { message_id: id } });
     return { assigned: true };
   }
 

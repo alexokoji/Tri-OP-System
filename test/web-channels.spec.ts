@@ -362,6 +362,32 @@ describe('Channels: WhatsApp', () => {
     });
   });
 
+  describe('Leads', () => {
+    it('puts a message from a lead on that lead, tells the officer, and still keeps strangers in the inbox', async () => {
+      const phone = nextPhone();
+      const lead = (await c.post(S1, '/leads', { name: 'Form Lead', phone, source: 'website' })).body;
+      expect(lead.id).toBeTruthy();
+      const hook = await metaHook(inboundFrom(norm(phone), 'Hello, I just filled the form for Achievers Estate'));
+      expect(hook.status).toBe(200);
+      const one = (await c.get(ADMIN, `/leads/${lead.id}`)).body;
+      expect(one.interactions[0]).toMatchObject({ type: 'whatsapp', direction: 'inbound' });
+      expect(one.interactions[0].summary).toContain('Achievers Estate');
+      const row = (await raw(`SELECT subject_type, handled FROM whatsapp_inbound WHERE from_address = $1`, [norm(phone)]))[0];
+      expect(row).toMatchObject({ subject_type: 'lead', handled: 'logged' });
+      if (lead.assigned_to) {
+        const note = await raw(`SELECT title FROM notifications WHERE user_id = $1 AND type = 'whatsapp.reply' ORDER BY created_at DESC LIMIT 1`, [lead.assigned_to]);
+        expect(note[0]?.title).toContain('Form Lead');
+      }
+      // a number that is in no list is still kept for staff to place, and can be put on a lead by hand
+      const stranger = '+2348090007777';
+      await metaHook(inboundFrom(stranger, 'Hi, who is this?'));
+      const m = (await c.get(ADMIN, '/admin/channels/whatsapp/inbound?handled=unmatched')).body.data.find((x: any) => x.from_address === stranger);
+      expect(m).toBeTruthy();
+      expect((await c.post(ADMIN, `/admin/channels/whatsapp/inbound/${m.id}/assign`, { lead_id: lead.id })).body.assigned).toBe(true);
+      expect((await c.get(ADMIN, `/leads/${lead.id}`)).body.interactions.filter((i: any) => i.type === 'whatsapp')).toHaveLength(2);
+    });
+  });
+
   describe('Realtors (RLT-07)', () => {
     const newRealtor = async (name: string) => { const phone = nextPhone(); const r = await c.post(TARP, '/realtors', { name, phone }); expect(r.status).toBe(201); return { id: r.body.id as string, phone: norm(phone) }; };
 

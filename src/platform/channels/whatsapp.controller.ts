@@ -23,7 +23,7 @@ class TemplateDto extends createZodDto(z.object({ title: z.string().min(2).max(8
 class TemplatePatchDto extends createZodDto(z.object({ title: z.string().min(2).max(80), category, body: z.string().min(1).max(1024), examples: z.record(z.string().max(64), z.string().max(200)) }).partial()) {}
 class DecisionDto extends createZodDto(z.object({ status: z.enum(['approved', 'rejected', 'disabled']), reason: z.string().max(300).optional(), provider_template_id: z.string().max(200).optional() })) {}
 class OptoutDto extends createZodDto(z.object({ address: z.string().min(5).max(40) })) {}
-class AssignDto extends createZodDto(z.object({ client_id: uuid.optional(), realtor_id: uuid.optional() })) {}
+class AssignDto extends createZodDto(z.object({ client_id: uuid.optional(), realtor_id: uuid.optional(), lead_id: uuid.optional() })) {}
 class SimulateDto extends createZodDto(z.object({ from: z.string().max(40).optional(), text: z.string().max(1000).optional(), message_id: uuid.optional(), status: z.enum(['delivered', 'read', 'failed']).optional() })) {}
 
 /** In demo mode and tests (the memory and log drivers) the webhooks use these stand-in secrets, so they can be exercised without a real account. */

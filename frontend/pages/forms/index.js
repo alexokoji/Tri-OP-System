@@ -112,9 +112,23 @@ function frmBuilder(id) {
   return sgPage('forms', pageHead({ title: esc(f.title), sub: `${FORM_MODULES[f.module]} · ${spill(stL, stT)}`, acts: `<a class="btn" href="#/forms/${id}/responses">${icon('inbox', 'sm')} Responses (${f.count})</a><button class="btn" data-act="frm.preview" data-id="${id}">${icon('eye', 'sm')} Preview</button>${status}` }) + frmTabs(f, 'build')
     + `<div class="grid g21" style="align-items:start"><div class="stack">${card('Questions', (rows || emptyState('No questions yet. Add the first one below.', 'file')) + adders, { ic: 'edit' })}</div>
     <div class="stack">${card('Form Link', share, { ic: 'share' })}
+    ${frmEmbedCard(f)}
     ${card('Settings', kv([['Name', esc(f.title)], ['Area', esc(FORM_MODULES[f.module])], ['Description', esc(f.desc || '—')], ['Button says', esc(set.submit_label || 'Submit')], ['After sending', esc(set.success_message || 'Thank you. We have received your response.')], ['Each response', esc((FORM_ACTIONS.find(a => a[0] === (set.action || 'none')) || [])[1])], ['Tell', esc(notify || 'The person who built it')]]), { ic: 'settings', acts: w ? `<button class="btn sm" data-act="frm.settings" data-id="${id}">${icon('edit', 'sm')} Change</button>` : '' })}
     ${frmAfterCard(f, w)}
     ${w ? card('Danger Zone', `<div class="row wrap"><button class="btn" data-act="frm.dup" data-id="${id}">${icon('layers', 'sm')} Duplicate Form</button><button class="btn" data-act="frm.del" data-id="${id}">${icon('trash', 'sm')} Delete Form</button></div><p class="small muted" style="margin-top:8px">Deleting a form closes its link. Its responses are kept.</p>`, { ic: 'shield' }) : ''}</div></div>`);
+}
+
+/* ---------- put the form on any web page: a code to copy and paste, or a frame for pages that do not allow scripts ---------- */
+function frmEmbedCard(f) {
+  if (f.status !== 'published') return card('Put This Form On A Website', '<p class="small muted">Publish the form first. Then this shows a code you can copy and paste into any web page.</p>', { ic: 'share' });
+  const base = API_BASE; const title = String(f.title).replace(/["<>&]/g, '');
+  const script = '<div data-triop-form="' + f.slug + '"></div>\n<script src="' + base + '/embed/triop-form.js" async></script>';
+  const frame = '<iframe src="' + base + '/embed/form.html?f=' + f.slug + '" style="width:100%;height:800px;border:0" title="' + title + '"></iframe>';
+  return card('Put This Form On A Website', `<p class="small muted" style="margin-bottom:8px">Copy this code and paste it into the page where the form should appear. The form shows there, and what people send arrives here in Responses${f.settings.action === 'crm_lead' ? ' and as a lead in Sales & CRM' : f.settings.action === 'cx_ticket' ? ' and as a ticket in Customer Experience' : ''}.</p>
+    <div class="codebox" style="white-space:pre-wrap;word-break:break-all;user-select:all">${esc(script)}</div>
+    <div class="row wrap" style="margin-top:10px"><button class="btn primary" data-act="copy" data-t="${esc(script)}">${icon('copy', 'sm')} Copy Code</button><a class="btn" href="${esc(base + '/embed/form.html?f=' + f.slug)}" target="_blank" rel="noopener">${icon('eye', 'sm')} Try It On A Blank Page</a></div>
+    <details style="margin-top:12px"><summary class="small" style="cursor:pointer">The page does not allow scripts? Use a frame instead</summary><div class="codebox" style="white-space:pre-wrap;word-break:break-all;user-select:all;margin-top:8px">${esc(frame)}</div><div class="row wrap" style="margin-top:8px"><button class="btn sm" data-act="copy" data-t="${esc(frame)}">${icon('copy', 'sm')} Copy Frame Code</button></div></details>
+    <p class="small muted" style="margin-top:10px">Colours: the form uses the page's own font. To change the button colour, set <code>--triop-accent</code> in the page's CSS.</p>`, { ic: 'share' });
 }
 
 /* ---------- after sending: where people go next, and the Meta Pixel ---------- */
@@ -127,12 +141,12 @@ function frmAfterCard(f, w) {
     ['Depending on the answer', rules.length ? rules.length + (rules.length === 1 ? ' rule' : ' rules') : 'No rules'],
     ['Meta Pixel', px ? esc(px) + ' · ' + esc(set.meta_pixel.event || 'Lead') : 'Off'],
   ]) + (ruleRows ? `<div style="margin-top:6px">${ruleRows}</div>` : '') + (w ? `<div class="row wrap" style="margin-top:10px"><button class="btn sm" data-act="frm.redirect" data-id="${f.id}">${icon('arrowur', 'sm')} Redirect</button><button class="btn sm" data-act="frm.rule.add" data-id="${f.id}">${icon('plus', 'sm')} Answer Rule</button><button class="btn sm" data-act="frm.pixel" data-id="${f.id}">${icon('target', 'sm')} Meta Pixel</button></div>` : '')
-    + '<p class="small muted" style="margin-top:8px">A redirect is optional. Use it to open a WhatsApp group, a booking page or a file once someone has sent the form.</p>', { ic: 'arrowur' });
+    + '<p class="small muted" style="margin-top:8px">A redirect is optional. Use it to open a WhatsApp chat with us or a group, a booking page or a file once someone has sent the form.</p>', { ic: 'arrowur' });
 }
 /* A link or a file, as chosen in the redirect forms below. The file is uploaded when the form is saved. */
 const frmTargetFields = (pre, cur) => [
   { n: pre + 'type', l: 'Send them to', t: 'select', blank: false, o: [['url', 'A web link (for example a WhatsApp group)'], ['file', 'A file (opens a PDF or picture)']] },
-  { n: pre + 'url', l: 'Web address', ph: 'https://chat.whatsapp.com/…', show: v => (v[pre + 'type'] || 'url') === 'url' },
+  { n: pre + 'url', l: 'Web address', ph: 'https://wa.me/234XXXXXXXXXX?text=Hello%20Triconna', hint: 'To start a WhatsApp chat with us use https://wa.me/ then our number with 234 and no + or spaces, then ?text= and the first message (spaces written as %20). A WhatsApp group link also works.', show: v => (v[pre + 'type'] || 'url') === 'url' },
   { n: pre + 'file', l: 'File', t: 'file', max: 8000000, accept: '.pdf,image/*,.doc,.docx', hint: cur && cur.file_name ? 'Current file: ' + esc(cur.file_name) + '. Choose another to replace it.' : 'PDF, picture or document, up to 8 MB.', show: v => v[pre + 'type'] === 'file' },
 ];
 async function frmTargetOut(v, pre, cur) {

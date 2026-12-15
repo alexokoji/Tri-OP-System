@@ -101,6 +101,19 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await post(siteKey, '/clients', { name: 'Past Date', phone: '08040008004', inspection: { estate_code: estate.code, preferred_date: '2020-01-01' } })).status).toBe(400);
   });
 
+  it('serves the form embed script and frame page to any website, and a published form can be sent from another origin', async () => {
+    const js = await c.http.get('/embed/triop-form.js');
+    expect(js.status).toBe(200); expect(js.headers['content-type']).toContain('javascript'); expect(js.text).toContain('data-triop-form');
+    expect((await c.http.get('/embed/form.html')).status).toBe(200);
+    const f = (await c.post(ADMIN, '/forms', { title: 'Embed Enquiry', module: 'crm', fields: [
+      { id: 'full_name', type: 'text', label: 'Full name', required: true, map: 'name' }, { id: 'phone_no', type: 'phone', label: 'Phone', required: true, map: 'phone' }], settings: { action: 'crm_lead' } })).body;
+    await c.patch(ADMIN, `/forms/${f.id}`, { status: 'published' });
+    const r = await c.http.post(`/public/forms/${f.slug}/submit`).set('origin', 'https://estate.example.com').send({ answers: { full_name: 'Embed Person', phone_no: '08040009999' } });
+    expect(r.status).toBe(201); expect(r.headers['access-control-allow-origin']).toBe('https://estate.example.com');
+    const lead = (await c.get(SM, '/leads?q=Embed%20Person')).body.data;
+    expect(lead).toHaveLength(1); expect(lead[0]).toMatchObject({ source: 'website', campaign: 'Embed Enquiry' });
+  });
+
   it('takes a realtor application, once', async () => {
     const app = { name: 'Tunde Aspirant', phone: '08040005555', email: 'tunde.asp@mail.example', city_state: 'Port Harcourt, Rivers', sales_experience: '1 to 3 years', terms_accepted: true };
     expect((await post(siteKey, '/realtors/applications', { ...app, terms_accepted: false })).status).toBe(400);
