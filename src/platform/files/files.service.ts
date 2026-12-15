@@ -129,15 +129,22 @@ export class FilesService {
     return { deleted: true };
   }
 
+  /** Deletes the files kept with one record that are not in the list to keep (a form's old banner after a new one is chosen). */
+  async removeOwned(ownerType: string, ownerId: string, keepIds: string[]) {
+    const old = await this.db.rows<{ id: string; storage_key: string }>(`SELECT id, storage_key FROM files WHERE owner_type = $1 AND owner_id = $2 AND NOT (id = ANY($3::uuid[]))`, [ownerType, ownerId, keepIds]);
+    for (const f of old) { await this.db.query(`DELETE FROM files WHERE id = $1`, [f.id]); await this.storage.provider.delete(f.storage_key).catch(() => undefined); }
+    return old.length;
+  }
+
   async usage() {
     const total = await this.db.one(`SELECT count(*)::int AS files, coalesce(sum(size_bytes), 0)::bigint AS bytes, count(*) FILTER (WHERE owner_type IS NULL)::int AS unattached FROM files`);
     const byOwner = await this.db.rows(`SELECT coalesce(owner_type, 'unattached') AS owner_type, count(*)::int AS files, coalesce(sum(size_bytes), 0)::bigint AS bytes FROM files GROUP BY 1 ORDER BY 3 DESC`);
     return { driver: this.storage.provider.name, files: total!.files, bytes: Number(total!.bytes), unattached: total!.unattached, by_owner: byOwner.map((r: any) => ({ ...r, bytes: Number(r.bytes) })), max_upload_bytes: cfg.maxUploadBytes };
   }
 
-  /** Files nobody took within a day are deleted. */
+  /** Files nobody took within a day are deleted (including files a form visitor uploaded but never sent). */
   async runJobs(): Promise<{ purged: number }> {
-    const old = await this.db.rows<{ id: string; storage_key: string }>(`SELECT id, storage_key FROM files WHERE owner_type IS NULL AND created_at < now() - interval '24 hours' LIMIT 500`);
+    const old = await this.db.rows<{ id: string; storage_key: string }>(`SELECT id, storage_key FROM files WHERE (owner_type IS NULL OR owner_type = 'form_upload') AND created_at < now() - interval '24 hours' LIMIT 500`);
     for (const f of old) {
       await this.db.query(`DELETE FROM files WHERE id = $1`, [f.id]);
       await this.storage.provider.delete(f.storage_key).catch(() => undefined);

@@ -19,7 +19,7 @@ describe('Form builder', () => {
     expect((await c.post(SM, '/forms', { title: 'Wrong map', module: 'crm', settings: { action: 'none' }, fields: [F('a', 'text', 'A', { map: 'name' })] })).status).toBe(400);
     const f = (await c.post(SM, '/forms', { title: 'Site visit booking', module: 'crm', fields: [F('who', 'text', 'Your name', { required: true })] })).body;
     expect(f).toMatchObject({ title: 'Site visit booking', module: 'crm', status: 'draft', submission_count: 0 });
-    expect(f.slug).toMatch(/^[0-9a-f]{12}$/);
+    expect(f.slug).toBe('site-visit-booking');
     expect((await pub(f.slug)).status).toBe(404);                                                          // a draft has no public page
     expect((await send(f.slug, { who: 'x' })).status).toBe(404);
     expect((await c.get(SM, '/forms?module=crm')).body.data.map((x: any) => x.id)).toContain(f.id);
