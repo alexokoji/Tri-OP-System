@@ -133,9 +133,12 @@ describe('HR and administration', () => {
     const mon = nth(Y, 3, 1), req = (who: string, start: Date, end: Date, extra: object = {}) =>
       c.post(who, '/hr/leave/requests', { leave_type: 'annual', start_date: iso(start), end_date: iso(end), ...extra });
 
+    let seededUsed = 0;
     it('shows balances from the leave types', async () => {
       const b = (await c.get('sales2@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances;
-      expect(b.find((x: any) => x.key === 'annual')).toMatchObject({ entitlement: 20, used: 0, pending: 0, remaining: 20 });
+      // The seeded approved leave can fall in this year when the suite runs near the year end, so compare against what is seeded
+      const annual = b.find((x: any) => x.key === 'annual'); seededUsed = annual.used;
+      expect(annual).toMatchObject({ entitlement: 20, pending: 0, remaining: 20 - seededUsed });
       expect(b.find((x: any) => x.key === 'unpaid').remaining).toBeNull();
     });
 
@@ -159,7 +162,7 @@ describe('HR and administration', () => {
       const long = await req('sales2@triconna.demo', nth(Y, 8, 1), plus(nth(Y, 8, 1), 40));       // ~29 working days against 20 - 2 pending
       expect(long.status).toBe(422);
       expect(long.body.message).toMatch(/Not enough annual leave/);
-      expect((await c.get('sales2@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual')).toMatchObject({ pending: 2, remaining: 18 });
+      expect((await c.get('sales2@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual')).toMatchObject({ pending: 2, remaining: 18 - seededUsed });
       await c.post('sales2@triconna.demo', `/hr/leave/requests/${first.body.id}/cancel`);
     });
 

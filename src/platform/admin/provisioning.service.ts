@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { DbService } from '../../db/db.service';
 import { DEFAULT_REPORT_TEMPLATES } from '../../modules/reporting/defaults';
 import { DEFAULT_KPI_ASSIGNMENTS, DEFAULT_KPIS } from '../../modules/performance/providers';
-import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_CHECKLISTS, DEFAULT_LEAVE_TYPES, DEFAULT_SLA, DEFAULT_TICKET_CATEGORIES, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
+import { DEFAULT_ACCOUNTS, DEFAULT_CHAINS, DEFAULT_CHECKLISTS, DEFAULT_LEAVE_TYPES, CONFIRMED_ONLY_LEAVE, DEFAULT_SLA, DEFAULT_TICKET_CATEGORIES, DEFAULT_PIPELINE, DEFAULT_POSTING_RULES, DEFAULT_ROLES, MODULES } from '../rbac/catalog';
 
 /**
  * Sets up everything a new company needs (roles, pipeline, chart of accounts, posting rules, approval chains,
@@ -77,7 +77,8 @@ export class ProvisioningService {
       }
     }
     for (const [key, name, days, paid] of DEFAULT_LEAVE_TYPES) {
-      await this.db.query(`INSERT INTO leave_types (company_id, key, name, days_per_year, paid) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, key, name, days, paid]);
+      await this.db.query(`INSERT INTO leave_types (company_id, key, name, days_per_year, paid, eligible_statuses) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+        [cid, key, name, days, paid, CONFIRMED_ONLY_LEAVE.includes(key) ? ['confirmed'] : ['probationary', 'confirmed', 'intern']]);
     }
     for (const [key, name, priority, role] of DEFAULT_TICKET_CATEGORIES) {
       await this.db.query(`INSERT INTO ticket_categories (company_id, key, name, default_priority, owner_role) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [cid, key, name, priority, role]);

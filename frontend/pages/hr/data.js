@@ -2,6 +2,8 @@
 /* hr: loaders for this module's data (COLL), what each route needs (NEEDS) and API-backed actions. */
 
 const HR_STATUS = { active: 'Active', exiting: 'Exiting', exited: 'Exited' };
+const EMP_STATUS = { probationary: 'Probationary', confirmed: 'Confirmed', intern: 'Intern' };
+const EMP_STATUS_TONE = { probationary: 'warn', confirmed: 'ok', intern: 'info' };
 const VAULT_TYPE = { contract: 'Employment contract', id: 'National ID', guarantor_form: 'Guarantor form', certificate: 'Certificate', offer_letter: 'Offer letter', other: 'Other' };
 const VAULT_TYPE_OUT = Object.fromEntries(Object.entries(VAULT_TYPE).map(([k, v]) => [v, k]));
 const LEAVE_KEY = {};          // screen leave type ('Annual') -> API key ('annual'); filled from /hr/leave/types
@@ -19,7 +21,7 @@ COLL.employees = async () => {
   const out = rows.map(e => ({
     id: e.id, no: e.employee_no, userId: e.user_id || '', name: e.full_name, title: e.job_title || '', dept: e.department || '', deptId: e.department_id || '',
     manager: (e.line_manager_id && uidOf[e.line_manager_id]) || '', managerEmp: e.line_manager_id || '', grade: e.grade || '', start: day(e.start_date), end: day(e.end_date),
-    status: HR_STATUS[e.status] || capWords(e.status), phone: e.phone || '', email: e.personal_email || userById(e.user_id)?.email || '',
+    status: HR_STATUS[e.status] || capWords(e.status), empStatus: e.employment_status || 'confirmed', probEnd: day(e.probation_end), probMonths: e.probation_months || '', confirmedOn: day(e.confirmed_on), phone: e.phone || '', email: e.personal_email || userById(e.user_id)?.email || '',
     leaveAllow: Number(e.annual_entitlement ?? 0), leaveTaken: Number(e.annual_used || 0), checklist: e.checklist || null, emergency: null, disciplinary: null, photo: e.photo_file_id || '', removalRequest: e.removal_request_id || '',
   }));
   const seen = new Set(out.map(e => e.id));
@@ -45,6 +47,10 @@ async function loadEmployeeDetail(id) {
       dob: day(d.date_of_birth), gender: d.gender || '', address: d.address || '', empType: d.employment_type || 'full_time', workLoc: d.work_location || '', no: d.employee_no || '', prof: pr, photo: pr.photo_file_id || '', loaded: true, reports: d.direct_reports || [] });
     EMP_PROF_KEYS.forEach(k => { x['p_' + k] = pr[k] || ''; }); EMP_KIN_KEYS.forEach(k => { x['k_' + k] = nk[k] || ''; });
     if (d.personal_email) x.email = d.personal_email;
+  }
+  if (d) {                                                                // each leave type's balance for this person, and their probation record (HR)
+    const [lb, pr] = await Promise.all([API.maybe('/hr/leave/balance', { employee_id: id }), perm('hr', 'edit') ? API.maybe('/hr/employees/' + id + '/probation') : null]);
+    x.leaveBal = lb ? lb.balances : null; x.prob = pr;
   }
   if (hrSens() && d) {
     const [s, disc] = await Promise.all([API.maybe('/hr/employees/' + id + '/sensitive'), API.list('/hr/employees/' + id + '/disciplinary')]);
@@ -99,6 +105,19 @@ COLL.leaves = async () => {
   }));
 };
 COLL.holidays = async () => { const y = Number(today().slice(0, 4)); const [a, b] = await Promise.all([API.list('/hr/holidays', { year: y }), API.list('/hr/holidays', { year: y + 1 })]); return a.concat(b).map(h => ({ id: h.id, date: day(h.holiday_date), name: h.name })); };
+/* Leave types with their policy (everyone sees the active ones; HR and administrators also see the ones switched off). */
+COLL.leaveTypes = async () => (await API.list('/hr/leave/types', canManageLeave() ? { all: 'true' } : {})).map(t => ({
+  id: t.id, key: t.key, name: t.name, desc: t.description || '', days: t.days_per_year == null ? null : Number(t.days_per_year), nextDays: t.days_next_year == null ? null : Number(t.days_next_year), paid: !!t.paid, basis: t.day_basis,
+  statuses: t.eligible_statuses || [], minService: t.min_service_months || 0, notice: t.min_notice_days || 0, maxReq: t.max_days_per_request, approval: t.approval_mode, carry: t.carry_forward, carryLimit: t.carry_limit, carryMonths: t.carry_expires_months, active: !!t.active, sortOrder: t.sort_order,
+}));
+/* The signed-in person's balance for every leave type, with whether they qualify and why not. */
+COLL.myLeave = async () => { const r = await API.maybe('/hr/leave/balance'); return r ? r.balances.map(b => ({ id: b.key, key: b.key, name: b.name, eligible: b.eligible, reason: b.eligible_reason || '', entitlement: b.entitlement, used: b.used, pending: b.pending, remaining: b.remaining, carried: b.carried_in - b.carried_expired, carryExpires: b.carry_expires_on || '', basis: b.day_basis, notice: b.min_notice_days, maxReq: b.max_days_per_request })) : []; };
+/* What each employment status may use, and the probation period. */
+COLL.hrpolicy = async () => { const p = await API.maybe('/hr/policy'); return p ? [{ id: 'policy', ...p }] : []; };
+/* Staff on probation and interns (HR). */
+COLL.probation = async () => !perm('hr', 'edit') ? [] : (await API.list('/hr/probation')).map(x => ({
+  id: x.id, name: x.full_name, title: x.job_title || '', dept: x.department || '', start: day(x.start_date), probEnd: day(x.probation_end), status: x.employment_status, stage: x.stage, daysLeft: x.days_left, manager: x.line_manager || '', review: x.latest_review || null,
+}));
 /* Leave requests go to the server, which counts working days, checks the balance and sends it to the line manager. */
 function requestLeave(v) { return API.post('/hr/leave/requests', { leave_type: LEAVE_KEY[v.type] || String(v.type).toLowerCase(), start_date: v.from, end_date: v.to, reason: v.reason || undefined }); }
 function leaveDays(from, to) { const hol = new Set(DB.q('holidays').map(h => h.date)); let n = 0; for (let d = from; d <= to; d = addDays(d, 1)) { const w = new Date(d + 'T00:00:00').getDay(); if (w !== 0 && w !== 6 && !hol.has(d)) n++; } return Math.max(n, 1); }
@@ -173,7 +192,7 @@ COLL.empdetail = async () => { const id = (ROUTE.parts[2] || EMPD_ID); EMPD_ID =
 NEEDS.hr = (parts) => {
   const tab = parts[0] || 'directory'; const base = ['employees', 'leaves'];
   if (tab === 'employee') { if (EMPD_ID !== parts[1]) DB.invalidate('empdetail'); return base.concat(['empRemoved', 'empdetail', 'vault', 'appraisals']); }
-  const more = { directory: ['vault', 'appraisals', 'empRemoved', 'hrUnlinked'], leave: ['approvals', 'holidays'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
+  const more = { directory: ['vault', 'appraisals', 'empRemoved', 'hrUnlinked'], leave: ['approvals', 'holidays', 'myLeave', 'hrpolicy'].concat(canManageLeave() ? ['leaveTypes'] : []), probation: ['probation', 'hrpolicy'], attendance: ['attendance', 'approvals', 'bioimports'], vault: ['vault'],
     announcements: ['announcements', 'acks'], exit: ['exitslips', 'exitexceptions'] }[tab] || [];
   return base.concat(more);
 };

@@ -5,7 +5,7 @@
 /* API document type -> the screen's approval type (labels and detail panels are keyed by these) */
 const APPR_TYPE = { expense_requisition: 'expense', manual_journal: 'journal', leave_request: 'leave' };
 const APPR_DOC = Object.fromEntries(Object.entries(APPR_TYPE).map(([k, v]) => [v, k]));
-Object.assign(APPROVAL_LABEL, { realtor_source_correction: APPROVAL_LABEL.realtor_source_correction || 'Realtor source correction', offline_payment: 'Offline payment confirmation', timesheet: 'Timesheet', attendance_correction: 'Attendance correction' });
+Object.assign(APPROVAL_LABEL, { realtor_source_correction: APPROVAL_LABEL.realtor_source_correction || 'Realtor source correction', offline_payment: 'Offline payment confirmation', timesheet: 'Timesheet', attendance_correction: 'Attendance correction', employee_confirmation: 'Employee confirmation', employee_removal: 'Employee removal', leave_request_extended: 'Leave request (line manager, then HR)' });
 /* the collection each type's record lives in, reloaded after a decision */
 const APPR_COLL = { expense: 'expenses', journal: 'journals', leave: 'leaves', realtor_source_correction: 'realtors', offline_payment: 'payments', timesheet: 'timesheets', attendance_correction: 'attendance' };
 const VERDICT = { approved: 'approve', rejected: 'reject', returned: 'return' };
@@ -16,7 +16,7 @@ function mapApproval(r, inbox) {
     key: s.name, name: s.name, role: s.role || '', line_manager: !!s.line_manager,
     status: i < cur ? 'approved' : i > cur ? 'pending' : r.status === 'pending' ? 'pending' : r.status,
   }));
-  return { id: r.id, type: APPR_TYPE[r.doc_type] || r.doc_type, docType: r.doc_type, ref: r.doc_id, title: r.title, amount: naira(r.amount_kobo), requester: r.requested_by, requesterName: r.requester_name || '',
+  return { id: r.id, type: APPR_TYPE[r.doc_type] || (r.doc_type === 'leave_request_extended' ? 'leave' : r.doc_type), docType: r.doc_type, ref: r.doc_id, title: r.title, amount: naira(r.amount_kobo), requester: r.requested_by, requesterName: r.requester_name || '',
     steps, cur, status: r.status, meta: r.payload || {}, ts: ms(r.created_at), decidedAt: ms(r.decided_at), inbox: !!inbox, actions: null };
 }
 COLL.approvals = async () => {

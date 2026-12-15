@@ -5,10 +5,10 @@ const PERM_DOC = { 'admin.users': 'Manage users, roles and departments', 'admin.
 const MOD_DOC = { dashboard: 'Dashboard', mywork: 'My work', admin: 'Admin console', chat: 'Tri-Connect', learning: 'Learning', inventory: 'Property inventory', crm: 'Sales and CRM', realtors: 'Realtors', cx: 'Customer experience', finance: 'Tri-Pay', accounting: 'Accounting', hr: 'HR', performance: 'Performance', work: 'Tasks and projects', reports: 'Department reports' };
 function applyRoleOverrides() { (DB.d.roles || []).forEach(r => { if (ROLES[r.id]) { if (r.mods) ROLES[r.id].mods = r.mods; if (r.perms) ROLES[r.id].perms = r.perms; } }); }
 const admFull = () => can('admin.users') || can('admin.config');
-const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l: 'Roles & Permissions' }, { k: 'org', l: 'Departments & Companies' }, { k: 'rules', l: 'Approval Rules' }, { k: 'settings', l: 'Settings & Numbering' }, { k: 'templates', l: 'Document Templates' }, { k: 'lookups', l: 'Lookup Lists' }, { k: 'integrations', l: 'Integrations' }, { k: 'data', l: 'Data Administration' }, { k: 'chat', l: 'Chat Administration' }, { k: 'audit', l: 'Audit Log' }] : [{ k: 'audit', l: 'Audit Log' }, { k: 'integrations', l: 'Integrations' }];
+const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l: 'Roles & Permissions' }, { k: 'org', l: 'Departments & Companies' }, { k: 'rules', l: 'Approval Rules' }, { k: 'settings', l: 'Settings & Numbering' }, { k: 'hrpolicy', l: 'HR Policies' }, { k: 'templates', l: 'Document Templates' }, { k: 'lookups', l: 'Lookup Lists' }, { k: 'integrations', l: 'Integrations' }, { k: 'data', l: 'Data Administration' }, { k: 'chat', l: 'Chat Administration' }, { k: 'audit', l: 'Audit Log' }] : [{ k: 'audit', l: 'Audit Log' }, { k: 'integrations', l: 'Integrations' }];
 
 /* ---------- page furniture shared by the admin tabs (Figma pattern: sage cards, white pill rows, round icons) ---------- */
-const ADM_TAB_IC = { users: 'users', roles: 'key', org: 'building', rules: 'shield', settings: 'settings', templates: 'file', lookups: 'list', integrations: 'link', data: 'layers', chat: 'chat', audit: 'receipt' };
+const ADM_TAB_IC = { users: 'users', roles: 'key', org: 'building', rules: 'shield', settings: 'settings', hrpolicy: 'users', templates: 'file', lookups: 'list', integrations: 'link', data: 'layers', chat: 'chat', audit: 'receipt' };
 function admTabs(tl, cur) { return `<nav class="tabs adm-tabs" aria-label="Sections">${tl.map(t => `<a href="#/admin/${t.k}" class="${t.k === cur ? 'on' : ''}">${icon(ADM_TAB_IC[t.k] || 'grid')}<span>${esc(t.l)}</span></a>`).join('')}</nav>`; }
 /* a short note: round icon and one paragraph, on a sage pill */
 const admNote = (ic, text, tone = '') => `<div class="adm-note ${tone}"><span class="ci">${icon(ic)}</span><p>${text}</p></div>`;
@@ -45,11 +45,11 @@ ACT['adm.setdiscard'] = () => render();
 
 const ADM_INFO = {
   users: 'Create people, give them roles, switch accounts off', roles: 'See and change what each job title can do', org: 'Departments, their heads and the companies',
-  rules: 'Who approves what, by amount', settings: 'Business rules, document numbering and scheduled reports', templates: 'Letters, receipts and invoices, and the register of issued documents',
+  rules: 'Who approves what, by amount', settings: 'Business rules, document numbering and scheduled reports', hrpolicy: 'Leave types, probation, and what each employment status may use', templates: 'Letters, receipts and invoices, and the register of issued documents',
   lookups: 'The choices shown in drop-down lists', integrations: 'Tri-Pay, email, SMS, WhatsApp and API tokens', data: 'Imports, merging clients, recycle bin, snapshots and integrity checks',
   chat: 'Channels, retention and people who have left', audit: 'The tamper-proof record of who did what'
 };
-const ADM_TITLE = { users: 'Users', roles: 'Roles & Permissions', org: 'Departments & Companies', rules: 'Approval Rules', settings: 'Settings & Numbering', templates: 'Document Templates', lookups: 'Lookup Lists', integrations: 'Integrations', data: 'Data Administration', chat: 'Chat Administration', audit: 'Audit Log' };
+const ADM_TITLE = { users: 'Users', roles: 'Roles & Permissions', org: 'Departments & Companies', rules: 'Approval Rules', settings: 'Settings & Numbering', hrpolicy: 'HR Policies', templates: 'Document Templates', lookups: 'Lookup Lists', integrations: 'Integrations', data: 'Data Administration', chat: 'Chat Administration', audit: 'Audit Log' };
 /* The Admin console is a menu of its own: one card for each thing that can be managed. */
 function admMenu(tl) {
   const arrow = '<svg class="harr" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
@@ -61,7 +61,7 @@ PAGES.admin = (parts, q) => {
   const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : ''; let body = '';
   if (!tab) { ADM_ROLE_EDIT = null; return admMenu(tl); }
   if (tab !== 'roles') ADM_ROLE_EDIT = null;
-  if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
+  if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'hrpolicy') body = admHrPolicy(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
   const dark = (act, ic, l) => `<button class="btn dark" data-act="${act}">${icon(ic, 'sm')} ${l}</button>`;
   const acts = tab === 'users' ? (can('admin.users') ? dark('user.new', 'plus', 'New user') : '')
     : tab === 'roles' ? (ADM_ROLE_EDIT ? `<button class="btn dark" data-act="adm.rolesback">${icon('chevl', 'sm')} All roles</button>` : (perm('admin', 'manage_roles') ? dark('role.new', 'plus', 'Create role') : ''))

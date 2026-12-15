@@ -12,11 +12,13 @@ import { fileIdOf } from '../../platform/files/sniff';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { NumberingService } from '../../platform/numbering.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
+import { EmploymentService } from './employment.service';
 
 export interface EmployeeInput {
   full_name: string; personal_email?: string; phone?: string; date_of_birth?: string; gender?: string; address?: string; job_title?: string; grade?: string;
   employment_type?: string; department_id?: string | null; line_manager_id?: string | null; work_location?: string; start_date: string; user_id?: string | null;
   emergency_contact?: { name?: string; phone?: string; relationship?: string }; profile?: EmployeeProfile;
+  employment_status?: 'probationary' | 'confirmed' | 'intern'; probation_months?: number | null;
 }
 /** The parts of an employee's profile that HR keeps adding to. Lists are replaced as a whole by what is sent; each item keeps an id. */
 export type EmployeeProfile = Record<string, any>;
@@ -24,7 +26,7 @@ export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?:
 
 @Injectable()
 export class HrService implements OnModuleInit {
-  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService) {}
+  constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService, private employment: EmploymentService) {}
 
   onModuleInit() {
     this.approvals.register('employee_removal', { onApproved: (req) => this.applyRemoval(req), onRejected: (req, c) => this.removalDeclined(req, c), onReturned: (req, c) => this.removalDeclined(req, c) });
@@ -122,16 +124,19 @@ export class HrService implements OnModuleInit {
     await this.assertNoCycle(null, input.line_manager_id ?? null);
     await this.linkUser(input.user_id, null);
     const no = await this.numbering.next('employee', 'EMP', { date: input.start_date, pad: 4 });
+    // New staff start on probation (interns as interns) unless HR records someone who is already confirmed
+    const status = input.employment_status ?? (input.employment_type === 'intern' ? 'intern' : 'probationary');
+    const probEnd = status === 'probationary' ? await this.employment.probationEnd(input.start_date, input.probation_months) : null;
     const e: any = await this.db.one(
       `INSERT INTO employees (company_id, employee_no, user_id, full_name, personal_email, phone, date_of_birth, gender, address, job_title, grade, employment_type,
-                              department_id, line_manager_id, work_location, start_date, emergency_contact, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+                              department_id, line_manager_id, work_location, start_date, emergency_contact, created_by, employment_status, probation_months, probation_end)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING *`,
       [this.db.companyId, no, input.user_id ?? null, input.full_name, input.personal_email ?? null, input.phone ?? null, input.date_of_birth ?? null, input.gender ?? null,
         input.address ?? null, input.job_title ?? null, input.grade ?? null, input.employment_type ?? 'full_time', input.department_id ?? null, input.line_manager_id ?? null,
-        input.work_location ?? null, input.start_date, JSON.stringify(input.emergency_contact ?? {}), actorId]);
+        input.work_location ?? null, input.start_date, JSON.stringify(input.emergency_contact ?? {}), actorId, status, input.probation_months ?? null, probEnd]);
     if (input.profile && Object.keys(input.profile).length) await this.setProfile(e.id, input.profile, { id: actorId ?? '' });
     await this.syncLogin(e.id);
-    await this.audit.record({ action: 'employee.created', entity: 'employee', entityId: e.id, after: { employee_no: no, full_name: e.full_name, department_id: e.department_id } });
+    await this.audit.record({ action: 'employee.created', entity: 'employee', entityId: e.id, after: { employee_no: no, full_name: e.full_name, department_id: e.department_id, employment_status: status, probation_end: probEnd } });
     return e;
   }
 
@@ -150,7 +155,8 @@ export class HrService implements OnModuleInit {
       sets.push(`${k} = $${p.length}`);
     }
     if (!sets.length) return profile ? await this.db.one(`SELECT * FROM employees WHERE id = $1`, [id]) : before;
-    const after = await this.db.one(`UPDATE employees SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    let after = await this.db.one(`UPDATE employees SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    if ((patch as any).start_date !== undefined || (patch as any).probation_months !== undefined) { await this.employment.refreshProbationEnd(id); after = await this.db.one(`SELECT * FROM employees WHERE id = $1`, [id]); }
     await this.syncLogin(id);
     const changed = Object.keys(patch).filter((k) => JSON.stringify((before as any)[k]) !== JSON.stringify((after as any)[k]));
     await this.audit.record({ action: 'employee.updated', entity: 'employee', entityId: id,
@@ -402,7 +408,7 @@ export class HrService implements OnModuleInit {
   // ───────── Scheduled work ─────────
 
   /** Document expiry alerts (once each) and switching off the logins of people whose last day has passed. */
-  async runJobs(): Promise<{ expiry_alerts: number; exits_finalised: number }> {
+  async runJobs(): Promise<{ expiry_alerts: number; exits_finalised: number; probation_notices: number; probation_overdue: number }> {
     const co = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
     const days = Number(co?.settings?.doc_expiry_alert_days ?? 30);
     const due = await this.db.rows(
@@ -420,6 +426,6 @@ export class HrService implements OnModuleInit {
       if (l.user_id) await this.db.query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [l.user_id]);
       await this.audit.record({ action: 'employee.exited', entity: 'employee', entityId: l.id, meta: { login_disabled: !!l.user_id } });
     }
-    return { expiry_alerts: due.length, exits_finalised: leavers.length };
+    return { expiry_alerts: due.length, exits_finalised: leavers.length, ...(await this.employment.runJobs()) };
   }
 }

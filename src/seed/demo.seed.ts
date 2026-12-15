@@ -189,7 +189,7 @@ export async function seedDemo(app: INestApplication) {
         full_name: u.name.replace(/ \(.*\)/, ''), job_title: u.role.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), grade: pick(['G3', 'G4', 'G5']),
         department_id: u.dept ? depts[u.dept] : null, line_manager_id: manager ? empIds[manager] : null, user_id: idCache[u.email],
         start_date: `202${3 + (i % 3)}-0${1 + (i % 9)}-15`, phone: `0803${String(1000000 + i * 311)}`, work_location: 'Head office, Lagos',
-        emergency_contact: { name: 'Next of kin', phone: '08030000000', relationship: 'Spouse' },
+        emergency_contact: { name: 'Next of kin', phone: '08030000000', relationship: 'Spouse' }, employment_status: 'confirmed',
       }, userIdOf('hr@triconna.demo'));
       empIds[u.email] = e.id;
       if (['sales1', 'sales2', 'finance1', 'staff'].some((k) => u.email.startsWith(k))) {

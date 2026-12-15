@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { AttendanceService } from './attendance.service';
 import { HrService } from './hr.service';
 import { LeaveService } from './leave.service';
+import { EmploymentService } from './employment.service';
 import { PayrollService } from './payroll.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -39,10 +40,10 @@ const employeeShape = {
   full_name: z.string().min(2), personal_email: z.string().email().optional(), phone: z.string().optional(), date_of_birth: date.optional(), gender: z.string().optional(),
   address: z.string().optional(), job_title: z.string().optional(), grade: z.string().optional(), employment_type: z.enum(['full_time', 'part_time', 'contract', 'intern']).optional(),
   department_id: z.string().uuid().nullable().optional(), line_manager_id: z.string().uuid().nullable().optional(), work_location: z.string().optional(),
-  profile: profileShape.optional(),
+  profile: profileShape.optional(), probation_months: z.number().int().min(1).max(24).nullable().optional(),
   user_id: z.string().uuid().nullable().optional(), emergency_contact: z.object({ name: z.string().optional(), phone: z.string().optional(), relationship: z.string().optional() }).optional(),
 };
-class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: date })) {}
+class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: date, employment_status: z.enum(['probationary', 'confirmed', 'intern']).optional() })) {}
 class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date }).partial()) {}
 class SensitiveDto extends createZodDto(z.object({
   salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
@@ -56,7 +57,16 @@ class DocumentDto extends createZodDto(z.object({
 })) {}
 class ExitDto extends createZodDto(z.object({ last_day: date, reason: z.string().min(3) })) {}
 class LeaveRequestDto extends createZodDto(z.object({ leave_type: z.string().min(1), start_date: date, end_date: date, half_day: z.boolean().optional(), reason: z.string().max(500).optional() })) {}
-class LeaveTypeDto extends createZodDto(z.object({ key: z.string().regex(/^[a-z][a-z_]{1,30}$/), name: z.string().min(2), days_per_year: z.number().min(0).max(365).nullable(), paid: z.boolean().default(true) })) {}
+const LEAVE_STATUSES = z.array(z.enum(['probationary', 'confirmed', 'intern'])).min(1);
+const leaveTypeShape = {
+  name: z.string().trim().min(2).max(60), description: z.string().max(300).nullable().optional(), days_per_year: z.number().min(0).max(365).nullable(), paid: z.boolean(),
+  day_basis: z.enum(['working', 'calendar']), eligible_statuses: LEAVE_STATUSES, min_service_months: z.number().int().min(0).max(120), min_notice_days: z.number().int().min(0).max(365),
+  max_days_per_request: z.number().positive().max(365).nullable(), approval_mode: z.enum(['standard', 'extended', 'none']),
+  carry_forward: z.enum(['none', 'limited', 'all']), carry_limit: z.number().positive().max(365).nullable(), carry_expires_months: z.number().int().min(1).max(12).nullable(),
+  sort_order: z.number().int().min(0).max(1000),
+};
+class LeaveTypeDto extends createZodDto(z.object({ ...leaveTypeShape, key: z.string().regex(/^[a-z][a-z0-9_]{1,30}$/).optional() }).partial({ description: true, paid: true, day_basis: true, eligible_statuses: true, min_service_months: true, min_notice_days: true, max_days_per_request: true, approval_mode: true, carry_forward: true, carry_limit: true, carry_expires_months: true, sort_order: true })) {}
+class LeaveTypePatchDto extends createZodDto(z.object({ ...leaveTypeShape, active: z.boolean(), effective_from: z.enum(['this_year', 'next_year']) }).partial()) {}
 class AdjustmentDto extends createZodDto(z.object({ employee_id: z.string().uuid(), leave_type: z.string(), year: z.number().int().min(2020).max(2100), days: z.number().min(-365).max(365), reason: z.string().min(3) })) {}
 class HolidayDto extends createZodDto(z.object({ holiday_date: date, name: z.string().min(2) })) {}
 class ClockInDto extends createZodDto(z.object({ mode: z.enum(['office', 'remote', 'field']), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(), note: z.string().max(300).optional() })) {}
@@ -69,7 +79,7 @@ class PayrollAdjPatchDto extends createZodDto(z.object({ kind: z.enum(['allowanc
 class PayrollAdjDto extends createZodDto(z.object({ employee_id: z.string().uuid(), month, kind: z.enum(['allowance', 'deduction']), label: z.string().min(2), amount_kobo: z.number().int().positive() })) {}
 
 /** This year's annual leave per employee (entitlement with adjustments, and days approved), shown in the directory and leave balances. */
-const ANNUAL_LEAVE_SQL = `(SELECT t.days_per_year + coalesce((SELECT sum(a.days) FROM leave_adjustments a WHERE a.employee_id = e.id AND a.leave_type_id = t.id AND a.year = extract(year FROM current_date)), 0)
+const ANNUAL_LEAVE_SQL = `(SELECT coalesce((SELECT a2.days FROM leave_type_allocations a2 WHERE a2.leave_type_id = t.id AND a2.from_year <= extract(year FROM current_date) ORDER BY a2.from_year DESC LIMIT 1), t.days_per_year) + coalesce((SELECT sum(a.days) FROM leave_adjustments a WHERE a.employee_id = e.id AND a.leave_type_id = t.id AND a.year = extract(year FROM current_date)), 0)
       FROM leave_types t WHERE t.key = 'annual') AS annual_entitlement,
     (SELECT coalesce(sum(r.days), 0) FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
       WHERE r.employee_id = e.id AND t.key = 'annual' AND r.status = 'approved' AND extract(year FROM r.start_date) = extract(year FROM current_date)) AS annual_used`;
@@ -80,7 +90,7 @@ const CHECKLIST_SQL = `(SELECT json_build_object('onboarding_total', count(*) FI
 
 @ApiTags('HR') @ApiBearerAuth() @Controller('hr')
 export class HrController {
-  constructor(private db: DbService, private hr: HrService, private leave: LeaveService, private attendance: AttendanceService, private payroll: PayrollService, private policy: PolicyService, private audit: AuditService) {}
+  constructor(private db: DbService, private hr: HrService, private leave: LeaveService, private attendance: AttendanceService, private payroll: PayrollService, private policy: PolicyService, private audit: AuditService, private employment: EmploymentService) {}
 
   // ── Employee records (HR-01) ──
   @Post('employees') @Can('hr', 'create')
@@ -98,7 +108,7 @@ export class HrController {
     const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
     return { data: await this.db.rows(
       `SELECT e.id, e.employee_no, e.full_name, e.job_title, e.grade, e.employment_type, e.status, e.start_date, e.end_date, e.department_id, d.name AS department, e.line_manager_id, m.full_name AS line_manager, e.user_id,
-              e.phone, e.personal_email, e.profile->>'photo_file_id' AS photo_file_id, e.removed_at, e.removal_reason,
+              e.phone, e.personal_email, e.profile->>'photo_file_id' AS photo_file_id, e.removed_at, e.removal_reason, e.employment_status, e.probation_end, e.probation_months, e.confirmed_on,
               (SELECT r.id FROM approval_requests r WHERE r.doc_type = 'employee_removal' AND r.doc_id = e.id::text AND r.status = 'pending' LIMIT 1) AS removal_request_id, ${ANNUAL_LEAVE_SQL}, ${CHECKLIST_SQL}
          FROM employees e LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN employees m ON m.id = e.line_manager_id
         WHERE ${w.join(' AND ')} ORDER BY e.full_name LIMIT ${limit} OFFSET ${offset}`, p) };
@@ -208,15 +218,24 @@ export class HrController {
   exit(@Param('id') id: string, @Body() dto: ExitDto, @CurrentUser() u: AuthUser) { return this.hr.startExit(id, dto.last_day, dto.reason, u.id); }
 
   // ── Leave (HR-03) ──
+  /** Active types for everyone; HR and administrators can also ask for inactive ones (all=true). */
   @Get('leave/types') @Can('leave', 'apply')
-  async leaveTypes() { return { data: await this.db.rows(`SELECT * FROM leave_types WHERE active ORDER BY name`) }; }
-
-  @Post('leave/types') @Can('hr', 'manage_leave')
-  async addLeaveType(@Body() dto: LeaveTypeDto) {
-    const t = await this.db.one(`INSERT INTO leave_types (company_id, key, name, days_per_year, paid) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [this.db.companyId, dto.key, dto.name, dto.days_per_year, dto.paid]);
-    await this.audit.record({ action: 'leave_type.created', entity: 'leave_type', entityId: t.id, after: t });
-    return t;
+  async leaveTypes(@CurrentUser() u: AuthUser, @Query('all') all?: string) {
+    return { data: await this.leave.types(all === 'true' && this.canManageLeave(u)) };
   }
+
+  private canManageLeave(u: AuthUser) { return this.policy.can(u, 'hr', 'manage_leave') || this.policy.can(u, 'admin', 'manage_settings'); }
+  private requireManageLeave(u: AuthUser) { if (!this.canManageLeave(u)) throw new ForbiddenException('Only HR or an administrator can manage leave types'); }
+
+  @Post('leave/types') @Can('leave', 'apply')
+  addLeaveType(@Body() dto: LeaveTypeDto, @CurrentUser() u: AuthUser) {
+    this.requireManageLeave(u);
+    if (dto.days_per_year === undefined) throw new BadRequestException('Say how many days this leave gives each year, or leave it unlimited');
+    return this.leave.createType(dto, u);
+  }
+
+  @Patch('leave/types/:id') @Can('leave', 'apply')
+  updateLeaveType(@Param('id', ParseUUIDPipe) id: string, @Body() dto: LeaveTypePatchDto, @CurrentUser() u: AuthUser) { this.requireManageLeave(u); return this.leave.updateType(id, dto, u); }
 
   @Get('leave/balance') @Can('leave', 'apply')
   async balance(@CurrentUser() u: AuthUser, @Query('employee_id') employeeId?: string, @Query('year') year?: string) {

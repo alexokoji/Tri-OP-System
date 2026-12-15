@@ -51,6 +51,8 @@ class SettingsDto extends createZodDto(z.object({
   standard_plot_min_sqm: z.number().positive().max(1e6), standard_plot_max_sqm: z.number().positive().max(1e6),
   // Tri-Pay purchases made with an inspection code need a completed inspection unless this is switched off.
   require_inspection_for_purchase: z.boolean(),
+  // Probation: standard length in months, and how many days before the end HR is told
+  probation_months: z.number().int().min(1).max(24), probation_alert_days: z.number().int().min(1).max(120),
 }).partial()) {}
 class CompanyDto extends createZodDto(z.object({ code: z.string().regex(/^[A-Z0-9-]{2,12}$/), name: z.string().min(2) })) {}
 

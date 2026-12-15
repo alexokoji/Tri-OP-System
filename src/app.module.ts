@@ -21,6 +21,8 @@ import { AttendanceService } from './modules/hr/attendance.service';
 import { HrController } from './modules/hr/hr.controller';
 import { HrService } from './modules/hr/hr.service';
 import { LeaveService } from './modules/hr/leave.service';
+import { EmploymentService } from './modules/hr/employment.service';
+import { EmploymentController } from './modules/hr/employment.controller';
 import { PayrollService } from './modules/hr/payroll.service';
 import { InventoryController } from './modules/inventory/inventory.controller';
 import { InventoryService } from './modules/inventory/inventory.service';
@@ -81,12 +83,12 @@ import * as extWorkspace from './ext/workspace';
   controllers: [
     ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extChannels.controllers, ...extWorkspace.controllers,
     PreviewController, PublicController, DirectoryController, AuthController, AdminController, UserPurgeController, AuditController, ApprovalsController, NotificationsController,
-    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, CxController, CxRelationshipController, TriPayController,
+    InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, EmploymentController, CxController, CxRelationshipController, TriPayController,
   ],
   providers: [
     ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers,
     DbService, ReceivablesService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, UserPurgeService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, UserPurgeService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, AttendanceService, PayrollService, TriPayIngestService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

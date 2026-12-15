@@ -235,6 +235,8 @@ export const DEFAULT_CHAINS = [
   { doc_type: 'offline_payment', min: 0, max: null, steps: [{ name: 'Second officer', role: 'finance_officer' }] },
   { doc_type: 'realtor_source_correction', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }] },
   { doc_type: 'leave_request', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
+  { doc_type: 'leave_request_extended', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }, { name: 'HR', role: 'hr_officer' }] },
+  { doc_type: 'employee_confirmation', min: 0, max: null, steps: [{ name: 'Executive approval', role: 'company_executive' }] },
   { doc_type: 'timesheet', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'attendance_correction', min: 0, max: null, steps: [{ name: 'Line manager', line_manager: true, role: 'hr_officer' }] },
   { doc_type: 'employee_removal', min: 0, max: null, steps: [{ name: 'Operations Director approval', role: 'operations_director' }, { name: 'Executive approval', role: 'company_executive' }] },
@@ -251,6 +253,9 @@ export const DEFAULT_LEAVE_TYPES: [string, string, number | null, boolean][] = [
   ['study', 'Study leave', 5, true],
   ['unpaid', 'Unpaid leave', null, false],
 ];
+
+/** Leave types reserved for confirmed staff until HR changes it in the console. */
+export const CONFIRMED_ONLY_LEAVE = ['annual', 'maternity', 'paternity', 'study'];
 
 export const DEFAULT_TICKET_CATEGORIES: [string, string, string, string][] = [
   ['payment', 'Payments and receipts', 'high', 'finance_officer'],

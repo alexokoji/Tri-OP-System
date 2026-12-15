@@ -77,7 +77,7 @@ function hrEmpPage(id) {
   const removed = !!e.removed; const w = hrW() && !removed, sens = hrSens(), self = e.userId && e.userId === SESS.uid, p = e.prof || {};
   const photoActs = w && !e.limited ? `<button class="btn sm" data-act="ep.photo" data-id="${id}">${icon('upload', 'sm')} ${e.photo ? 'Change Photo' : 'Upload Photo'}</button>${e.photo ? `<button class="btn sm" data-act="ep.photo.rm" data-id="${id}">${icon('trash', 'sm')} Remove Photo</button>` : ''}` : '';
   const hero = `<div class="prof-hero">${profilePic(e.name, e.photo)}<div class="who"><h2>${esc(e.name)}</h2><div class="small muted">${esc(e.title || 'No role set')}${e.no ? ' · ' + esc(e.no) : ''}</div>
-    <div class="chips">${spill(e.dept || 'No department', 'mute')}${spill(e.status, EMP_TONE[e.status] ?? '')}${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ''}${e.empType ? `<span class="tag">${esc(EP_TYPE_L[e.empType] || '')}</span>` : ''}</div>
+    <div class="chips">${spill(e.dept || 'No department', 'mute')}${spill(e.status, EMP_TONE[e.status] ?? '')}${e.empStatus ? spill(EMP_STATUS[e.empStatus] || e.empStatus, EMP_STATUS_TONE[e.empStatus] || '') : ''}${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ''}${e.empType ? `<span class="tag">${esc(EP_TYPE_L[e.empType] || '')}</span>` : ''}</div>
     <div class="pacts">${annCan() && e.userId && !self ? `<button class="btn sm primary" data-act="ann.to" data-uid="${e.userId}">${icon('mail', 'sm')} Send Message</button>` : ''}${photoActs}${w && !e.limited ? `<button class="btn sm" data-act="hr.offboard" data-id="${id}">${icon('logout', 'sm')} Start Offboarding</button>${e.removalRequest ? '' : `<button class="btn sm" data-act="emp.remove" data-id="${id}">${icon('trash', 'sm')} Remove Staff</button>`}` : ''}</div></div></div>`
     + (removed ? pplNote('lock', `<b>Removed from the company</b> on ${fmtDate(isoDate(e.removedAt))}. Reason: ${esc(e.removalReason || '—')}. The login is switched off. This record is kept for reference and cannot be changed.`) : e.removalRequest ? pplNote('clock', '<b>Removal waiting for approval.</b> Nothing changes until the Operations Director and the Executive approve it. <a href="#/approvals">Open approvals</a>') : '');
   if (e.limited) return pplPage('pg-hr pg-hr-employee', pageHead({ title: esc(e.name), sub: esc(e.title || '') }) + hero + card('Role', kv([['Department', epV(e.dept)], ['Line manager', epV(userName(e.manager))]]), { ic: 'users' }) + pplNote('lock', 'The full profile is visible to HR, executives, the person and their line managers.'));
@@ -136,6 +136,8 @@ function hrEmpPage(id) {
     epListCard(e, 'custom', w),
   ];
   const right = [
+    epEmploymentSection(e, w),
+    epLeaveBalances(e),
     epSection('Employment', 'briefcase', job),
     epListCard(e, 'education', w),
     epListCard(e, 'certifications', w),
@@ -147,6 +149,19 @@ function hrEmpPage(id) {
     epSection('Appraisals', 'trophy', apps.map(a => lrow({ ic: 'trophy', title: esc(a.cycle), right: spill(a.status) })).join('') || emptyState('No appraisals yet.', 'trophy')),
   ];
   return pplPage('pg-hr pg-hr-employee', pageHead({ title: esc(e.name), sub: esc([e.title, e.dept].filter(Boolean).join(' · ')) }) + hero + tiles + `<div class="grid g2" style="align-items:start"><div class="stack">${left.join('')}</div><div class="stack">${right.join('')}</div></div>`);
+}
+/* Employment status and probation (HR), shown to anyone who may open the record. */
+function epEmploymentSection(e, w) {
+  if (e.prob || w) return epEmployment(e, w && !e.removed);
+  const st = e.empStatus || 'confirmed';
+  return epSection('Employment Status', 'shield', kv([['Status', spill(EMP_STATUS[st] || st, EMP_STATUS_TONE[st] || '')]].concat(st === 'probationary' && e.probEnd ? [['Probation ends', esc(fmtDate(e.probEnd))]] : [])));
+}
+/* Each leave type for this person: entitlement, used, left, and whether they qualify. */
+function epLeaveBalances(e) {
+  const bal = e.leaveBal; if (!bal) return '';
+  const rows = bal.map(b => lrow({ ic: 'calendar', tone: b.eligible ? '' : 'sage', title: esc(b.name), sub: b.eligible ? esc((b.entitlement == null ? 'No fixed limit' : b.used + ' used' + (b.pending ? ' · ' + b.pending + ' waiting' : '') + ' of ' + b.entitlement) + (b.carried_in - b.carried_expired > 0 ? ' · ' + (b.carried_in - b.carried_expired) + ' carried over' : '')) : esc(b.eligible_reason || ''),
+    right: !b.eligible ? spill('Not open yet', 'mute') : b.entitlement == null ? spill('No limit', 'mute') : `<b>${b.remaining}</b> <span class="small muted">left</span>`, cls: 'wrapr' })).join('');
+  return epSection('Leave This Year', 'calendar', rows || emptyState('No leave types are set up.', 'calendar'));
 }
 /* years and months with the company */
 const epSince = d => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(d + 'T12:00:00')) / 2629800000)); return m >= 12 ? Math.floor(m / 12) + ' yr' + (m >= 24 ? 's' : '') + (m % 12 ? ' ' + (m % 12) + ' mo' : '') : m + ' mo'; };

@@ -6,6 +6,8 @@ import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
+import { addMonths } from '../inventory/plans';
+import { EmploymentService, STATUS_LABEL } from './employment.service';
 import { HrService } from './hr.service';
 
 export const eachDay = (start: string, end: string): string[] => {
@@ -17,17 +19,19 @@ export const isWeekend = (date: string) => [0, 6].includes(new Date(date + 'T00:
 
 @Injectable()
 export class LeaveService implements OnModuleInit {
-  constructor(private db: DbService, private hr: HrService, private approvals: ApprovalsService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService) {}
+  constructor(private db: DbService, private hr: HrService, private approvals: ApprovalsService, private audit: AuditService, private notifications: NotificationsService, private policy: PolicyService, private employment: EmploymentService) {}
 
   onModuleInit() {
-    this.approvals.register('leave_request', {
-      onApproved: async (req) => {
+    const handler = {
+      onApproved: async (req: any) => {
         const lr = await this.db.one(`UPDATE leave_requests SET status = 'approved' WHERE id = $1 RETURNING *`, [req.doc_id]);
         await this.notifications.notifyRole('hr_officer', { type: 'leave.approved', title: `Leave approved: ${req.title}`, link: { leave_request_id: lr.id } });
       },
-      onRejected: async (req) => { await this.db.query(`UPDATE leave_requests SET status = 'rejected' WHERE id = $1`, [req.doc_id]); },
-      onReturned: async (req) => { await this.db.query(`UPDATE leave_requests SET status = 'returned' WHERE id = $1`, [req.doc_id]); },
-    });
+      onRejected: async (req: any) => { await this.db.query(`UPDATE leave_requests SET status = 'rejected' WHERE id = $1`, [req.doc_id]); },
+      onReturned: async (req: any) => { await this.db.query(`UPDATE leave_requests SET status = 'returned' WHERE id = $1`, [req.doc_id]); },
+    };
+    this.approvals.register('leave_request', handler);
+    this.approvals.register('leave_request_extended', handler);      // types that need the line manager and then HR
   }
 
   async holidays(from: string, to: string): Promise<Set<string>> {
@@ -39,15 +43,84 @@ export class LeaveService implements OnModuleInit {
     return eachDay(start, end).filter((d) => !isWeekend(d) && !hol.has(d)).length;
   }
 
-  /** Entitlement + adjustments − approved − pending, per leave type, for one calendar year. */
-  async balance(employeeId: string, year: number) {
-    return this.db.rows(
-      `SELECT t.id AS leave_type_id, t.key, t.name, t.paid, t.days_per_year,
-              (t.days_per_year + coalesce((SELECT sum(a.days) FROM leave_adjustments a WHERE a.employee_id = $1 AND a.leave_type_id = t.id AND a.year = $2), 0)) AS entitlement,
-              coalesce((SELECT sum(r.days) FROM leave_requests r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'approved' AND extract(year FROM r.start_date) = $2), 0) AS used,
-              coalesce((SELECT sum(r.days) FROM leave_requests r WHERE r.employee_id = $1 AND r.leave_type_id = t.id AND r.status = 'pending' AND extract(year FROM r.start_date) = $2), 0) AS pending
-         FROM leave_types t WHERE t.active ORDER BY t.name`, [employeeId, year])
-      .then((rows) => rows.map((r: any) => ({ ...r, remaining: r.entitlement === null ? null : r.entitlement - r.used - r.pending })));
+  /** What a type gives per year, as it stood in `year` (the allocation can change from a chosen year without touching earlier ones). */
+  private allocation(t: any, year: number, history: any[]): number | null {
+    const rows = history.filter((h) => h.leave_type_id === t.id && h.from_year <= year).sort((a, b) => b.from_year - a.from_year);
+    const v = rows.length ? rows[0].days : t.days_per_year;
+    return v === null || v === undefined ? null : Number(v);
+  }
+  private async allocations(): Promise<any[]> { return this.db.rows(`SELECT leave_type_id, from_year, days FROM leave_type_allocations`); }
+
+  /** Days carried into `year` from earlier years, under the type's carry-forward rule (and its expiry, which only keeps the carried days that were used in time). */
+  private async carriedIn(empId: string, startDate: string, t: any, year: number, history: any[]): Promise<number> {
+    if (t.carry_forward === 'none' || !t.carry_since_year) return 0;
+    let carry = 0;
+    for (let y = Math.max(Number(String(startDate).slice(0, 4)), Number(t.carry_since_year), year - 6); y < year; y++) {
+      const alloc = this.allocation(t, y, history);
+      if (alloc === null) { carry = 0; continue; }
+      const adj = Number((await this.db.one<any>(`SELECT coalesce(sum(days), 0) AS d FROM leave_adjustments WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3`, [empId, t.id, y]))!.d);
+      const used = Number((await this.db.one<any>(`SELECT coalesce(sum(days), 0) AS d FROM leave_requests WHERE employee_id = $1 AND leave_type_id = $2 AND status = 'approved' AND extract(year FROM start_date) = $3`, [empId, t.id, y]))!.d);
+      let kept = carry;
+      if (t.carry_expires_months && carry > 0) {
+        const usedInTime = Number((await this.db.one<any>(`SELECT coalesce(sum(days), 0) AS d FROM leave_requests WHERE employee_id = $1 AND leave_type_id = $2 AND status = 'approved' AND extract(year FROM start_date) = $3 AND start_date < $4::date`,
+          [empId, t.id, y, addMonths(`${y}-01-01`, t.carry_expires_months)]))!.d);
+        kept = Math.min(carry, usedInTime);
+      }
+      const unused = Math.max(0, alloc + adj + kept - used);
+      carry = t.carry_forward === 'all' ? unused : Math.min(unused, Number(t.carry_limit ?? 0));
+    }
+    return carry;
+  }
+
+  /** Does this person qualify for this leave type (on `onDate`)? Says why not, so the screen can show it. */
+  async eligibility(emp: any, t: any, onDate = today()): Promise<{ eligible: boolean; reason: string | null }> {
+    const who = STATUS_LABEL[emp.employment_status as keyof typeof STATUS_LABEL]?.toLowerCase() ?? emp.employment_status;
+    if (!(await this.employment.allowed(emp, 'leave'))) return { eligible: false, reason: `Leave is not available to ${who} staff yet.` };
+    if (!(t.eligible_statuses ?? []).includes(emp.employment_status)) {
+      const names = (t.eligible_statuses as string[]).map((x) => STATUS_LABEL[x as keyof typeof STATUS_LABEL]?.toLowerCase() ?? x);
+      return { eligible: false, reason: `${t.name} is for ${names.join(' and ') || 'nobody'} staff only. ${emp.employment_status === 'probationary' ? 'It opens after confirmation.' : ''}`.trim() };
+    }
+    if (t.min_service_months > 0) {
+      const from = addMonths(String(emp.start_date).slice(0, 10), t.min_service_months);
+      if (onDate < from) return { eligible: false, reason: `${t.name} opens after ${t.min_service_months} month${t.min_service_months === 1 ? '' : 's'} of service (from ${from}).` };
+    }
+    return { eligible: true, reason: null };
+  }
+
+  /** Entitlement + carried days + adjustments − approved − pending, per leave type, for one calendar year, with whether the person qualifies. */
+  async balance(employeeId: string, year: number, asOf?: string) {
+    const emp = await this.db.one<any>(`SELECT id, start_date, employment_status FROM employees WHERE id = $1`, [employeeId]);
+    if (!emp) throw new NotFoundException('Employee not found');
+    const thisYear = Number(today().slice(0, 4));
+    const on = asOf ?? (year < thisYear ? `${year}-12-31` : year > thisYear ? `${year}-01-01` : today());
+    const types = await this.db.rows<any>(`SELECT * FROM leave_types WHERE active ORDER BY sort_order, name`);
+    const history = await this.allocations();
+    const out: any[] = [];
+    for (const t of types) {
+      const alloc = this.allocation(t, year, history);
+      const adj = Number((await this.db.one<any>(`SELECT coalesce(sum(days), 0) AS d FROM leave_adjustments WHERE employee_id = $1 AND leave_type_id = $2 AND year = $3`, [employeeId, t.id, year]))!.d);
+      const use = await this.db.one<any>(
+        `SELECT coalesce(sum(days) FILTER (WHERE status = 'approved'), 0) AS used, coalesce(sum(days) FILTER (WHERE status = 'pending'), 0) AS pending
+           FROM leave_requests WHERE employee_id = $1 AND leave_type_id = $2 AND extract(year FROM start_date) = $3`, [employeeId, t.id, year]);
+      const carried = alloc === null ? 0 : await this.carriedIn(employeeId, emp.start_date, t, year, history);
+      let carriedNow = carried; let carryExpires: string | null = null;
+      if (carried > 0 && t.carry_expires_months) {
+        carryExpires = addMonths(`${year}-01-01`, t.carry_expires_months);
+        if (on >= carryExpires) {
+          const early = Number((await this.db.one<any>(`SELECT coalesce(sum(days), 0) AS d FROM leave_requests WHERE employee_id = $1 AND leave_type_id = $2 AND status IN ('approved','pending') AND extract(year FROM start_date) = $3 AND start_date < $4::date`, [employeeId, t.id, year, carryExpires]))!.d);
+          carriedNow = Math.min(carried, early);
+        }
+      }
+      const entitlement = alloc === null ? null : alloc + adj + carriedNow;
+      const used = Number(use.used), pending = Number(use.pending);
+      const el = await this.eligibility(emp, t, on);
+      out.push({
+        leave_type_id: t.id, key: t.key, name: t.name, paid: t.paid, days_per_year: alloc, day_basis: t.day_basis, entitlement, carried_in: carried, carried_expired: carried - carriedNow, carry_expires_on: carryExpires,
+        used, pending, remaining: entitlement === null ? null : entitlement - used - pending, eligible: el.eligible, eligible_reason: el.reason,
+        approval_mode: t.approval_mode, min_notice_days: t.min_notice_days, max_days_per_request: t.max_days_per_request === null ? null : Number(t.max_days_per_request),
+      });
+    }
+    return out;
   }
 
   async request(user: AuthUser, input: { leave_type: string; start_date: string; end_date: string; half_day?: boolean; reason?: string }) {
@@ -60,22 +133,117 @@ export class LeaveService implements OnModuleInit {
     if (end < start) throw new BadRequestException('End date is before the start date');
     if (start.slice(0, 4) !== end.slice(0, 4)) throw new UnprocessableEntityException('Split leave that crosses the year end into two requests');
     if (input.half_day && start !== end) throw new BadRequestException('A half day must be a single day');
-    const days = input.half_day ? 0.5 : await this.workDays(start, end);
+    // Enforced here, not just shown: a person who does not qualify cannot apply
+    const elig = await this.eligibility(emp, type, start);
+    if (!elig.eligible) throw new ForbiddenException(elig.reason);
+    const days = input.half_day ? 0.5 : type.day_basis === 'calendar' ? eachDay(start, end).length : await this.workDays(start, end);
     if (days === 0) throw new UnprocessableEntityException('That range has no working days (weekends and public holidays are not counted)');
+    if (type.min_notice_days > 0 && Math.round((Date.parse(start + 'T00:00:00Z') - Date.parse(today() + 'T00:00:00Z')) / 864e5) < type.min_notice_days) {
+      throw new UnprocessableEntityException(`${type.name} needs at least ${type.min_notice_days} day${type.min_notice_days === 1 ? '' : 's'}' notice`);
+    }
+    if (type.max_days_per_request !== null && days > Number(type.max_days_per_request)) {
+      throw new UnprocessableEntityException(`One ${type.name.toLowerCase()} request can be at most ${Number(type.max_days_per_request)} day(s); ${days} requested`);
+    }
     const overlap = await this.db.one(
       `SELECT id FROM leave_requests WHERE employee_id = $1 AND status IN ('pending','approved') AND start_date <= $3::date AND end_date >= $2::date`, [emp.id, start, end]);
     if (overlap) throw new ConflictException('You already have leave requested or approved on some of those dates');
-    if (type.days_per_year !== null) {
-      const bal = (await this.balance(emp.id, Number(start.slice(0, 4)))).find((b: any) => b.key === type.key);
-      if (bal.remaining < days) throw new UnprocessableEntityException(`Not enough ${type.name.toLowerCase()} left: ${bal.remaining} day(s) remaining, ${days} requested`);
-    }
+    const bal = (await this.balance(emp.id, Number(start.slice(0, 4)), start)).find((b: any) => b.key === type.key);
+    if (bal && bal.entitlement !== null && bal.remaining < days) throw new UnprocessableEntityException(`Not enough ${type.name.toLowerCase()} left: ${bal.remaining} day(s) remaining, ${days} requested`);
+    const auto = type.approval_mode === 'none';
     const lr = await this.db.one(
-      `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, half_day, reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [this.db.companyId, emp.id, type.id, start, end, days, input.half_day ?? false, input.reason ?? null]);
-    const req = await this.approvals.submit({ docType: 'leave_request', docId: lr.id, title: `${emp.full_name}: ${type.name} ${start}${start === end ? '' : ' to ' + end} (${days}d)`, amountKobo: 0, payload: { employee_id: emp.id } }, user);
-    await this.db.query(`UPDATE leave_requests SET approval_request_id = $2 WHERE id = $1`, [lr.id, req.id]);
-    await this.audit.record({ action: 'leave.requested', entity: 'leave_request', entityId: lr.id, after: { employee: emp.full_name, type: type.key, start, end, days } });
-    return { ...lr, approval_request_id: req.id, leave_type: type.name };
+      `INSERT INTO leave_requests (company_id, employee_id, leave_type_id, start_date, end_date, days, half_day, reason, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [this.db.companyId, emp.id, type.id, start, end, days, input.half_day ?? false, input.reason ?? null, auto ? 'approved' : 'pending']);
+    const title = `${emp.full_name}: ${type.name} ${start}${start === end ? '' : ' to ' + end} (${days}d)`;
+    let approvalId: string | null = null;
+    if (auto) {
+      // No approval needed for this type: it is recorded as approved and the people who need to know are told
+      const mgr: any = emp.line_manager_id && await this.db.one(`SELECT user_id FROM employees WHERE id = $1`, [emp.line_manager_id]);
+      await this.notifications.notify([mgr?.user_id], { type: 'leave.recorded', title: `Leave recorded: ${title}`, link: { leave_request_id: lr.id } });
+      await this.notifications.notifyRole('hr_officer', { type: 'leave.recorded', title: `Leave recorded: ${title}`, link: { leave_request_id: lr.id } });
+    } else {
+      const req = await this.approvals.submit({ docType: type.approval_mode === 'extended' ? 'leave_request_extended' : 'leave_request', docId: lr.id, title, amountKobo: 0, payload: { employee_id: emp.id } }, user);
+      await this.db.query(`UPDATE leave_requests SET approval_request_id = $2 WHERE id = $1`, [lr.id, req.id]);
+      approvalId = req.id;
+    }
+    await this.audit.record({ action: 'leave.requested', entity: 'leave_request', entityId: lr.id, after: { employee: emp.full_name, type: type.key, start, end, days, auto_approved: auto } });
+    return { ...lr, approval_request_id: approvalId, leave_type: type.name };
+  }
+
+  // ───────── Leave types: created and changed by HR or an administrator, no developer needed ─────────
+
+  /** Leave types with their policy and what they give this year and next. */
+  async types(includeInactive = false) {
+    const rows = await this.db.rows<any>(`SELECT * FROM leave_types ${includeInactive ? '' : 'WHERE active'} ORDER BY sort_order, name`);
+    const history = await this.allocations();
+    const y = Number(today().slice(0, 4));
+    return rows.map((t) => ({ ...t, days_per_year: this.allocation(t, y, history), days_next_year: this.allocation(t, y + 1, history),
+      max_days_per_request: t.max_days_per_request === null ? null : Number(t.max_days_per_request), carry_limit: t.carry_limit === null ? null : Number(t.carry_limit) }));
+  }
+
+  private keyFrom(name: string) {
+    return name.toLowerCase().replace(/\s+leave$/, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^[0-9_]+/, '').slice(0, 30);
+  }
+
+  async createType(input: any, user: AuthUser) {
+    const key = input.key ?? this.keyFrom(input.name);
+    if (!/^[a-z][a-z0-9_]{1,30}$/.test(key)) throw new BadRequestException('Give the leave type a name made of letters so it can be given a short code');
+    if (await this.db.one(`SELECT 1 FROM leave_types WHERE key = $1`, [key])) throw new ConflictException('A leave type with that name or code already exists');
+    if (await this.db.one(`SELECT 1 FROM leave_types WHERE lower(name) = lower($1)`, [input.name])) throw new ConflictException('A leave type with that name already exists');
+    const carry = input.carry_forward ?? 'none';
+    if (carry === 'limited' && !(Number(input.carry_limit) > 0)) throw new BadRequestException('Say how many days may be carried forward');
+    const t: any = await this.db.one(
+      `INSERT INTO leave_types (company_id, key, name, description, days_per_year, paid, day_basis, eligible_statuses, min_service_months, min_notice_days, max_days_per_request, approval_mode, carry_forward, carry_limit, carry_expires_months, sort_order, carry_since_year)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+      [this.db.companyId, key, input.name, input.description ?? null, input.days_per_year, input.paid ?? true, input.day_basis ?? 'working', input.eligible_statuses ?? ['probationary', 'confirmed', 'intern'],
+        input.min_service_months ?? 0, input.min_notice_days ?? 0, input.max_days_per_request ?? null, input.approval_mode ?? 'standard', carry,
+        carry === 'limited' ? input.carry_limit : null, carry !== 'none' ? input.carry_expires_months ?? null : null, input.sort_order ?? 100, carry !== 'none' ? Number(today().slice(0, 4)) : null]);
+    await this.audit.record({ action: 'leave_type.created', entity: 'leave_type', entityId: t.id, after: t, meta: { by: user.email } });
+    return (await this.types(true)).find((x) => x.id === t.id);
+  }
+
+  /** `effective_from` says whether a changed allowance starts this year or next (earlier years are never rewritten). */
+  async updateType(id: string, input: any, user: AuthUser) {
+    const before: any = await this.db.one(`SELECT * FROM leave_types WHERE id = $1 FOR UPDATE`, [id]);
+    if (!before) throw new NotFoundException('Leave type not found');
+    const sets: string[] = []; const p: any[] = [id];
+    const set = (col: string, v: any) => { p.push(v); sets.push(`${col} = $${p.length}`); };
+    if (input.name !== undefined && input.name !== before.name) {
+      if (await this.db.one(`SELECT 1 FROM leave_types WHERE lower(name) = lower($1) AND id <> $2`, [input.name, id])) throw new ConflictException('A leave type with that name already exists');
+      set('name', input.name);
+    }
+    for (const k of ['description', 'paid', 'day_basis', 'eligible_statuses', 'min_service_months', 'min_notice_days', 'max_days_per_request', 'approval_mode', 'active', 'sort_order']) {
+      if (input[k] !== undefined) set(k, input[k]);
+    }
+    if (input.carry_forward !== undefined || input.carry_limit !== undefined || input.carry_expires_months !== undefined) {
+      const mode = input.carry_forward ?? before.carry_forward;
+      const limit = mode === 'limited' ? (input.carry_limit !== undefined ? input.carry_limit : before.carry_limit) : null;
+      if (mode === 'limited' && !(Number(limit) > 0)) throw new BadRequestException('Say how many days may be carried forward');
+      const expiry = mode === 'none' ? null : (input.carry_expires_months !== undefined ? input.carry_expires_months : before.carry_expires_months);
+      set('carry_forward', mode); set('carry_limit', limit); set('carry_expires_months', expiry);
+      if (before.carry_forward === 'none' && mode !== 'none') set('carry_since_year', Number(today().slice(0, 4)));     // starts counting now; earlier years are not back-dated
+    }
+    if (input.days_per_year !== undefined) {
+      const history = await this.allocations();
+      const y = Number(today().slice(0, 4));
+      const from = input.effective_from === 'next_year' ? y + 1 : y;
+      const current = this.allocation(before, from, history);
+      if (current !== input.days_per_year) {
+        if (!history.some((h) => h.leave_type_id === id)) await this.db.query(`INSERT INTO leave_type_allocations (company_id, leave_type_id, from_year, days, set_by) VALUES ($1,$2,1900,$3,$4)`, [this.db.companyId, id, before.days_per_year, user.id]);
+        await this.db.query(
+          `INSERT INTO leave_type_allocations (company_id, leave_type_id, from_year, days, set_by) VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (leave_type_id, from_year) DO UPDATE SET days = EXCLUDED.days, set_by = EXCLUDED.set_by, set_at = now()`, [this.db.companyId, id, from, input.days_per_year, user.id]);
+        if (from === y) set('days_per_year', input.days_per_year);
+        await this.audit.record({ action: 'leave_type.allocation_changed', entity: 'leave_type', entityId: id, before: { days: current }, after: { days: input.days_per_year, from_year: from }, meta: { by: user.email } });
+      }
+    }
+    if (sets.length) await this.db.query(`UPDATE leave_types SET ${sets.join(', ')} WHERE id = $1`, p);
+    const after: any = await this.db.one(`SELECT * FROM leave_types WHERE id = $1`, [id]);
+    const changed = Object.keys(after).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+    if (changed.length) {
+      await this.audit.record({ action: before.active !== after.active ? (after.active ? 'leave_type.activated' : 'leave_type.deactivated') : 'leave_type.updated', entity: 'leave_type', entityId: id,
+        before: Object.fromEntries(changed.map((k) => [k, before[k]])), after: Object.fromEntries(changed.map((k) => [k, after[k]])), meta: { by: user.email } });
+    }
+    return (await this.types(true)).find((x) => x.id === id);
   }
 
   async cancel(id: string, user: AuthUser) {
