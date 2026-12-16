@@ -9,7 +9,7 @@ describe('Accounting follow-ups', () => {
   let c: Ctx; let vendor: any, whtVendor: any;
   const bal = async (code: string) => (await c.get(FIN1, `/accounting/accounts/${code}/ledger`)).body.closing_kobo as number;
   const snap = async (...codes: string[]) => Object.fromEntries(await Promise.all(codes.map(async (k) => [k, await bal(k)])));
-  const mkVendor = async (name: string, wht: boolean) => { const r = (await c.post(FIN1, '/accounting/vendors', { name, wht_applies: wht, payment_terms_days: 14 })).body; await c.post(FIN2, `/approvals/${r.approval_request_id}/approve`, {}); return r; };
+  const mkVendor = async (name: string, wht: boolean) => { const r = (await c.post(FIN1, '/accounting/vendors', { name, wht_applies: wht, payment_terms_days: 14 })).body; if (r.approval_request_id) await c.post(FIN2, `/approvals/${r.approval_request_id}/approve`, {}); return r; };
   const upload = async () => (await c.http.post('/files').set('authorization', `Bearer ${await c.as(FIN1)}`).attach('file', Buffer.concat([PDF, Buffer.from(String(Math.random()))]), 'filing-receipt.pdf')).body.ref as string;
 
   beforeAll(async () => { c = await boot(); vendor = await mkVendor('Tax Line Supplies', false); whtVendor = await mkVendor('Withholding Supplies', true); });

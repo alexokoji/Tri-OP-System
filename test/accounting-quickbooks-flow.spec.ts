@@ -46,7 +46,7 @@ describe('Bank rules, pay runs, recurring entries, sign-off undo and the posted-
   });
 
   it('pay run: pays several approved bills at once, makes the bank file, and posts only when marked paid', async () => {
-    const vendor = async (name: string, withBank = true) => { const r = (await c.post(FIN1, '/accounting/vendors', { name, payment_terms_days: 14, ...(withBank ? { bank_name: 'GTBank', bank_account_no: '0123456789', bank_account_name: name } : {}) })).body; await approve(r.approval_request_id, FIN2); return r; };
+    const vendor = async (name: string, withBank = true) => { const r = (await c.post(FIN1, '/accounting/vendors', { name, payment_terms_days: 14, ...(withBank ? { bank_name: 'GTBank', bank_account_no: '0123456789', bank_account_name: name } : {}) })).body; if (r.approval_request_id) await approve(r.approval_request_id, FIN2); return r; };
     const bill = async (v: any, amt: number, d = '2026-10-05') => { const r = await c.post(FIN1, '/accounting/bills', { vendor_id: v.id, description: 'Supplies', bill_date: d, vat_applies: false, lines: [{ description: 'x', quantity: 1, unit_cost_kobo: N(amt) }] }); expect(r.status).toBe(201); expect((await approve(r.body.approval_request_id, FIN2)).status).toBe(201); return r.body; };
     const a = await vendor('Run Supplier A'), b = await vendor('Run Supplier B'), nobank = await vendor('Run No Bank', false);
     const b1 = await bill(a, 100_000), b2 = await bill(b, 250_000), b3 = await bill(nobank, 50_000);
@@ -91,7 +91,7 @@ describe('Bank rules, pay runs, recurring entries, sign-off undo and the posted-
     expect((await c.patch(FIN1, `/accounting/recurring/${t.body.id}/active`, { active: false })).body.active).toBe(false);
     const nowRun = await c.post(FIN1, `/accounting/recurring/${t.body.id}/run`); expect(nowRun.status).toBe(201);
     // a recurring bill
-    const v = (await c.post(FIN1, '/accounting/vendors', { name: 'Landlord Ltd', payment_terms_days: 14 })).body; await approve(v.approval_request_id, FIN2);
+    const v = (await c.post(FIN1, '/accounting/vendors', { name: 'Landlord Ltd', payment_terms_days: 14 })).body; if (v.approval_request_id) await approve(v.approval_request_id, FIN2);
     const tb = await c.post(FIN1, '/accounting/recurring', { kind: 'bill', name: 'Office rent', frequency: 'quarterly', start_date: iso(now), payload: { vendor_id: v.id, description: 'Office rent', vat_applies: false, lines: [{ description: 'Rent', quantity: 1, unit_cost_kobo: N(300_000), expense_account_code: '6200' }] } });
     expect(tb.status).toBe(201);
     expect((await c.post(FIN1, '/accounting/recurring/run-due')).body).toMatchObject({ created: 1, failed: 0 });

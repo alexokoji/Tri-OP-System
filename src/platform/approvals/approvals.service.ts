@@ -41,6 +41,16 @@ export class ApprovalsService {
     return req!;
   }
 
+  /**
+   * Would this person's own roles cover every step of the chain that applies? A finance officer entering a supplier is the approver for suppliers,
+   * so there is nobody to wait for: the caller records the document as approved straight away (and says so in the audit trail).
+   */
+  async coversChain(docType: string, amountKobo: number, user: { roles: string[] }): Promise<boolean> {
+    const chain = await this.db.one<{ steps: any[] }>(
+      `SELECT steps FROM approval_chains WHERE doc_type = $1 AND active AND min_amount_kobo <= $2 AND (max_amount_kobo IS NULL OR $2 < max_amount_kobo) ORDER BY min_amount_kobo DESC LIMIT 1`, [docType, amountKobo]);
+    return !!chain?.steps?.length && chain.steps.every((st) => !st.line_manager && !!st.role && user.roles.includes(st.role));
+  }
+
   private async notifyStep(req: ApprovalRequest) {
     const step = req.steps[req.current_step];
     if (!step) return;

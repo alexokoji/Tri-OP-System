@@ -38,7 +38,7 @@ const vendorFields = (v) => [
   { n: 'payment_terms_days', l: 'Payment terms (days; 0 = on delivery)', t: 'number', min: 0, max: 365, half: true, v: v ? v.termsDays : 14 }, { n: 'tin', l: 'Tax ID (TIN)', half: true, v: v?.tin },
   { n: 'wht', l: 'Withholding tax applies to their bills', t: 'check', v: v?.wht },
   { n: 'sep', t: 'sep', l: 'Bank details' }, { n: 'bank_name', l: 'Bank', half: true, v: v?.bankName }, { n: 'bank_account_no', l: 'Account number', half: true, v: v?.bankAcct }, { n: 'bank_account_name', l: 'Account name', v: v?.bankAcctName },
-  ...(v ? [{ n: 'bankhint', t: 'html', html: v.status === 'approved' ? '<p class="small muted">Changing the bank details sends the supplier back for approval, and they cannot be paid until another officer approves.</p>' : '' }] : []),
+  ...(v ? [{ n: 'bankhint', t: 'html', html: v.status === 'approved' ? (SESS.roles || []).includes('finance_officer') ? '<p class="small muted">As a finance officer you are the approver, so changes you make are approved straight away.</p>' : '<p class="small muted">Changing the bank details sends the supplier back for approval, and they cannot be paid until a finance officer approves.</p>' : '' }] : []),
   { n: 'performance_notes', l: 'Notes on performance', t: 'textarea', v: v?.notes },
 ];
 const vendorBody = v => ({ name: v.name, category: v.category || null, contact_name: v.contact_name || null, email: v.email || null, phone: v.phone || null, address: v.address || null, tin: v.tin || null, payment_terms_days: Number(v.payment_terms_days) || 0, wht_applies: !!v.wht, bank_name: v.bank_name || null, bank_account_no: v.bank_account_no || null, bank_account_name: v.bank_account_name || null, performance_notes: v.performance_notes || null });

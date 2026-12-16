@@ -21,7 +21,7 @@ describe('Accounting: payables (ACC-02)', () => {
     const vs = (await c.get(F1, '/accounting/vendors')).body.data;
     expect(vs.length).toBeGreaterThanOrEqual(5);
     expect(vs.find((v: any) => v.name === 'Prime Office Supplies Ltd')).toMatchObject({ status: 'approved', bank_account_no: '0112233445', vendor_no: expect.stringMatching(/^VND-/) });
-    expect(vs.find((v: any) => v.name.startsWith('Guardline'))).toMatchObject({ status: 'pending' });
+    expect(vs.find((v: any) => v.name.startsWith('Guardline'))).toMatchObject({ status: 'approved' });   // raised by a finance officer, so released by migration 080
     expect((await c.get(COO, '/accounting/vendors')).status).toBe(200);
     expect((await c.get(AUD, '/accounting/vendors')).status).toBe(200);
     expect((await c.get(SALES, '/accounting/vendors')).status).toBe(403);
@@ -34,23 +34,26 @@ describe('Accounting: payables (ACC-02)', () => {
     const r = await c.post(F1, '/accounting/vendors', { name: 'Cleanwell Facilities', wht_applies: true, payment_terms_days: 21, bank_name: 'Demo Bank', bank_account_no: '0999888777' });
     expect(r.status).toBe(201);
     vendor = r.body;
-    expect(vendor).toMatchObject({ status: 'pending', approval_request_id: expect.any(String) });
+    expect(vendor).toMatchObject({ status: 'approved', approval_request_id: null });                            // Finance is the approver, so a supplier a finance officer enters is approved on entry
     expect((await c.post(F1, '/accounting/vendors', { name: 'cleanwell facilities' })).status).toBe(409);
     const bill = { vendor_id: vendor.id, description: 'Cleaning', bill_date: day(-1), lines: [{ description: 'Monthly cleaning', quantity: 1, unit_cost_kobo: 100000 }] };
-    expect((await c.post(F1, '/accounting/bills', bill)).status).toBe(422);
-    expect((await c.post(F1, `/approvals/${vendor.approval_request_id}/approve`, {})).status).toBe(403);       // maker-checker
-    expect((await c.post(F2, `/approvals/${vendor.approval_request_id}/approve`, {})).status).toBe(201);
-    expect((await c.get(F1, `/accounting/vendors/${vendor.id}`)).body.status).toBe('approved');
+    expect((await c.post(F1, '/accounting/bills', bill)).status).toBe(201);
+    // a supplier entered by anyone who is not Finance waits for a finance officer, who cannot be the one who entered it
+    const other = (await c.post('admin@triconna.demo', '/accounting/vendors', { name: 'Admin Entered Ltd' })).body;
+    expect(other).toMatchObject({ status: 'pending', approval_request_id: expect.any(String) });
+    expect((await c.post('admin@triconna.demo', `/approvals/${other.approval_request_id}/approve`, {})).status).toBe(403);
+    expect((await c.post(F1, `/approvals/${other.approval_request_id}/approve`, {})).status).toBe(201);
+    expect((await c.get(F1, `/accounting/vendors/${other.id}`)).body.status).toBe('approved');
   });
 
-  it('sends changed bank details back for approval and refuses to pay the vendor meanwhile', async () => {
+  it("approves a finance officer's own supplier changes as they are made", async () => {
     const r = await c.patch(F1, `/accounting/vendors/${vendor.id}`, { phone: '08000000001' });
     expect(r.body.status).toBe('approved');
     const b = await c.patch(F1, `/accounting/vendors/${vendor.id}`, { bank_account_no: '0111111111' });
     expect(b.status).toBe(200);
-    expect(b.body).toMatchObject({ status: 'pending', approval_request_id: expect.any(String) });
-    expect((await c.post(F1, '/accounting/bills', { vendor_id: vendor.id, description: 'While waiting', bill_date: day(), lines: [{ description: 'x', unit_cost_kobo: 100 }] })).status).toBe(422);
-    expect((await c.post(F2, `/approvals/${b.body.approval_request_id}/approve`, {})).status).toBe(201);
+    expect(b.body).toMatchObject({ status: 'approved' });                                                          // a finance officer's own change needs no second approval
+    expect(b.body.approval_request_id).toBeUndefined();
+    expect((await c.get(F1, `/accounting/vendors/${vendor.id}`)).body.bank_account_no).toBe('0111111111');
   });
 
   it('records a bill with lines at the company VAT and WHT rates, and posts expense and payable only once approved', async () => {

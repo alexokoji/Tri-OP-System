@@ -85,6 +85,12 @@ export class PayablesService implements OnModuleInit {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
       [this.db.companyId, vendorNo, input.name, input.category ?? null, input.contact_name ?? null, input.email ?? null, input.phone ?? null, input.address ?? null, input.tin ?? null,
         input.payment_terms_days ?? 14, input.wht_applies ?? false, input.bank_name ?? null, input.bank_account_no ?? null, input.bank_account_name ?? null, input.performance_notes ?? null, user.id]);
+    // Suppliers are approved by Finance, so a finance officer who enters one has nobody to wait for. Anyone else's supplier goes to Finance.
+    if (await this.approvals.coversChain('vendor', 0, user)) {
+      await this.db.query(`UPDATE vendors SET status = 'approved', approved_at = now(), updated_at = now() WHERE id = $1`, [v!.id]);
+      await this.audit.record({ action: 'vendor.created', entity: 'vendor', entityId: v!.id, after: { vendor_no: vendorNo, name: input.name }, meta: { approved_on_entry: true, by: user.id } });
+      return { ...(await this.getVendor(v!.id)), approval_request_id: null };
+    }
     const req = await this.approvals.submit({ docType: 'vendor', docId: v!.id, title: `New vendor ${vendorNo}: ${input.name}`, amountKobo: 0, payload: { vendor_no: vendorNo } }, user);
     await this.audit.record({ action: 'vendor.created', entity: 'vendor', entityId: v!.id, after: { vendor_no: vendorNo, name: input.name } });
     return { ...v, approval_request_id: req.id };
@@ -96,11 +102,14 @@ export class PayablesService implements OnModuleInit {
     if (!before) throw new NotFoundException('Supplier not found');
     if (patch.name && patch.name !== before.name) await this.assertNameFree(patch.name, id);
     const bankChanged = BANK_FIELDS.some((f) => patch[f] !== undefined && (patch[f] ?? null) !== (before[f] ?? null));
-    const resubmit = ['returned', 'rejected'].includes(before.status) || (bankChanged && before.status === 'approved');
+    const needsApproval = ['returned', 'rejected'].includes(before.status) || (bankChanged && before.status === 'approved');
+    // A finance officer's own changes are approved as they are made (they are the approver); other people's go back to Finance.
+    const selfApproved = needsApproval && await this.approvals.coversChain('vendor', 0, user);
+    const resubmit = needsApproval && !selfApproved;
     const cols = ['name', 'category', 'contact_name', 'email', 'phone', 'address', 'tin', 'payment_terms_days', 'wht_applies', 'bank_name', 'bank_account_no', 'bank_account_name', 'performance_notes'];
     const sets: string[] = []; const p: any[] = [id];
     for (const c of cols) if ((patch as any)[c] !== undefined) { p.push((patch as any)[c]); sets.push(`${c} = $${p.length}`); }
-    if (resubmit) sets.push(`status = 'pending'`);
+    if (resubmit) sets.push(`status = 'pending'`); else if (selfApproved && before.status !== 'approved') sets.push(`status = 'approved'`, 'approved_at = now()');
     if (!sets.length) return this.getVendor(id);
     await this.db.query(`UPDATE vendors SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, p);
     let approvalId: string | undefined;
@@ -110,7 +119,7 @@ export class PayablesService implements OnModuleInit {
       approvalId = req.id;
     }
     const after = await this.db.one(`SELECT * FROM vendors WHERE id = $1`, [id]);
-    await this.audit.record({ action: 'vendor.updated', entity: 'vendor', entityId: id, before, after, meta: { bank_details_changed: bankChanged, resubmitted: resubmit } });
+    await this.audit.record({ action: 'vendor.updated', entity: 'vendor', entityId: id, before, after, meta: { bank_details_changed: bankChanged, resubmitted: resubmit, approved_on_entry: selfApproved } });
     return { ...(await this.getVendor(id)), approval_request_id: approvalId };
   }
 
