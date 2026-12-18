@@ -33,6 +33,7 @@ COLL.audit = async () => {
   return out.reverse().map(a => ({ id: 'a' + a.id, ts: ms(a.at), user: a.actor_id || 'system', name: a.actor_name || 'System', action: a.action, entity: a.entity, entityId: a.entity_id || '', detail: detail(a) }));
 };
 COLL.chatAdminChannels = async () => perm('chat', 'manage') ? (await API.list('/chat/admin/channels')).map(c => ({ id: c.id, name: c.name, type: c.kind, members: c.members, n: c.messages, retention: c.retention_days, archived: !!c.archived_at, last: ms(c.last_message_at) })) : [];
+COLL.mailCfg = async () => perm('admin', 'manage_settings') ? await API.maybe('/admin/messaging/email-settings') : null;
 COLL.msgStatus = async () => perm('admin', 'manage_settings') ? await API.maybe('/admin/messaging/status') : null;
 
 /* ---- PLT-03 document templates and the register of issued documents ---- */
@@ -71,7 +72,7 @@ COLL.exceptions = COLL.exceptions || (async () => []);
 
 const ADM_NEEDS = {
   users: ['adminUsers'], roles: ['adminRoles', 'permCatalog'], org: ['depts', 'users'], rules: ['rules'], settings: ['company', 'schedules', 'reportKinds', 'seqs'], hrpolicy: ['hrpolicy', 'leaveTypes', 'loanSettings'], templates: ['templates', 'docsLog'], lookups: ['lookups'],
-  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus', 'apiTokens', 'roles', 'intKeys', 'intScopes', 'intEvents', 'intHooks'], data: ['integrity', 'bin', 'dupes', 'importRuns'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
+  integrations: ['tripayOutbox', 'tripayInbound', 'msgOutbox', 'msgStatus', 'mailCfg', 'apiTokens', 'roles', 'intKeys', 'intScopes', 'intEvents', 'intHooks'], data: ['integrity', 'bin', 'dupes', 'importRuns'], chat: ['chatAdminChannels', 'company'], audit: ['audit'],
 };
 NEEDS.admin = (parts) => { const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; return ADM_NEEDS[tab] || []; };
 

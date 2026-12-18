@@ -235,7 +235,11 @@ export class AdminController {
   }
 
   @Get('company') @Can('admin', 'manage_settings')
-  async company() { return this.db.one(`SELECT id, code, name, base_currency, fy_start_month, settings FROM companies WHERE id = $1`, [this.db.companyId]); }
+  async company() {
+    const co: any = await this.db.one(`SELECT id, code, name, base_currency, fy_start_month, settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    if (co?.settings?.mail_smtp) co.settings = { ...co.settings, mail_smtp: { ...co.settings.mail_smtp, pass_enc: undefined } };   // the mail password never leaves the server
+    return co;
+  }
 
   @Patch('company/settings') @Can('admin', 'manage_settings')
   async settings(@Body() dto: SettingsDto) {
@@ -245,8 +249,9 @@ export class AdminController {
       if (Number(hi) < Number(lo)) throw new BadRequestException('The largest standard plot size cannot be smaller than the smallest');
     }
     const after = (await this.db.one(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1 RETURNING settings`, [this.db.companyId, JSON.stringify(dto)]))!.settings;
-    await this.audit.record({ action: 'company.settings_changed', entity: 'company', entityId: this.db.companyId, before, after });
-    return after;
+    const hide = (x: any) => (x?.mail_smtp ? { ...x, mail_smtp: { ...x.mail_smtp, pass_enc: undefined } } : x);
+    await this.audit.record({ action: 'company.settings_changed', entity: 'company', entityId: this.db.companyId, before: hide(before), after: hide(after) });
+    return hide(after);
   }
 
   @Get('companies') @Can('admin', 'manage_companies') @NoTx()

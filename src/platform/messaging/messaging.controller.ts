@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Put, ParseUUIDPipe, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { timingSafeEqual } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
@@ -8,6 +8,11 @@ import { Can, NoTx, Public } from '../auth/decorators';
 import { DeliveryEvent, MessagingService } from './messaging.service';
 
 class TestDto extends createZodDto(z.object({ channel: z.enum(['email', 'sms']), to: z.string().min(5).max(200) })) {}
+class MailDto extends createZodDto(z.object({
+  host: z.string().trim().min(3).max(200), port: z.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().max(200).default(''),
+  pass: z.string().max(500).optional(), clear_password: z.boolean().optional(),
+  from: z.string().max(200).optional(), reply_to: z.string().max(200).optional(),
+})) {}
 class SuppressDto extends createZodDto(z.object({ channel: z.enum(['email', 'sms']), address: z.string().min(5).max(200) })) {}
 
 function checkToken(token?: string) {
@@ -58,6 +63,16 @@ export class MessagingController {
 
   @ApiBearerAuth() @Get('admin/messaging/status') @Can('admin', 'manage_settings')
   status() { return this.svc.status(); }
+
+  /** The mail server entered in the console. The password is never returned. */
+  @ApiBearerAuth() @Get('admin/messaging/email-settings') @Can('admin', 'manage_settings')
+  mailSettings() { return this.svc.mailSettings(); }
+
+  @ApiBearerAuth() @Put('admin/messaging/email-settings') @Can('admin', 'manage_settings')
+  saveMail(@Body() dto: MailDto) { return this.svc.saveMailSettings(dto); }
+
+  @ApiBearerAuth() @Delete('admin/messaging/email-settings') @Can('admin', 'manage_settings')
+  clearMail() { return this.svc.clearMailSettings(); }
 
   @ApiBearerAuth() @Get('admin/messaging/messages') @Can('admin', 'manage_settings')
   async messages(@Query() q: Record<string, string>) { return { data: await this.svc.messages(q) }; }

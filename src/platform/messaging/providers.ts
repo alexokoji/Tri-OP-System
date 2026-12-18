@@ -55,10 +55,12 @@ export class MemorySms implements SmsProvider {
 export class SmtpEmail implements EmailProvider {
   readonly name = 'smtp';
   private transport?: any;
+  /** `own` is the server set up in the Admin console; without it the SMTP_* settings of the server are used. */
+  constructor(private own?: { host: string; port: number; secure: boolean; user: string; pass: string }) {}
   private async t() {
     if (!this.transport) {
-      const c = cfg.smtp;
-      if (!c.host) throw new Error('SMTP email needs SMTP_HOST (and usually SMTP_USER and SMTP_PASS)');
+      const c = this.own ?? cfg.smtp;
+      if (!c.host) throw new Error('Email is not set up: enter the mail server under Admin, Integrations, Email');
       const nodemailer = await import('nodemailer');
       this.transport = nodemailer.createTransport({ host: c.host, port: c.port, secure: c.secure, auth: c.user ? { user: c.user, pass: c.pass } : undefined, connectionTimeout: 15000, socketTimeout: 30000 });
     }

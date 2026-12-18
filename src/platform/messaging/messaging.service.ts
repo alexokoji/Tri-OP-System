@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { cfg } from '../../config';
+import { decryptJson, encryptJson } from '../../common/crypto';
 import { normalizePhone } from '../../common/util';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../audit/audit.service';
@@ -67,9 +68,17 @@ export class MessagingService {
   private async companyInfo(cache: Map<string, any>, id: string, inTenant = false) {
     if (!cache.has(id)) {
       const c = inTenant ? await this.db.one(`SELECT name, settings FROM companies WHERE id = $1`, [id]) : (await this.db.system(`SELECT name, settings FROM companies WHERE id = $1`, [id])).rows[0];
-      cache.set(id, { name: c?.name ?? 'Tri-OP', from: c?.settings?.email_from ?? cfg.emailFrom, replyTo: c?.settings?.email_reply_to as string | undefined, baseUrl: c?.settings?.public_base_url as string | undefined, senderId: c?.settings?.sms_sender_id ?? cfg.smsSenderId });
+      cache.set(id, { name: c?.name ?? 'Tri-OP', from: c?.settings?.email_from ?? cfg.emailFrom, replyTo: c?.settings?.email_reply_to as string | undefined, baseUrl: c?.settings?.public_base_url as string | undefined, senderId: c?.settings?.sms_sender_id ?? cfg.smsSenderId, mail: this.ownSmtp(c?.settings?.mail_smtp) });
     }
     return cache.get(id);
+  }
+
+  /** The mail server an administrator entered in the console, with its password opened. Null when none was entered. */
+  private ownSmtp(m: any): { host: string; port: number; secure: boolean; user: string; pass: string } | null {
+    if (!m?.host) return null;
+    let pass = '';
+    try { pass = m.pass_enc ? String(decryptJson(m.pass_enc)) : ''; } catch { pass = ''; }
+    return { host: String(m.host), port: Number(m.port) || 587, secure: !!m.secure, user: String(m.user ?? ''), pass };
   }
 
   private async attachmentsOf(m: any): Promise<NonNullable<EmailMessage['attachments']>> {
@@ -89,7 +98,7 @@ export class MessagingService {
     if (m.channel === 'email') {
       if (!EMAIL_RE.test(m.to_address)) throw new PermanentSendError('Not a valid email address');
       const { text, html } = renderEmail({ company: ctx.name, title: m.subject ?? ctx.name, body: m.body, ...(m.related_type === 'notification' && ctx.baseUrl ? { button: { label: 'Open Tri-OP', url: ctx.baseUrl } } : {}) });
-      const p = this.email;
+      const p: EmailProvider = ctx.mail ? new SmtpEmail(ctx.mail) : this.email;
       const r = await p.send({ from: ctx.from, to: m.to_address, replyTo: ctx.replyTo, subject: m.subject ?? ctx.name, text, html, attachments: await this.attachmentsOf(m) });
       return { provider: p.name, id: r.id };
     }
@@ -180,12 +189,49 @@ export class MessagingService {
   async status() {
     const queue = await this.db.rows<{ status: string; n: number }>(`SELECT status, count(*)::int AS n FROM outbound_messages GROUP BY status`);
     const cfgd = this.configured();
+    const ctx = await this.companyInfo(new Map(), this.db.companyId, true);
     return {
-      email: { driver: cfg.emailDriver, configured: cfgd.email, from: cfg.emailFrom },
+      email: ctx.mail ? { driver: 'smtp', configured: true, from: ctx.from, source: 'admin' } : { driver: cfg.emailDriver, configured: cfgd.email, from: ctx.from, source: 'server' },
       sms: { driver: cfg.smsDriver, configured: cfgd.sms, sender_id: cfg.smsSenderId },
       storage: { driver: cfg.storageDriver },
       queue: Object.fromEntries(queue.map((q) => [q.status, q.n])),
     };
+  }
+
+  // ───────── Mail server entered in the Admin console ─────────
+
+  /** What the console shows. The password is never sent back, only whether one is saved. */
+  async mailSettings() {
+    const co: any = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const s = co?.settings ?? {}, m = s.mail_smtp ?? {};
+    const own = !!m.host;
+    return {
+      source: own ? 'admin' : cfg.emailDriver === 'smtp' && cfg.smtp.host ? 'server' : 'none',
+      host: m.host ?? '', port: Number(m.port) || 587, secure: !!m.secure, user: m.user ?? '', has_password: !!m.pass_enc,
+      from: s.email_from ?? '', reply_to: s.email_reply_to ?? '', default_from: cfg.emailFrom,
+    };
+  }
+
+  async saveMailSettings(d: { host: string; port: number; secure: boolean; user: string; pass?: string; clear_password?: boolean; from?: string; reply_to?: string }) {
+    const co: any = await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const prev = co?.settings?.mail_smtp ?? {};
+    const host = d.host.trim().toLowerCase();
+    if (/[\s/]/.test(host) || /^[a-z]+:/.test(host)) throw new BadRequestException('Enter only the server name, for example smtp.gmail.com, with no http:// and no spaces');
+    const pass_enc = d.clear_password ? undefined : d.pass ? encryptJson(d.pass) : prev.pass_enc;
+    const mail_smtp = { host, port: d.port, secure: d.secure, user: d.user.trim(), ...(pass_enc ? { pass_enc } : {}) };
+    const patch: any = { mail_smtp };
+    if (d.from !== undefined) patch.email_from = d.from.trim() || null;
+    if (d.reply_to !== undefined) patch.email_reply_to = d.reply_to.trim() || null;
+    await this.db.query(`UPDATE companies SET settings = settings || $2::jsonb WHERE id = $1`, [this.db.companyId, JSON.stringify(patch)]);
+    await this.audit.record({ action: 'messaging.mail_settings_changed', entity: 'company', entityId: this.db.companyId, meta: { host, port: d.port, secure: d.secure, user: mail_smtp.user, password: d.clear_password ? 'removed' : d.pass ? 'changed' : 'unchanged' } });
+    return this.mailSettings();
+  }
+
+  /** Goes back to the mail server set on the server itself. */
+  async clearMailSettings() {
+    await this.db.query(`UPDATE companies SET settings = settings - 'mail_smtp' WHERE id = $1`, [this.db.companyId]);
+    await this.audit.record({ action: 'messaging.mail_settings_removed', entity: 'company', entityId: this.db.companyId });
+    return this.mailSettings();
   }
 
   async messages(q: { status?: string; channel?: string; limit?: string }) {
