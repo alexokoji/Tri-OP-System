@@ -178,7 +178,7 @@ export class AdminController {
     this.validatePerms(dto.permissions);
     const role = await this.db.one(`SELECT * FROM roles WHERE id = $1`, [id]);
     if (!role) throw new NotFoundException('Role not found');
-    if (role.key === 'super_admin' && dto.permissions.some((p) => p.module === 'finance' && p.action === 'confirm')) throw new ConflictException('Super Admin cannot hold business approval permissions');
+    if (role.key === 'super_admin' && dto.permissions.some((p) => (p.module === 'finance' && p.action === 'confirm') || (p.module === 'suppliers' && p.action === 'approve'))) throw new ConflictException('Super Admin cannot hold business approval permissions');
     const before = await this.db.rows(`SELECT module, action, scope FROM role_permissions WHERE role_id = $1 ORDER BY module, action`, [id]);
     await this.db.query(`DELETE FROM role_permissions WHERE role_id = $1`, [id]);
     for (const p of dto.permissions) await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [id, this.db.companyId, p.module, p.action, p.scope]);

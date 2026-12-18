@@ -42,7 +42,7 @@ COLL.reopenRequests = async () => !perm('accounting', 'view') ? [] : (await API.
 
 /* ---- payables (ACC-02) ---- */
 const termsLabel = d => d === 0 ? 'On delivery' : 'Net ' + d;
-COLL.vendors = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/vendors')).map(v => ({
+COLL.vendors = async () => !perm('suppliers', 'view') ? [] : (await API.list('/accounting/vendors')).map(v => ({
   id: v.id, no: v.vendor_no, name: v.name, category: v.category || '', contact: v.contact_name || '', email: v.email || '', phone: v.phone || '', address: v.address || '', tin: v.tin || '',
   termsDays: v.payment_terms_days, terms: termsLabel(v.payment_terms_days), wht: !!v.wht_applies, bankName: v.bank_name || '', bankAcct: v.bank_account_no || '', bankAcctName: v.bank_account_name || '',
   notes: v.performance_notes || '', status: v.status, payable: naira(v.payable_kobo), billCount: v.bill_count || 0, approvalId: v.approval_id || '', cby: v.created_by || '',

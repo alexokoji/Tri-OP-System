@@ -19,7 +19,7 @@ COLL.commissions = async () => !perm('finance', 'view') ? [] : (await API.list('
 /* Expense requisitions (FIN-08). The category is stored with the requisition; older rows fall back to their ledger account. */
 const FIN_EXP_ACCT = { 'Marketing': '6100', 'Salaries': '6010' };
 const expCat = r => r.category || (Object.keys(FIN_EXP_ACCT).find(k => FIN_EXP_ACCT[k] === r.expense_account_code) || 'Other');
-COLL.mySuppliers = async () => !perm('requisitions', 'view') ? [] : (await API.list('/accounting/suppliers/mine')).map(v => ({ id: v.id, no: v.vendor_no, name: v.name, category: v.category || '', status: v.status, at: v.created_at }));
+COLL.mySuppliers = async () => !perm('suppliers', 'propose') ? [] : (await API.list('/accounting/suppliers/mine')).map(v => ({ id: v.id, no: v.vendor_no, name: v.name, category: v.category || '', status: v.status, at: v.created_at }));
 COLL.expenses = async () => !perm('requisitions', 'view') ? [] : (await API.list('/requisitions')).map(r => ({
   id: r.id, no: r.req_no, desc: r.title, category: expCat(r), acct: r.expense_account_code, kind: r.kind || 'supplier_payment', estateId: r.estate_id || '', spent: r.spent_kobo == null ? null : naira(r.spent_kobo), returned: r.returned_kobo == null ? null : naira(r.returned_kobo), paidFrom: r.paid_from_code || '', amount: naira(r.amount_kobo), userId: r.requested_by,
   dept: r.department_name || userById(r.requested_by)?.dept || '', status: r.status === 'returned' ? 'rejected' : r.status, rejectReason: r.reject_reason || (r.status === 'returned' ? 'Returned for changes' : ''),

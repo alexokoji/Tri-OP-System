@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
@@ -100,26 +100,28 @@ export class AccountingController {
   ) {}
 
   // ───────── Vendors ─────────
-  @Get('vendors') @Can('accounting', 'view')
+  @Get('vendors') @Can('suppliers', 'view')
   async vendors(@Query('status') status?: string) { return { data: await this.payables.listVendors({ status }) }; }
-  @Post('vendors') @Can('accounting', 'create')
+  @Post('vendors') @Can('suppliers', 'create')
   createVendor(@Body() dto: VendorDto, @CurrentUser() u: AuthUser) { return this.payables.createVendor(dto as any, u); }
   // Any department can put a supplier forward; a finance officer reviews it before it can be paid.
-  @Post('suppliers/propose') @Can('requisitions', 'create')
+  @Post('suppliers/propose') @Can('suppliers', 'propose')
   proposeSupplier(@Body() dto: VendorDto, @CurrentUser() u: AuthUser) { return this.payables.createVendor(dto as any, u); }
-  @Get('suppliers/mine') @Can('requisitions', 'view')
+  @Get('suppliers/mine') @Can('suppliers', 'propose')
   async mySuppliers(@CurrentUser() u: AuthUser) { return { data: await this.payables.listMyVendors(u) }; }
-  @Get('vendors/:id') @Can('accounting', 'view')
+  @Get('vendors/:id') @Can('suppliers', 'view')
   vendor(@Param('id', ParseUUIDPipe) id: string) { return this.payables.getVendor(id); }
-  @Patch('vendors/:id') @Can('accounting', 'create')
+  @Patch('vendors/:id') @Can('suppliers', 'edit')
   updateVendor(@Param('id', ParseUUIDPipe) id: string, @Body() dto: VendorPatchDto, @CurrentUser() u: AuthUser) { return this.payables.updateVendor(id, dto as any, u); }
-  @Post('vendors/:id/suspend') @Can('accounting', 'post')
+  @Post('vendors/:id/suspend') @Can('suppliers', 'suspend')
   suspendVendor(@Param('id', ParseUUIDPipe) id: string, @Body() dto: OptionalReasonDto, @CurrentUser() u: AuthUser) { return this.payables.setVendorSuspended(id, true, dto.reason, u); }
-  @Post('vendors/:id/reinstate') @Can('accounting', 'post')
+  @Post('vendors/:id/reinstate') @Can('suppliers', 'suspend')
   reinstateVendor(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.payables.setVendorSuspended(id, false, undefined, u); }
-  @Post('vendors/:id/prices') @Can('accounting', 'create')
+  @Post('vendors/:id/prices') @Can('suppliers', 'edit')
   addPrice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PriceDto, @CurrentUser() u: AuthUser) { return this.payables.addPrice(id, dto as any, u); }
-  @Get('vendors/:id/statement') @Can('accounting', 'view')
+  @Delete('vendors/:id') @Can('suppliers', 'delete')
+  deleteVendor(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) { return this.payables.deleteVendor(id, u); }
+  @Get('vendors/:id/statement') @Can('suppliers', 'view')
   vendorStatement(@Param('id', ParseUUIDPipe) id: string, @Query('from') from?: string, @Query('to') to?: string) { return this.payables.vendorStatement(id, assertDate(from, 'from'), assertDate(to, 'to')); }
 
   // ───────── Bills, scheduled payments, receivables ─────────

@@ -16,6 +16,7 @@ export const MODULES: Record<string, string[]> = {
   finance: ['view', 'create', 'edit', 'confirm', 'export'],
   accounting: ['view', 'create', 'post', 'close', 'reopen', 'export'],
   requisitions: ['view', 'create', 'pay'],
+  suppliers: ['view', 'propose', 'create', 'edit', 'delete', 'approve', 'suspend'],
   tasks: ['view', 'create', 'edit', 'assign', 'delete'],
   projects: ['view', 'create', 'edit', 'manage', 'report'],
   time: ['log', 'view'],
@@ -52,7 +53,7 @@ const ALL_VIEW: Grant = {
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', description: 'System administrator (IT). Configuration, users, roles, integrations. No business approvals.',
     requiresMfa: true, groupWide: true, scope: 'company',
-    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' || m === 'learning' ? ['manage'] : m === 'chat' ? ['view', 'manage'] : a])) },
+    grants: Object.fromEntries(Object.entries(MODULES).map(([m, a]) => [m, m === 'finance' ? a.filter((x) => x !== 'confirm') : m === 'suppliers' ? a.filter((x) => x !== 'approve') : m === 'hr' ? a.filter((x) => !['view_sensitive', 'payroll'].includes(x)) : m === 'performance' || m === 'reports' || m === 'learning' ? ['manage'] : m === 'chat' ? ['view', 'manage'] : a])) },
   { key: 'group_executive', name: 'Group Executive', description: 'MD / COO. Reads everything across all companies; approves high-value items.',
     requiresMfa: true, groupWide: true, scope: 'company',
     grants: { ...ALL_VIEW, crm: ['view', 'export'], inventory: ['view', 'export'], finance: ['view', 'export'], accounting: ['view', 'reopen', 'export'], audit: ['view', 'export'], integrations: ['view'], realtors: ['view', 'export'], tasks: ['view', 'create', 'edit', 'assign'] } },
@@ -180,6 +181,23 @@ for (const x of [permFinance, permAccounting, permInventory, permPlatform, permP
     const g = x.grants[r.key]; if (g) r.grants = { ...r.grants, ...g };
     const sc = x.scopes?.[r.key]; if (sc) r.scopeOverrides = { ...r.scopeOverrides, ...sc };
   }
+}
+
+/**
+ * Suppliers (vendors) are their own permission group so each step can be switched on or off per role in Admin → Roles.
+ * Starting point: anyone who could see accounting sees suppliers; anyone who could raise a requisition can propose one;
+ * Finance runs them and approves them; the executives can approve in Finance's place (for example when the finance officer is away).
+ * Super Admin manages suppliers but, like every business approval, does not approve them.
+ */
+for (const r of DEFAULT_ROLES) {
+  if (r.key === 'super_admin') continue;
+  const g = r.grants; const has = (m: string, a: string) => g[m] === '*' || (Array.isArray(g[m]) && (g[m] as string[]).includes(a));
+  const sup = new Set<string>();
+  if (has('accounting', 'view')) sup.add('view');
+  if (has('requisitions', 'create')) sup.add('propose');
+  if (r.key === 'finance_officer') ['view', 'create', 'edit', 'delete', 'approve', 'suspend'].forEach((a) => sup.add(a));
+  if (r.key === 'group_executive' || r.key === 'company_executive') { sup.add('view'); sup.add('approve'); }
+  if (sup.size) g.suppliers = [...sup];
 }
 
 export const DEFAULT_PIPELINE = [

@@ -128,6 +128,19 @@ export class PayablesService implements OnModuleInit {
     return { ...(await this.getVendor(id)), approval_request_id: approvalId };
   }
 
+  /** Removes a supplier nobody has dealt with yet. One that has been billed or paid is suspended instead, so the books keep their history. */
+  async deleteVendor(id: string, user: AuthUser) {
+    const v = await this.db.one<any>(`SELECT * FROM vendors WHERE id = $1 FOR UPDATE`, [id]);
+    if (!v) throw new NotFoundException('Supplier not found');
+    const used = await this.db.one(`SELECT 1 FROM bills WHERE vendor_id = $1 LIMIT 1`, [id]);
+    if (used) throw new ConflictException('This supplier already has bills, so it cannot be deleted. Suspend it instead.');
+    await this.db.query(`UPDATE approval_requests SET status = 'rejected', decided_at = now() WHERE doc_type = 'vendor' AND doc_id = $1 AND status = 'pending'`, [id]);
+    await this.db.query(`DELETE FROM vendor_prices WHERE vendor_id = $1`, [id]);
+    await this.db.query(`DELETE FROM vendors WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'vendor.deleted', entity: 'vendor', entityId: id, before: { vendor_no: v.vendor_no, name: v.name }, meta: { by: user.id } });
+    return { deleted: true };
+  }
+
   async setVendorSuspended(id: string, suspended: boolean, reason: string | undefined, user: AuthUser) {
     const v = await this.db.one(`SELECT * FROM vendors WHERE id = $1 FOR UPDATE`, [id]);
     if (!v) throw new NotFoundException('Supplier not found');

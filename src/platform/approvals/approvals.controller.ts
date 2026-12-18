@@ -13,14 +13,14 @@ class ChainDto extends createZodDto(z.object({
   doc_type: z.string().min(1),
   min_amount_kobo: z.number().int().min(0).default(0),
   max_amount_kobo: z.number().int().positive().nullable().default(null),
-  steps: z.array(z.object({ name: z.string().min(1), role: z.string().min(1).optional(), line_manager: z.boolean().optional() })
+  steps: z.array(z.object({ name: z.string().min(1), role: z.string().min(1).optional(), perm: z.string().regex(/^[a-z_]+\.[a-z_]+$/).optional(), line_manager: z.boolean().optional() })
     .refine((s) => s.role || s.line_manager, 'Each step needs a role or line_manager')).min(1),
   active: z.boolean().default(true),
 })) {}
 class ChainPatchDto extends createZodDto(z.object({
   min_amount_kobo: z.number().int().min(0),
   max_amount_kobo: z.number().int().positive().nullable(),
-  steps: z.array(z.object({ name: z.string().min(1), role: z.string().min(1).optional(), line_manager: z.boolean().optional() })
+  steps: z.array(z.object({ name: z.string().min(1), role: z.string().min(1).optional(), perm: z.string().regex(/^[a-z_]+\.[a-z_]+$/).optional(), line_manager: z.boolean().optional() })
     .refine((s) => s.role || s.line_manager, 'Each step needs a role or line_manager')).min(1),
   active: z.boolean(),
 }).partial()) {}

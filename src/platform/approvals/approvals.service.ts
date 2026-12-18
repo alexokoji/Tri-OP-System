@@ -7,7 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 
 export interface ApprovalRequest {
   id: string; doc_type: string; doc_id: string; title: string; amount_kobo: number; requested_by: string;
-  steps: { name: string; role?: string; line_manager?: boolean }[]; current_step: number; status: string; payload: any;
+  steps: { name: string; role?: string; perm?: string; line_manager?: boolean }[]; current_step: number; status: string; payload: any;
 }
 export interface ApprovalHandler {
   onApproved(req: ApprovalRequest): Promise<void>;
@@ -45,10 +45,22 @@ export class ApprovalsService {
    * Would this person's own roles cover every step of the chain that applies? A finance officer entering a supplier is the approver for suppliers,
    * so there is nobody to wait for: the caller records the document as approved straight away (and says so in the audit trail).
    */
-  async coversChain(docType: string, amountKobo: number, user: { roles: string[] }): Promise<boolean> {
+  async coversChain(docType: string, amountKobo: number, user: Pick<AuthUser, 'roles' | 'perms'>): Promise<boolean> {
     const chain = await this.db.one<{ steps: any[] }>(
       `SELECT steps FROM approval_chains WHERE doc_type = $1 AND active AND min_amount_kobo <= $2 AND (max_amount_kobo IS NULL OR $2 < max_amount_kobo) ORDER BY min_amount_kobo DESC LIMIT 1`, [docType, amountKobo]);
-    return !!chain?.steps?.length && chain.steps.every((st) => !st.line_manager && !!st.role && user.roles.includes(st.role));
+    return !!chain?.steps?.length && chain.steps.every((st) => !st.line_manager && ApprovalsService.holds(user, st));
+  }
+
+  /** A step with a permission (module.action) is for anyone whose roles grant it, so it can be switched on or off per role in Admin → Roles; otherwise it is for holders of the role. */
+  static holds(user: Pick<AuthUser, 'roles' | 'perms'>, step: { role?: string; perm?: string }): boolean {
+    if (step.perm) { const [m, a] = step.perm.split('.'); return !!user.perms?.[m]?.[a]; }
+    return !!step.role && user.roles.includes(step.role);
+  }
+
+  /** The role keys whose grants include a permission (for notifications and delegations). */
+  private async rolesWith(perm: string): Promise<string[]> {
+    const [m, a] = perm.split('.');
+    return (await this.db.rows<{ key: string }>(`SELECT DISTINCT r.key FROM roles r JOIN role_permissions rp ON rp.role_id = r.id WHERE rp.module = $1 AND rp.action = $2`, [m, a])).map((r) => r.key);
   }
 
   private async notifyStep(req: ApprovalRequest) {
@@ -58,6 +70,7 @@ export class ApprovalsService {
       link: { approval_id: req.id, doc_type: req.doc_type, doc_id: req.doc_id } };
     const mgr = step.line_manager ? await this.managerOf(req.requested_by) : null;
     if (mgr) await this.notifications.notify([mgr], n);
+    else if (step.perm) { for (const key of await this.rolesWith(step.perm)) await this.notifications.notifyRole(key, n); }
     else if (step.role) await this.notifications.notifyRole(step.role, n);
   }
 
@@ -70,7 +83,7 @@ export class ApprovalsService {
    * manager delegated to); if the requester has no manager it falls back to the step's role. A role step is for
    * holders of the role, or their active delegates.
    */
-  async actingFor(user: AuthUser, step: { role?: string; line_manager?: boolean }, req: { requested_by: string }): Promise<{ allowed: boolean; forUser?: string }> {
+  async actingFor(user: AuthUser, step: { role?: string; perm?: string; line_manager?: boolean }, req: { requested_by: string }): Promise<{ allowed: boolean; forUser?: string }> {
     if (step.line_manager) {
       const mgr = await this.managerOf(req.requested_by);
       if (mgr) {
@@ -79,12 +92,13 @@ export class ApprovalsService {
         return d ? { allowed: true, forUser: mgr } : { allowed: false };
       }
     }
-    if (!step.role) return { allowed: false };
-    if (user.roles.includes(step.role)) return { allowed: true };
+    if (!step.role && !step.perm) return { allowed: false };
+    if (ApprovalsService.holds(user, step)) return { allowed: true };
+    const keys = step.perm ? await this.rolesWith(step.perm) : [step.role!];
     const d = await this.db.one<{ delegator_id: string }>(
       `SELECT d.delegator_id FROM delegations d
          JOIN user_roles ur ON ur.user_id = d.delegator_id JOIN roles r ON r.id = ur.role_id
-        WHERE d.delegate_id = $1 AND r.key = $2 AND $3::date BETWEEN d.from_date AND d.to_date LIMIT 1`, [user.id, step.role, today()]);
+        WHERE d.delegate_id = $1 AND r.key = ANY($2::text[]) AND $3::date BETWEEN d.from_date AND d.to_date LIMIT 1`, [user.id, keys, today()]);
     return d ? { allowed: true, forUser: d.delegator_id } : { allowed: false };
   }
 
@@ -108,7 +122,7 @@ export class ApprovalsService {
     if (req.requested_by === user.id) throw new ForbiddenException('You cannot decide a request you raised (maker-checker)');
     const step = req.steps[req.current_step];
     const act = await this.actingFor(user, step, req);
-    if (!act.allowed) throw new ForbiddenException(step.line_manager ? 'This step is for the requester\'s line manager' : `This step needs the ${step.role} role`);
+    if (!act.allowed) throw new ForbiddenException(step.line_manager ? 'This step is for the requester\'s line manager' : step.perm ? 'This step needs the permission to approve it (Admin → Roles)' : `This step needs the ${step.role} role`);
     if (act.forUser && act.forUser === req.requested_by) throw new ForbiddenException('The delegator raised this request');
     if (decision !== 'approve' && !comment) throw new BadRequestException('A comment is required when rejecting or returning');
 
