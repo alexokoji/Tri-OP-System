@@ -30,4 +30,4 @@ ACT['quick'] = () => {
 };
 let QUICK = []; ACT['quick.go'] = el => { const f = QUICK[+el.dataset.i][2]; closeOverlay(); f(); };
 /* Back goes to the page the person came from; when there is none (a page opened directly), to the Home menu. */
-ACT['back'] = () => { if (history.length > 1) history.back(); else location.hash = '#/home'; };
+ACT['back'] = () => { if (history.length > 1) history.back(); else location.hash = '#/dashboard'; };

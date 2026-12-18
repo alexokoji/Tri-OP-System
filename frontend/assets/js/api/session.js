@@ -30,11 +30,12 @@ async function startSession() {
   SESS.uid = m.id; SESS.co = m.company_id; CO = m.company_id; SESS.perms = m.permissions || {}; SESS.roles = m.roles || []; SESS.groupWide = !!m.group_wide;
   SESS.homeCo = m.home_company_id;
   DB.clear(); directory(true);
+  try { const ui = await API.get('/ui/settings'); SESS.ui = ui.prefs || {}; SESS.banners = ui.banners || {}; } catch (e) { SESS.ui = null; SESS.banners = {}; }
   await DB.ensure(['users', 'depts', 'companies', 'roles']);
   if (!me()) DB.d.users.push(mapUser({ id: m.id, full_name: m.name, email: m.email, roles: m.roles, status: 'active' }, DB.q('companies').map(c => c.id)));
   return true;
 }
-function endSession() { SESS.uid = null; SESS.perms = {}; SESS.roles = []; DB.clear(); DIR = null; }
+function endSession() { SESS.uid = null; SESS.ui = null; SESS.banners = {}; SESS.perms = {}; SESS.roles = []; DB.clear(); DIR = null; }
 
 /* Called by the API client when the session cannot be renewed. */
 function onSignedOut(msg) {
@@ -44,7 +45,7 @@ function onSignedOut(msg) {
 
 async function signIn(tokens) {
   AUTH.access = tokens.access_token; AUTH.refresh = tokens.refresh_token; saveAuth();
-  if (await startSession()) { const want = SESS.after; SESS.after = null; location.hash = want || '#/home'; render(); }
+  if (await startSession()) { const want = SESS.after; SESS.after = null; location.hash = want || '#/dashboard'; render(); }
 }
 
 async function switchCompany(id) {

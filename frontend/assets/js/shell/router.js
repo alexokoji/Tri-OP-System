@@ -51,7 +51,7 @@ function render() {
     app.innerHTML = mod === 'f' ? (ROUTE.parts[1] === 'lead' ? publicLeadForm() : ROUTE.parts[1] === 'form' ? publicBuiltForm(ROUTE.parts[2]) : publicFormA()) : publicVerify(ROUTE.parts[1]); document.title = 'Triconna Real Estate'; return;
   }
   if (!SESS.uid || !me()) { if (mod && mod !== 'login') SESS.after = location.hash; app.innerHTML = loginPage(); document.title = 'Sign in · Tri-OP'; if (typeof paintLoginAccounts === 'function') paintLoginAccounts(); return; }
-  if (!mod || mod === 'login') { location.hash = '#/home'; return; }
+  if (!mod || mod === 'login') { location.hash = '#/dashboard'; return; }
   const routeKey = ROUTE.parts.join('/');
   if (!NAVLOAD && lastRoute !== routeKey && isMenuRoute(lastRoute) && !isMenuRoute(routeKey) && typeof preShow === 'function') {
     NAVLOAD = true; preShow('Opening ' + routeLabel(ROUTE.parts) + '…');
@@ -84,22 +84,18 @@ function render() {
   if (NAVLOAD) { NAVLOAD = false; clearTimeout(NAVLOAD_T); pageReady().then(() => preHide(500)); }
   window.dispatchEvent(new Event('scroll'));   // bring the sticky header's state up to date
 }
-/* The page title is centred. This adds the area name above it (Sales, Money, ...) and moves the page's action buttons onto the tab line, at the right. */
+/* The sections of the module go to the sidebar, and the title, summary and action buttons become the banner at the top of the page. */
 function placeHeader(mod) {
-  const ph = document.querySelector('#main .pagehead'); if (!ph) return;
-  let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
-  if (!g && mod === 'forms') g = 'Work';
-  if (mod === 'admin' && ROUTE.parts[1]) g = 'Admin Console';
-  if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
-  const acts = ph.querySelector('.acts'); const tb = ph.nextElementSibling;
-  if (acts && acts.children.length && tb && tb.classList.contains('tabs')) {
-    const row = document.createElement('div'); row.className = 'tabrow'; const box = document.createElement('div'); box.className = 'tabacts';
-    while (acts.firstChild) box.appendChild(acts.firstChild);
-    tb.before(row); row.append(tb, box);
-    /* When the tabs fit on one line with room to spare, keep them exactly centred under the title by leaving the same space on the left as the buttons take on the right. */
-    const aw = box.offsetWidth; const need = [...tb.children].reduce((n, c) => n + c.offsetWidth + 8, 0);
-    if (aw && need + 2 * (aw + 12) <= row.clientWidth) { row.style.setProperty('--aw', aw + 'px'); row.classList.add('sym'); }
+  const ph = document.querySelector('#main .pagehead');
+  if (ph) {
+    let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
+    if (!g && mod === 'forms') g = 'Work';
+    if (mod === 'admin' && ROUTE.parts[1]) g = 'Admin Console';
+    if (!g && mod === 'dashboard') g = 'Overview';
+    if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
   }
+  if (typeof buildSide === 'function') buildSide(mod);
+  if (ph && typeof buildHero === 'function') buildHero(mod);
 }
 /* Reloads anything that was invalidated, then draws again. */
 async function refresh() { const mod = ROUTE.parts[0] || ''; await DB.ensure(routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q)); render(); }
@@ -109,10 +105,10 @@ function approvalCount() { return SHELLC.approvals; }
 function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const cos = DB.q('companies');
-  return `<div class="shell"><main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar">${mod === 'home' ? '' : `<button class="backbtn" data-act="back" aria-label="Back to the previous page">${icon('chevl')}<span>Back</span></button>`}<a class="homebtn ${mod === 'home' ? 'on' : ''}" href="#/home" aria-label="Home: all areas" title="All areas">${logoSvg('#fff')}<span>Menu</span></a>${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
+  return `<div class="app2${SIDE.cache[mod] ? ' has-side' : ''}${SIDE.cache[mod] && SIDE.closed ? ' side-closed' : ''}">${railHtml(mod)}${SIDE.cache[mod] || '<aside class="side2 hide" id="side2"></aside>'}<button type="button" class="s2open" data-act="nav.side.open" aria-label="Show sections" title="Show sections">${icon('menu')}</button>
+  <main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar">${['dashboard', 'home'].includes(mod) && ROUTE.parts.length < 2 ? '' : `<button class="backbtn" data-act="back" aria-label="Back to the previous page">${icon('chevl')}<span>Back</span></button>`}${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}</span>`}
   <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search clients, plots, staff, invoices, tickets" autocomplete="off" aria-label="Global search"></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')}<span class="qlbl"> Quick create</span></button>`}
-  ${THEME.button()}
   <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${SHELLC.unread ? '<span class="dot"></span>' : ''}</button>
   <button class="usrbtn" data-act="profile" aria-label="Profile">${avatar(u.name)}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
 }

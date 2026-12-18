@@ -1,0 +1,225 @@
+/* ==========================================================================
+   Shell 2: icon bar, sections sidebar, module banner, and the green-blended look.
+   Loaded after every other stylesheet. Colours come from the brand: Ever Green #001F10, Deep Forest #003D20, Forest Green #008C38,
+   Tea Green #CBFFB5, Lawn Green #8FEB0F. Both sidebars stay on screen while the page scrolls and scroll on their own when they are
+   taller than the window, so there is never an empty strip beside the page.
+   ========================================================================== */
+:root{--r2-w:88px;--s2-w:248px;--gap2:14px;--ease2:cubic-bezier(.22,.8,.3,1)}
+
+/* ---------- the backdrop: the brand green blended into black ---------- */
+html[data-theme="light"] body::before{background:radial-gradient(1100px 700px at 0% 0%,#0a7a3b 0%,transparent 62%),radial-gradient(900px 700px at 100% 100%,#0c9a47 0%,transparent 60%),linear-gradient(135deg,#00210f 0%,#003D20 45%,#071a10 100%) }
+html[data-theme="dark"] body::before{background:radial-gradient(1000px 640px at 0% 0%,rgba(0,140,56,.30),transparent 62%),radial-gradient(900px 620px at 100% 100%,rgba(0,140,56,.20),transparent 58%),#090b0a }
+
+html body{background:transparent;position:relative}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
+html[data-theme="light"]{background:#003D20}html[data-theme="dark"]{background:#090b0a}
+/* ---------- surfaces: white cards on a soft page (light), charcoal cards with a green tint (dark) ---------- */
+html[data-theme="light"]{--frame:#F3F6F3;--porcelain:#F3F6F3;--page-a:#F3F6F3;--page-b:#F3F6F3;--card:#FFFFFF;--white:#FFFFFF;--honey:#F6F9F6;--surface:#EDF2ED;--surface-2:#F7FAF7;--fill:#E8EFE8;--fill-2:#DCE5DC;--line:#E3E9E3;--line-soft:#EDF1ED;--card-shadow:0 1px 2px rgba(0,31,16,.05),0 8px 22px rgba(0,31,16,.06);--card-shadow-hover:0 2px 4px rgba(0,31,16,.06),0 16px 34px rgba(0,31,16,.12)}
+html[data-theme="dark"]{--frame:#0E1110;--porcelain:#0E1110;--page-a:#0E1110;--page-b:#0E1110;--card:#181C1A;--white:#181C1A;--honey:#1D2220;--surface:#232927;--surface-2:#1D2220;--fill:#262D2A;--fill-2:#303835;--line:#262D2A;--line-soft:#1F2522;--panel-dark:#0A100D;--icon-bg:#232927;--card-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.35)}
+html[data-theme="light"] .card,html[data-theme="light"] .tile:not(.lime):not(.tea):not(.dark){background:#fff}
+html[data-theme="light"] .tile{box-shadow:var(--card-shadow)}
+html[data-theme="light"] .card{box-shadow:var(--card-shadow)}
+html[data-theme="dark"] .card,html[data-theme="dark"] .tile{border:1px solid rgba(255,255,255,.05)}
+html[data-theme="dark"] .tile.lime,html[data-theme="dark"] .tile.tea{background:linear-gradient(145deg,#0a5c2c,#008C38);color:#fff}
+html[data-theme="dark"] .tile.dark{background:linear-gradient(145deg,#0b1f14,#003D20)}
+html[data-theme="light"] .tile.lime,html[data-theme="light"] .tile.tea{background:linear-gradient(145deg,#CBFFB5,#a6f08c);color:#001F10}
+html[data-theme="light"] .tile.dark{background:linear-gradient(145deg,#001F10,#00552b);color:#fff}
+.tile .big{letter-spacing:-.03em}
+
+/* ---------- the frame ---------- */
+.app2{display:flex;align-items:flex-start;margin:var(--gap2);min-height:calc(100vh - 2 * var(--gap2));border-radius:26px;background:var(--frame);box-shadow:0 30px 80px rgba(0,0,0,.35);position:relative}
+html[data-theme="dark"] .app2{box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.05)}
+.app2 > .main{margin:0;flex:1 1 auto;min-width:0;padding:18px 30px 48px;border-radius:0 26px 26px 0;min-height:calc(100vh - 2 * var(--gap2));background:var(--frame)}
+
+/* ---------- icon bar ---------- */
+.rail2{position:sticky;top:var(--gap2);z-index:60;flex:none;align-self:flex-start;width:var(--r2-w);height:calc(100vh - 2 * var(--gap2));display:flex;flex-direction:column;align-items:center;padding:14px 8px 12px;background:linear-gradient(180deg,#04120a 0%,#072316 60%,#04120a 100%);color:rgba(255,255,255,.72);overflow:visible;border-radius:26px 0 0 26px}
+.r2logo{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;margin-bottom:12px;flex:none}
+.r2logo img{width:34px;height:34px;object-fit:contain}
+.r2nav{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;align-items:stretch;gap:4px;overflow-y:auto;overflow-x:hidden;padding:2px 0 8px;scrollbar-width:none}
+.r2nav::-webkit-scrollbar{display:none}
+.r2i{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 7px;border-radius:14px;color:rgba(255,255,255,.7);background:none;border:0;font:inherit;cursor:pointer;text-decoration:none;transition:background .18s,color .18s,transform .18s var(--ease2)}
+.r2i:hover{background:rgba(255,255,255,.08);color:#fff}
+.r2i.on{background:rgba(143,235,15,.16);color:#fff}
+.r2i.on .r2ic{background:#8FEB0F;color:#001F10;box-shadow:0 6px 16px rgba(143,235,15,.35)}
+.r2ic{position:relative;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;transition:background .18s,color .18s,box-shadow .18s}
+.r2ic svg{width:21px;height:21px}
+.r2i:hover .r2ic{background:rgba(255,255,255,.1)}
+.r2i.on:hover .r2ic{background:#8FEB0F}
+.r2l{font-size:10.5px;font-weight:600;letter-spacing:.01em;line-height:1.15;text-align:center;max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r2b{position:absolute;top:-4px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#F27718;color:#1A1E16;font-size:10.5px;font-weight:700;font-style:normal;display:grid;place-items:center;border:2px solid #072316}
+.r2b.dot{min-width:10px;width:10px;height:10px;padding:0;top:0;right:0}
+.r2i[draggable=true]{-webkit-user-drag:element}
+.r2i.dragging{opacity:.35}
+.r2i.drop-before::before{content:"";position:absolute;left:8px;right:8px;top:-3px;height:3px;border-radius:2px;background:#8FEB0F}
+.r2nav.drop-end::after,.r2pop.drop-end::after{content:"";display:block;height:3px;margin:2px 8px;border-radius:2px;background:#8FEB0F}
+.r2morebtn.drop-over{background:rgba(143,235,15,.22)}
+.r2more{width:100%;flex:none;border-top:1px solid rgba(255,255,255,.1);padding-top:6px;margin-top:2px}
+.r2more > .r2i{width:100%}
+.r2foot{flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:8px}
+.r2foot .iconbtn{background:rgba(255,255,255,.08);border-color:transparent;color:#fff;width:40px;height:40px}
+.r2foot .iconbtn:hover{background:rgba(255,255,255,.16)}
+.r2pop{position:fixed;z-index:200;width:236px;max-height:calc(100vh - 24px);overflow-y:auto;padding:8px;border-radius:18px;background:#0b1d13;border:1px solid rgba(255,255,255,.12);box-shadow:0 24px 60px rgba(0,0,0,.5);color:#fff}
+.r2pt{padding:6px 10px 8px;font-weight:700;font-size:13px}
+.r2pt small{display:block;font-weight:400;font-size:11.5px;opacity:.65;margin-top:2px}
+.r2pop .r2i{flex-direction:row;gap:12px;padding:8px 10px;width:100%}
+.r2pop .r2ic{width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.07)}
+.r2pop .r2l{font-size:13px;max-width:none;text-align:left;flex:1}
+.r2pop .r2b{top:-4px;right:-4px}
+.r2all{display:flex;align-items:center;gap:8px;margin-top:6px;padding:10px;border-top:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.75);font-size:12.5px;border-radius:0 0 12px 12px}
+.r2all:hover{color:#fff}
+
+/* ---------- sections sidebar ---------- */
+.side2{position:sticky;top:var(--gap2);z-index:50;flex:none;align-self:flex-start;width:var(--s2-w);height:calc(100vh - 2 * var(--gap2));display:flex;flex-direction:column;background:linear-gradient(180deg,#0a2a1a 0%,#0c3321 100%);color:rgba(255,255,255,.78);border-right:1px solid rgba(255,255,255,.06);transition:width .28s var(--ease2),opacity .2s,margin .28s var(--ease2)}
+.side2.hide{display:none!important}
+.s2h{display:flex;align-items:center;gap:12px;padding:18px 14px 14px;flex:none}
+.s2ic{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#008C38,#0aa84a);color:#fff;display:grid;place-items:center;flex:none}
+.s2ic svg{width:22px;height:22px}
+.s2t{min-width:0;flex:1}
+.s2t b{display:block;font-size:15px;line-height:1.2;color:#fff;font-weight:700;overflow-wrap:anywhere}
+.s2t small{display:block;font-size:11.5px;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s2x{background:rgba(255,255,255,.08)!important;border-color:transparent!important;color:#fff!important;width:32px!important;height:32px!important;transform:rotate(180deg)}
+.s2nav{flex:1 1 auto;min-height:0;overflow-y:auto;padding:4px 10px 18px;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.s2i{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;color:rgba(255,255,255,.78);font-size:13.5px;font-weight:500;line-height:1.25;transition:background .15s,color .15s}
+.s2i svg{width:17px;height:17px;flex:none}
+.s2i span:not(.n){min-width:0}
+.s2i:hover{background:rgba(255,255,255,.08);color:#fff}
+.s2i.on{background:#8FEB0F;color:#001F10;font-weight:700}
+.s2d{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.5;flex:none;margin:0 4px}
+.s2i.on .s2d{opacity:1}
+.s2i .n{margin-left:auto;background:#F27718;color:#1A1E16;border-radius:10px;font-size:11px;font-weight:700;padding:1px 7px}
+.s2open{display:none}
+.app2.side-closed .side2{width:0;opacity:0;overflow:hidden;border:0}
+.app2.side-closed .s2open{display:grid;position:fixed;left:calc(var(--gap2) + var(--r2-w) + 10px);top:calc(var(--gap2) + 14px);z-index:65;width:38px;height:38px;border-radius:12px;background:#0c3321;color:#fff;border:1px solid rgba(255,255,255,.12);place-items:center;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.3)}
+.app2.side-closed.has-side > .main .topbar{padding-left:62px}
+/* the module's tabs live in the sidebar, so they leave the page on a wide screen */
+@media(min-width:861px){.app2.has-side #main .side-moved{display:none}}
+
+/* ---------- top bar ---------- */
+.app2 .topbar{margin:-18px -30px 16px;padding:14px 30px}
+.app2 .topbar::before{background:color-mix(in srgb,var(--frame) 88%,transparent)}
+.app2 .topbar .backbtn{height:44px;box-shadow:none;border:1.5px solid var(--line)}
+.app2 .topbar .backbtn span{display:none}
+.app2 .topbar .backbtn{width:44px;padding:0;justify-content:center}
+.app2 .topbar .chip.co{background:var(--card);white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;flex:none}
+.app2 .topbar .search .chip{background:var(--card);border-radius:14px}
+.app2 .topbar .btn.primary{border-radius:14px;box-shadow:none}
+.app2 .topbar .iconbtn{border-radius:14px;background:var(--card);border:1.5px solid var(--line)}
+.app2 .usrbtn{background:transparent}
+
+/* ---------- module banner ---------- */
+.hero{position:relative;isolation:isolate;overflow:hidden;border-radius:24px;margin:0 0 20px;min-height:190px;color:#fff;display:flex;align-items:flex-end;text-align:left;box-shadow:var(--card-shadow)}
+.hero.compact{min-height:112px;border-radius:20px}
+.hero-art{position:absolute;inset:0;z-index:-2;background:
+  radial-gradient(520px 240px at 88% 8%,rgba(143,235,15,.42),transparent 62%),
+  radial-gradient(560px 300px at 6% 118%,rgba(0,140,56,.85),transparent 62%),
+  radial-gradient(420px 220px at 52% 40%,rgba(203,255,181,.12),transparent 70%),
+  linear-gradient(118deg,#001F10 0%,#003D20 52%,#00662f 100%);filter:hue-rotate(var(--hue,0deg))}
+.hero-art::after{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 300' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23CBFFB5' stroke-opacity='.22' stroke-width='1.4'%3E%3Cpath d='M0 210C160 120 280 300 460 200S760 60 920 160 1100 230 1200 120'/%3E%3Cpath d='M0 235C170 150 300 320 480 225S780 95 940 190 1110 255 1200 150'/%3E%3Cpath d='M0 260C180 180 320 340 500 250S800 130 960 220 1120 280 1200 180'/%3E%3Cpath d='M0 185C150 90 270 270 440 175S740 30 900 130 1090 205 1200 95'/%3E%3C/g%3E%3C/svg%3E") center/cover no-repeat;opacity:.9}
+.hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+.hero.has-pic::before{content:"";position:absolute;inset:0;z-index:0;background:linear-gradient(90deg,rgba(0,20,10,.78) 0%,rgba(0,20,10,.45) 55%,rgba(0,20,10,.15) 100%),linear-gradient(0deg,rgba(0,20,10,.55),transparent 60%)}
+.hero-in{position:relative;z-index:1;width:100%;display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:26px 30px}
+.hero.compact .hero-in{padding:18px 24px}
+.hero-txt{min-width:0;flex:1 1 320px}
+.hero-kick{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#CBFFB5;background:rgba(0,0,0,.28);padding:4px 10px;border-radius:999px;margin-bottom:10px;backdrop-filter:blur(6px)}
+html[data-theme] .hero h1{color:#fff;font-size:clamp(26px,3.4vw,42px);font-weight:800;letter-spacing:-.035em;line-height:1.08;margin:0;text-align:left}
+.hero.compact h1{font-size:clamp(22px,2.6vw,30px)}
+html[data-theme] .hero .hero-sub{color:rgba(255,255,255,.82);font-size:14.5px;font-weight:500;margin:8px 0 0;max-width:70ch}
+.hero-acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.hero-acts .btn{height:44px;border-radius:14px;background:rgba(255,255,255,.14)!important;color:#fff!important;border:1px solid rgba(255,255,255,.28)!important;backdrop-filter:blur(8px);box-shadow:none}
+.hero-acts .btn svg{stroke:#fff!important}
+.hero-acts .btn:hover{background:rgba(255,255,255,.26)!important;transform:none}
+.hero-acts .btn.primary{background:#8FEB0F!important;color:#001F10!important;border-color:#8FEB0F!important;font-weight:700}
+.hero-acts .btn.primary svg{stroke:#001F10!important}
+.hero-acts .btn.primary:hover{background:#a6f53a!important;border-color:#a6f53a!important}
+.hero-edit{position:absolute;top:12px;right:12px;z-index:2;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.35);color:#fff;font-size:12px;font-weight:600;opacity:0;transition:opacity .2s;backdrop-filter:blur(6px)}
+.hero:hover .hero-edit,.hero-edit:focus-visible{opacity:1}
+@media(hover:none){.hero-edit{opacity:1}}
+.hero-edit svg{stroke:#fff}
+
+/* ---------- tidier tables and cards in the new frame ---------- */
+.app2 .card{border-radius:20px}
+.app2 .tbl th{background:transparent}
+html[data-theme="dark"] .app2 .tbl th{color:#9AA7A0}
+.app2 .seg{background:var(--card);border:1px solid var(--line)}
+
+/* ---------- phones and small tablets: the icon bar becomes a bar along the bottom ---------- */
+@media(max-width:860px){
+  .app2{margin:0;border-radius:0;min-height:100vh;box-shadow:none;padding-bottom:78px}
+  .app2 > .main{padding:14px 14px 20px;min-height:100vh}
+  .app2 .topbar{margin:-14px -14px 12px;padding:10px 14px}
+  .rail2{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:70px;flex-direction:row;padding:6px 8px;border-radius:18px 18px 0 0;z-index:90;align-items:center}
+  .r2logo{display:none}
+  .r2nav{flex-direction:row;overflow-x:auto;overflow-y:hidden;flex:1;gap:2px;padding:0}
+  .r2nav .r2i{flex:0 0 66px;padding:5px 2px}
+  .r2ic{width:34px;height:34px;border-radius:11px}
+  .r2more{width:auto;border:0;padding:0;margin:0;flex:none}
+  .r2more > .r2i{width:62px}
+  .r2foot{display:none}
+  .side2,.s2open{display:none!important}
+  .hero{min-height:150px;border-radius:18px}
+  .hero-in{padding:18px}
+  .hero.compact{min-height:96px}
+  .hero-edit{display:none}
+}
+@media(prefers-reduced-motion:reduce){.side2,.r2i,.r2ic{transition:none}}
+@media print{.rail2,.side2,.s2open,.hero-edit{display:none!important}.app2{margin:0;box-shadow:none;display:block}}
+
+/* ---------- charts ---------- */
+.donut{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.donut svg{flex:none}
+.donut .dn-v{font-size:22px;font-weight:800;fill:var(--ink);letter-spacing:-.03em}
+.donut .dn-s{font-size:9.5px;fill:var(--muted);font-weight:600}
+.dn-leg{list-style:none;margin:0;padding:0;flex:1 1 150px;display:grid;gap:9px;min-width:0}
+.dn-leg li{display:flex;align-items:center;gap:9px;font-size:13px}
+.dn-leg i{width:10px;height:10px;border-radius:50%;flex:none}
+.dn-leg span{flex:1;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dn-leg b{font-variant-numeric:tabular-nums}
+.area{position:relative}
+.area svg{width:100%;height:170px;display:block}
+.ar-x{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:-22px;padding:0 6px;position:relative}
+.ar-last{position:absolute;top:0;right:4px;text-align:right}
+.ar-last b{font-size:18px;letter-spacing:-.02em}
+.ar-last small{display:block;color:var(--muted);font-size:11px}
+
+/* ---------- fit the narrower page area ---------- */
+.app2 .card .ch{flex-wrap:wrap;row-gap:8px}
+.app2 .card .ch h3{min-width:0}
+.app2 .tile .th{flex-wrap:nowrap;gap:10px}
+.app2 .tile .th > span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.app2 .tile .th .pc{flex:none}
+@media(max-width:1280px){:root{--s2-w:220px}.app2 > .main{padding:16px 22px 40px}.app2 .topbar{margin:-16px -22px 14px;padding:12px 22px}}
+.app2 .tile .big{font-size:clamp(28px,2.7vw,44px);white-space:nowrap}
+@media(max-height:860px) and (min-width:861px){
+  .r2i{padding:5px 4px 4px;gap:2px}.r2ic{width:34px;height:34px;border-radius:11px}.r2ic svg{width:19px;height:19px}.r2l{font-size:10px}.r2logo{width:38px;height:38px;margin-bottom:6px}.r2logo img{width:30px;height:30px}.rail2{padding-top:10px}
+}
+
+/* ---------- cards wrap onto the next row instead of squeezing their text ----------
+   The page area is a container: layouts react to the room the page really has (which depends on the sidebars), not to the window. */
+.app2 > .main{container-type:inline-size;container-name:page}
+.app2 .grid.g2,.app2 .grid.gx2{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.app2 .grid.g3,.app2 .grid.gx3,.app2 .gt3{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.app2 .grid.g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.app2 .grid.g5{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.app2 .pp-cols,.app2 .profile{grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.app2 .grid > .card,.app2 .grid > .tile{min-width:0}
+
+/* A page with a main column and a narrow column beside it: when there is room the narrow column stays beside it and follows the scroll
+   (scrolling on its own if it is taller than the window, so no empty space is left under either column). When there is not enough room,
+   its cards move below and spread across the full width. */
+.app2 .grid.g21,.app2 .pg-dash .dx,.app2 .rp-layout{align-items:start}
+@container page (max-width:1179px){
+  .app2 .grid.g21,.app2 .pg-dash .dx{grid-template-columns:minmax(0,1fr)}
+  .app2 .rp-layout{grid-template-columns:minmax(0,1fr)}
+  .app2 .grid.g21 > .stack:last-child,.app2 .pg-dash .dx > .stack:last-child{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
+  .app2 .pg-dash .dx > .stack:last-child .acards2{grid-column:1/-1}
+  .app2 .rp-list{position:static;max-height:none}
+}
+@container page (min-width:1180px){
+  .app2 .grid.g21{grid-template-columns:minmax(0,2fr) minmax(300px,1fr)}
+  .app2 .grid.g21 > .stack:last-child,
+  .app2 .pg-dash .dx > :last-child,
+  .app2 .rp-layout > :first-child,
+  .app2 .rp-list{position:sticky;top:78px;align-self:start;max-height:calc(100vh - 96px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+}
+/* cards side by side are the same height, so a short one does not leave a ragged gap under it */
+.app2 .grid.g2,.app2 .pg-dash .g2,.app2 .grid.g3{align-items:stretch}

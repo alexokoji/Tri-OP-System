@@ -59,6 +59,7 @@ import { ApprovalsController } from './platform/approvals/approvals.controller';
 import { ApprovalsService } from './platform/approvals/approvals.service';
 import { AuditController } from './platform/audit/audit.controller';
 import { AuditService } from './platform/audit/audit.service';
+import { UiController } from './platform/ui.controller';
 import { AuthController } from './platform/auth/auth.controller';
 import { AuthGuard } from './platform/auth/auth.guard';
 import { AuthService } from './platform/auth/auth.service';
@@ -84,7 +85,7 @@ import * as extWorkspace from './ext/workspace';
 @Module({
   controllers: [
     ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extChannels.controllers, ...extWorkspace.controllers,
-    PreviewController, PublicController, DirectoryController, AuthController, AdminController, UserPurgeController, AuditController, ApprovalsController, NotificationsController,
+    PreviewController, PublicController, DirectoryController, UiController, AuthController, AdminController, UserPurgeController, AuditController, ApprovalsController, NotificationsController,
     InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, EmploymentController, LoansController, CxController, CxRelationshipController, TriPayController,
   ],
   providers: [

@@ -38,3 +38,24 @@ function lrow({ av, ic, lead, tone = '', title, sub = '', right = '', time = '',
 function seg(items, cur, { base, act } = {}) {
   return `<div class="seg" role="tablist">${items.map(t => base ? `<a href="#/${base}/${t.k}" class="${t.k === cur ? 'on' : ''}">${esc(tc(amp(t.l)))}${t.n != null ? `<span class="n">${t.n}</span>` : ''}</a>` : `<button type="button" data-act="${act}" data-k="${esc(t.k)}" class="${t.k === cur ? 'on' : ''}">${esc(t.l)}${t.n != null ? `<span class="n">${t.n}</span>` : ''}</button>`).join('')}</div>`;
 }
+
+/* A ring split into parts, with the total in the middle and a legend beside it. items: [{l, v, c?}] */
+const DONUT_COLORS = ['#008C38', '#8FEB0F', '#003D20', '#F27718', '#CBFFB5', '#5FB67A', '#9AA79F'];
+function donutChart(items, { center = '', sub = '', fmt = v => v, size = 150 } = {}) {
+  const tot = items.reduce((n, i) => n + (i.v || 0), 0), r = 52, C = 2 * Math.PI * r; let off = 0;
+  const arcs = tot ? items.filter(i => i.v > 0).map((i, k) => { const len = i.v / tot * C; const a = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${i.c || DONUT_COLORS[k % DONUT_COLORS.length]}" stroke-width="16" stroke-dasharray="${Math.max(len - 2, 0.5)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`; off += len; return a; }).join('') : '';
+  return `<div class="donut"><svg viewBox="0 0 140 140" width="${size}" height="${size}" role="img" aria-label="${esc(center)}"><circle cx="70" cy="70" r="${r}" fill="none" stroke="var(--fill-2)" stroke-width="16"/>${arcs}<text x="70" y="68" text-anchor="middle" class="dn-v">${esc(center)}</text><text x="70" y="86" text-anchor="middle" class="dn-s">${esc(sub)}</text></svg>
+    <ul class="dn-leg">${items.map((i, k) => `<li><i style="background:${i.c || DONUT_COLORS[k % DONUT_COLORS.length]}"></i><span>${esc(i.l)}</span><b>${fmt(i.v)}</b></li>`).join('')}</ul></div>`;
+}
+/* A smooth line with a soft fill under it, for a trend over time. */
+function areaChart(pts, { labels = [], h = 170, fmt = v => v, color = '#008C38' } = {}) {
+  if (!pts.length || pts.every(v => !v)) return emptyState('Nothing to show for these months yet', 'trend');
+  const W = 600, H = h, p = 18, m = Math.max(...pts, 1) * 1.1, xs = i => p + i * (W - 2 * p) / Math.max(pts.length - 1, 1), ys = v => H - 26 - v / m * (H - 26 - p);
+  const P = pts.map((v, i) => [xs(i), ys(v)]); let d = `M${P[0][0]} ${P[0][1]}`;
+  for (let i = 1; i < P.length; i++) { const [x0, y0] = P[i - 1], [x1, y1] = P[i], cx = (x0 + x1) / 2; d += ` C${cx} ${y0} ${cx} ${y1} ${x1} ${y1}`; }
+  const id = 'ag' + Math.random().toString(36).slice(2, 7), last = P[P.length - 1];
+  return `<div class="area"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".42"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    ${[0, 1, 2, 3].map(i => `<line x1="${p}" x2="${W - p}" y1="${p + i * (H - 26 - p) / 3}" y2="${p + i * (H - 26 - p) / 3}" stroke="var(--line)" stroke-dasharray="3 5"/>`).join('')}
+    <path d="${d} L${last[0]} ${H - 26} L${P[0][0]} ${H - 26} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
+    <div class="ar-x">${labels.map(l => `<span>${esc(l)}</span>`).join('')}</div><div class="ar-last"><b>${fmt(pts[pts.length - 1])}</b><small>latest</small></div></div>`;
+}

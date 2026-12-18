@@ -1,6 +1,6 @@
 'use strict';
-/* Home: the first screen after sign-in. One card for every area the person may open; pressing a card opens that area.
-   There is no sidebar: the Home button in the top bar brings you back here from any page. */
+/* Home: all modules on one page. One card for every area the person may open; pressing a card opens that area.
+   It is no longer the first screen: sign-in goes straight to the dashboard, and this page is reached from "All modules" under More in the icon bar. */
 const HOME_INFO = {
   dashboard: 'Your business at a glance', mywork: 'Your tasks, approvals and to-dos',
   inventory: 'Estates, plots, titles and inspections', crm: 'Leads, clients, sales and targets', realtors: 'Realtor network, events and Form A', cx: 'Clients, tickets, SLA and surveys',
