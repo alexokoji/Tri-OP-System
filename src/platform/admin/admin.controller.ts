@@ -1,3 +1,4 @@
+import { defaultDeptCode } from '../../common/util';
 import { BadRequestException, Body, ConflictException, ForbiddenException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { randomBytes } from 'node:crypto';
@@ -31,8 +32,9 @@ class RoleDto extends createZodDto(z.object({
 })) {}
 class RolePatchDto extends createZodDto(z.object({ name: z.string().min(2).max(80), description: z.string().max(300).nullable(), requires_mfa: z.boolean() }).partial()) {}
 class PermissionsDto extends createZodDto(z.object({ permissions: z.array(permission) })) {}
-class DeptDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
-class DeptPatchDto extends createZodDto(z.object({ name: z.string().min(2), parent_id: z.string().uuid().nullable(), head_user_id: z.string().uuid().nullable() }).partial()) {}
+const deptCode = z.string().trim().min(2).max(6).regex(/^[A-Za-z]+$/, 'Letters only').transform((v) => v.toUpperCase());
+class DeptDto extends createZodDto(z.object({ name: z.string().min(2), code: deptCode.optional(), parent_id: z.string().uuid().optional(), head_user_id: z.string().uuid().optional() })) {}
+class DeptPatchDto extends createZodDto(z.object({ name: z.string().min(2), code: deptCode.nullable(), parent_id: z.string().uuid().nullable(), head_user_id: z.string().uuid().nullable() }).partial()) {}
 class SettingsDto extends createZodDto(z.object({
   reservation_days: z.number().int().min(1).max(90), assignment_mode: z.enum(['round_robin', 'manual']), stale_lead_hours: z.number().int().min(1),
   realtor_protection_days: z.number().int().min(0), realtor_stall_days: z.number().int().min(1),
@@ -203,7 +205,7 @@ export class AdminController {
 
   @Post('departments') @Can('admin', 'manage_users')
   async addDepartment(@Body() dto: DeptDto) {
-    const d = await this.db.one(`INSERT INTO departments (company_id, name, parent_id, head_user_id) VALUES ($1,$2,$3,$4) RETURNING *`, [this.db.companyId, dto.name, dto.parent_id ?? null, dto.head_user_id ?? null]);
+    const d = await this.db.one(`INSERT INTO departments (company_id, name, parent_id, head_user_id, code) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [this.db.companyId, dto.name, dto.parent_id ?? null, dto.head_user_id ?? null, dto.code ?? defaultDeptCode(dto.name) ?? null]);
     await this.audit.record({ action: 'department.created', entity: 'department', entityId: d.id, after: d });
     return d;
   }

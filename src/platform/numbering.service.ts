@@ -30,4 +30,13 @@ export class NumberingService {
     const digits = String(r!.n).padStart(pad, '0');
     return never ? `${pre}-${digits}` : `${pre}-${fy}-${digits}`;
   }
+
+  /** A plain running number that never resets, for things like the staff number inside a staff ID. */
+  async nextCount(key: string): Promise<number> {
+    const r = await this.db.one<{ n: number }>(
+      `INSERT INTO numbering_sequences (company_id, key, fy, prefix, pad, next_value) VALUES ($1,$2,0,$2,3,2)
+       ON CONFLICT (company_id, key, fy) DO UPDATE SET next_value = numbering_sequences.next_value + 1
+       RETURNING next_value - 1 AS n`, [this.db.companyId, key]);
+    return Number(r!.n);
+  }
 }

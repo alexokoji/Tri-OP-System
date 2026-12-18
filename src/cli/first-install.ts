@@ -1,3 +1,4 @@
+import { defaultDeptCode } from '../common/util';
 import 'reflect-metadata';
 import { randomBytes } from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
@@ -37,7 +38,7 @@ export async function firstInstall(db: DbService, provisioning: ProvisioningServ
   const hash = await hashPassword(password);
   const admin = await db.runInTenant(co.id, undefined, async () => {
     await provisioning.provisionCurrentCompany();
-    for (const n of DEPARTMENTS) await db.query(`INSERT INTO departments (company_id, name) VALUES ($1,$2)`, [co.id, n]);
+    for (const n of DEPARTMENTS) await db.query(`INSERT INTO departments (company_id, name, code) VALUES ($1,$2,$3)`, [co.id, n, defaultDeptCode(n)]);
     const u = await db.one(`INSERT INTO users (company_id, email, full_name, password_hash) VALUES ($1,$2,$3,$4) RETURNING id, email, full_name`, [co.id, a.adminEmail, a.adminName, hash]);
     const n = await db.query(`INSERT INTO user_roles (user_id, role_id, company_id) SELECT $1, id, $2 FROM roles WHERE key = 'super_admin'`, [u!.id, co.id]);
     if (!n.rowCount) throw new Error('The super_admin role was not created');

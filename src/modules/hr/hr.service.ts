@@ -25,6 +25,9 @@ export interface EmployeeInput {
 export type EmployeeProfile = Record<string, any>;
 export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string; medical?: Record<string, string> }
 
+/** The short code for each employment type inside a staff ID (TR-SLS-FSTA-012). */
+export const STAFF_TYPE_CODES: Record<string, string> = { full_time: 'FSTA', hybrid: 'HSTA', consultant: 'CONST', contract: 'CONST', intern: 'INTN', remote: 'RMTE', part_time: 'PSTA' };
+
 @Injectable()
 export class HrService implements OnModuleInit {
   constructor(private db: DbService, private audit: AuditService, private notifications: NotificationsService, private numbering: NumberingService, private policy: PolicyService, private files: FilesService, private approvals: ApprovalsService, private employment: EmploymentService, private loans: LoansService) {}
@@ -121,10 +124,37 @@ export class HrService implements OnModuleInit {
     if (taken) throw new ConflictException('That login is already linked to another employee');
   }
 
+  /** Staff IDs read TR-SLS-FSTA-012: company, department, employment type, staff number. */
+  private async staffPrefix(departmentId: string | null, type: string) {
+    const co: any = await this.db.one(`SELECT name, settings FROM companies WHERE id = $1`, [this.db.companyId]);
+    const company = String(co?.settings?.staff_id_company_code || 'TR').toUpperCase();
+    const d: any = departmentId ? await this.db.one(`SELECT name, code FROM departments WHERE id = $1`, [departmentId]) : null;
+    const dept = (d?.code || (d?.name ? String(d.name).replace(/[^A-Za-z]/g, '').slice(0, 3) : 'GEN')).toUpperCase();
+    return `${company}-${dept}-${STAFF_TYPE_CODES[type] ?? 'STA'}`;
+  }
+
+  private async nextStaffId(departmentId: string | null, type: string) {
+    const prefix = await this.staffPrefix(departmentId, type);
+    for (;;) {
+      const n = await this.numbering.nextCount('staff_no');
+      const no = `${prefix}-${String(n).padStart(3, '0')}`;
+      if (!(await this.db.one(`SELECT 1 FROM employees WHERE employee_no = $1`, [no]))) return no;   // skip a number HR already typed in by hand
+    }
+  }
+
+  async staffIdSuggestion(id: string) {
+    const e: any = await this.db.one(`SELECT employee_no, department_id, employment_type FROM employees WHERE id = $1`, [id]);
+    if (!e) throw new NotFoundException('Employee not found');
+    const prefix = await this.staffPrefix(e.department_id, e.employment_type);
+    const tail = /-(\d+)$/.exec(e.employee_no)?.[1];
+    const number = tail ? tail.padStart(3, '0') : String(await this.numbering.nextCount('staff_no')).padStart(3, '0');
+    return { current: e.employee_no, suggested: `${prefix}-${number}` };
+  }
+
   async createEmployee(input: EmployeeInput, actorId: string | null) {
     await this.assertNoCycle(null, input.line_manager_id ?? null);
     await this.linkUser(input.user_id, null);
-    const no = await this.numbering.next('employee', 'EMP', { date: input.start_date, pad: 4 });
+    const no = await this.nextStaffId(input.department_id ?? null, input.employment_type ?? 'full_time');
     // New staff start on probation (interns as interns) unless HR records someone who is already confirmed
     const status = input.employment_status ?? (input.employment_type === 'intern' ? 'intern' : 'probationary');
     const probEnd = status === 'probationary' ? await this.employment.probationEnd(input.start_date, input.probation_months) : null;
@@ -149,6 +179,11 @@ export class HrService implements OnModuleInit {
     const { profile, ...columns } = patch as any;
     if (profile && Object.keys(profile).length) await this.setProfile(id, profile, { id: actorId });
     patch = columns;
+    if ((patch as any).employee_no !== undefined) {
+      const no = String((patch as any).employee_no).trim();
+      (patch as any).employee_no = no;
+      if (no !== (before as any).employee_no && await this.db.one(`SELECT 1 FROM employees WHERE employee_no = $1 AND id <> $2`, [no, id])) throw new ConflictException(`Another staff member already has the ID ${no}`);
+    }
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;

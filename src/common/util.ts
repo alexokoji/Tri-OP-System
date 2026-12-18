@@ -76,3 +76,7 @@ export function parseCsv(text: string): Record<string, string>[] {
   const head = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
   return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
 }
+
+/** Short department codes used in staff IDs (TR-SLS-FSTA-012). Departments with other names get the first three letters. */
+const DEPT_CODES: Record<string, string> = { marketing: 'MKT', finance: 'FIN', 'customer experience': 'CMX', 'realtors development': 'RGD', director: 'DIR', directors: 'DIR', executive: 'DIR', operations: 'OPS', sales: 'SLS', hr: 'HRM', 'human resources': 'HRM' };
+export const defaultDeptCode = (name: string) => DEPT_CODES[name.trim().toLowerCase()] ?? name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase();

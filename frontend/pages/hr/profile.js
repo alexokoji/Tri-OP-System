@@ -6,7 +6,7 @@
 
 const EP_BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const EP_GENO = ['AA', 'AS', 'AC', 'SS', 'SC'];
-const EP_TYPES = [['full_time', 'Full Time'], ['part_time', 'Part Time'], ['contract', 'Contract'], ['intern', 'Intern']];
+const EP_TYPES = [['full_time', 'Full-time Staff'], ['hybrid', 'Hybrid Staff'], ['remote', 'Remote'], ['consultant', 'Consultant'], ['intern', 'Intern'], ['part_time', 'Part Time'], ['contract', 'Contract']];
 const EP_TYPE_L = Object.fromEntries(EP_TYPES);
 const EP_MARITAL = ['Single', 'Married', 'Divorced', 'Widowed', 'Separated'];
 
@@ -76,7 +76,7 @@ function hrEmpPage(id) {
   if (!e) return pageHead({ title: 'Employee Not Found' }) + card('', `<p>This person does not exist or you cannot see their record.</p><p style="margin-top:12px"><a class="btn" href="#/hr/directory">Back to the directory</a></p>`);
   const removed = !!e.removed; const w = hrW() && !removed, sens = hrSens(), self = e.userId && e.userId === SESS.uid, p = e.prof || {};
   const photoActs = w && !e.limited ? `<button class="btn sm" data-act="ep.photo" data-id="${id}">${icon('upload', 'sm')} ${e.photo ? 'Change Photo' : 'Upload Photo'}</button>${e.photo ? `<button class="btn sm" data-act="ep.photo.rm" data-id="${id}">${icon('trash', 'sm')} Remove Photo</button>` : ''}` : '';
-  const hero = `<div class="prof-hero">${profilePic(e.name, e.photo)}<div class="who"><h2>${esc(e.name)}</h2><div class="small muted">${esc(e.title || 'No role set')}${e.no ? ' · ' + esc(e.no) : ''}</div>
+  const hero = `<div class="prof-hero">${profilePic(e.name, e.photo)}<div class="who"><h2>${esc(e.name)}</h2><div class="small muted">${esc(e.title || 'No role set')}${e.no ? ' · ' + esc(e.no) : ''}${w && !e.limited && e.no !== undefined ? ` <button class="iconbtn" data-act="ep.staffid" data-id="${id}" aria-label="Edit staff ID" title="Edit staff ID">${icon('edit', 'sm')}</button>` : ''}</div>
     <div class="chips">${spill(e.dept || 'No department', 'mute')}${spill(e.status, EMP_TONE[e.status] ?? '')}${e.empStatus ? spill(EMP_STATUS[e.empStatus] || e.empStatus, EMP_STATUS_TONE[e.empStatus] || '') : ''}${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ''}${e.empType ? `<span class="tag">${esc(EP_TYPE_L[e.empType] || '')}</span>` : ''}</div>
     <div class="pacts">${annCan() && e.userId && !self ? `<button class="btn sm primary" data-act="ann.to" data-uid="${e.userId}">${icon('mail', 'sm')} Send Message</button>` : ''}${photoActs}${w && !e.limited ? `<button class="btn sm" data-act="hr.offboard" data-id="${id}">${icon('logout', 'sm')} Start Offboarding</button>${e.removalRequest ? '' : `<button class="btn sm" data-act="emp.remove" data-id="${id}">${icon('trash', 'sm')} Remove Staff</button>`}` : ''}</div></div></div>`
     + (removed ? pplNote('lock', `<b>Removed from the company</b> on ${fmtDate(isoDate(e.removedAt))}. Reason: ${esc(e.removalReason || '—')}. The login is switched off. This record is kept for reference and cannot be changed.`) : e.removalRequest ? pplNote('clock', '<b>Removal waiting for approval.</b> Nothing changes until the Operations Director and the Executive approve it. <a href="#/approvals">Open approvals</a>') : '');
@@ -167,6 +167,17 @@ function epLeaveBalances(e) {
 const epSince = d => { const m = Math.max(0, Math.floor((Date.now() - Date.parse(d + 'T12:00:00')) / 2629800000)); return m >= 12 ? Math.floor(m / 12) + ' yr' + (m >= 24 ? 's' : '') + (m % 12 ? ' ' + (m % 12) + ' mo' : '') : m + ' mo'; };
 
 /* ---------- photograph ---------- */
+/* The staff ID is built as TR-SLS-FSTA-012 (company, department, employment type, number). HR and admin can change it to whatever that person needs. */
+ACT['ep.staffid'] = async el => {
+  const id = el.dataset.id, e = empRec(id); if (!e) return;
+  let sug = null; try { sug = await API.get('/hr/employees/' + id + '/staff-id-suggestion'); } catch (x) { }
+  openForm({ title: 'Staff ID: ' + e.name, submit: 'Save', fields: [
+    { n: 'h', t: 'html', html: () => `<p class="small muted">Format: company, department, employment type, staff number, for example <b>TR-SLS-FSTA-012</b>.${sug && sug.suggested !== e.no ? ` Built from their department and employment type now, it would be <b>${esc(sug.suggested)}</b>.` : ''}</p>` },
+    { n: 'no', l: 'Staff ID', req: true, v: e.no || '', hint: 'Letters, numbers and dashes. It must be different from everyone else\'s.' }],
+    extra: sug && sug.suggested !== e.no ? `<button class="btn" type="button" data-act="ep.staffid.fill" data-v="${esc(sug.suggested)}">Use ${esc(sug.suggested)}</button>` : '',
+    onSubmit: v => { apiAct(() => API.patch('/hr/employees/' + id, { employee_no: v.no.trim() }), { reload: ['employees'], ok: 'Staff ID updated' }); } });
+};
+ACT['ep.staffid.fill'] = el => { const i = document.querySelector('#overlay input[name="no"]'); if (i) { i.value = el.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); } };
 ACT['ep.photo'] = async el => {
   const id = el.dataset.id; const f = await uploadPicked(await pickFile('image/png,image/jpeg,image/gif,image/webp')); if (!f) return;
   const old = (empRec(id) || {}).photo;

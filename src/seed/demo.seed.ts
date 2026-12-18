@@ -1,3 +1,4 @@
+import { defaultDeptCode } from '../common/util';
 import { INestApplication } from '@nestjs/common';
 import { DbService } from '../db/db.service';
 import { hashPassword } from '../platform/auth/password';
@@ -77,7 +78,7 @@ export async function seedDemo(app: INestApplication) {
     await app.get(ProvisioningService).provisionCurrentCompany();
     const depts: Record<string, string> = {};
     for (const n of ['Sales', 'Finance', 'HR', 'Operations', 'Realtors Development', 'Customer Experience', 'Marketing']) {
-      depts[n] = (await db.one(`INSERT INTO departments (company_id, name) VALUES ($1,$2) RETURNING id`, [co.id, n]))!.id;
+      depts[n] = (await db.one(`INSERT INTO departments (company_id, name, code) VALUES ($1,$2,$3) RETURNING id`, [co.id, n, defaultDeptCode(n)]))!.id;
     }
     const ids: Record<string, string> = {};
     for (const u of DEMO_USERS) {

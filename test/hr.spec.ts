@@ -36,7 +36,7 @@ describe('HR and administration', () => {
     it('creates and edits employees; edits are audited; only HR can write', async () => {
       const e = await c.post(HR, '/hr/employees', { full_name: 'Newhire Okoro', job_title: 'Analyst', start_date: '2026-11-02', department_id: (await c.get(ADMIN, '/admin/departments')).body.data.find((d: any) => d.name === 'Finance').id, line_manager_id: emp['finance1@triconna.demo'] });
       expect(e.status).toBe(201);
-      expect(e.body.employee_no).toMatch(/^EMP-20\d\d-\d{4}$/);
+      expect(e.body.employee_no).toMatch(/^TR-FIN-FSTA-\d{3}$/);
       expect((await c.patch(HR, `/hr/employees/${e.body.id}`, { job_title: 'Senior Analyst', grade: 'G6' })).body.job_title).toBe('Senior Analyst');
       const log = (await c.get(COO, `/audit?action=employee.updated&entity_id=${e.body.id}`)).body.data[0];
       expect(log.before.job_title).toBe('Analyst');

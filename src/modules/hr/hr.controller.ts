@@ -38,13 +38,13 @@ const medicalShape = z.object({
 }).partial();
 const employeeShape = {
   full_name: z.string().min(2), personal_email: z.string().email().optional(), phone: z.string().optional(), date_of_birth: date.optional(), gender: z.string().optional(),
-  address: z.string().optional(), job_title: z.string().optional(), grade: z.string().optional(), employment_type: z.enum(['full_time', 'part_time', 'contract', 'intern']).optional(),
+  address: z.string().optional(), job_title: z.string().optional(), grade: z.string().optional(), employment_type: z.enum(['full_time', 'part_time', 'contract', 'intern', 'hybrid', 'consultant', 'remote']).optional(),
   department_id: z.string().uuid().nullable().optional(), line_manager_id: z.string().uuid().nullable().optional(), work_location: z.string().optional(),
   profile: profileShape.optional(), probation_months: z.number().int().min(1).max(24).nullable().optional(),
   user_id: z.string().uuid().nullable().optional(), emergency_contact: z.object({ name: z.string().optional(), phone: z.string().optional(), relationship: z.string().optional() }).optional(),
 };
 class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: date, employment_status: z.enum(['probationary', 'confirmed', 'intern']).optional() })) {}
-class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date }).partial()) {}
+class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date, employee_no: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9\-\/ ]*$/, 'Letters, numbers, dashes and slashes only') }).partial()) {}
 class SensitiveDto extends createZodDto(z.object({
   salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
   account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(), medical: medicalShape.optional(),
@@ -159,6 +159,10 @@ export class HrController {
 
   @Patch('employees/:id') @Can('hr', 'edit')
   updateEmployee(@Param('id') id: string, @Body() dto: EmployeePatchDto, @CurrentUser() u: AuthUser) { return this.hr.updateEmployee(id, dto, u.id); }
+
+  /** What the staff ID would be for this person's current department and employment type, keeping their staff number. */
+  @Get('employees/:id/staff-id-suggestion') @Can('hr', 'edit')
+  staffIdSuggestion(@Param('id') id: string) { return this.hr.staffIdSuggestion(id); }
 
   // ── Protected data: HR and executives only ──
   @Get('employees/:id/sensitive') @Can('hr', 'view_sensitive')
