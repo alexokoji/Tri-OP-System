@@ -71,7 +71,7 @@ COLL.payablesAging = async () => {
 
 /* ---- bank (ACC-03) ---- */
 COLL.bankAccts = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/bank-accounts')).map(a => ({
-  id: a.id, name: a.name, bank: a.bank_name, acctNo: a.account_no, acctName: a.account_name || '', code: a.ledger_account_code, codeName: a.ledger_account_name || '', openBal: naira(a.opening_balance_kobo), active: a.active,
+  id: a.id, name: a.name, bank: a.bank_name, acctNo: a.account_no || '', acctName: a.account_name || '', group: a.ledger_group || 'operations', code: a.ledger_account_code, codeName: a.ledger_account_name || '', openBal: naira(a.opening_balance_kobo), active: a.active,
   rec: { status: a.reconciliation.status, lines: a.reconciliation.lines, matched: a.reconciliation.matched, unmatched: a.reconciliation.unmatched, ignored: a.reconciliation.ignored, statement: naira(a.reconciliation.statement_balance_kobo), ledger: naira(a.reconciliation.ledger_balance_kobo), diff: naira(a.reconciliation.difference_kobo), ledgerOpen: a.reconciliation.unmatched_ledger_count, signoff: a.reconciliation.last_signoff },
 }));
 COLL.bankTxns = async () => !perm('accounting', 'view') ? [] : (await API.list('/accounting/bank-transactions', { limit: 2000 })).map(t => ({

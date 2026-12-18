@@ -11,7 +11,7 @@ import { FinanceService } from '../finance/finance.service';
 import { LedgerService } from '../finance/ledger.service';
 import { AccountingSetupService, vatInside } from './setup.service';
 
-const DEV_WIP = '1210', BANK_CHARGES = '6800', WHT_PAYABLE = '2110', INPUT_VAT = '1320';
+const DEV_WIP = '1210', LANDLORD = '2070', BANK_CHARGES = '6800', WHT_PAYABLE = '2110', INPUT_VAT = '1320';
 export type PayMethod = 'transfer' | 'cheque' | 'pos' | 'cash_withdrawal';
 /** The proof that must be on a payment before it can be approved (specification 11.5): any one of these labels. */
 export const REQUIRED_PROOF: Record<PayMethod, { labels: string[]; text: string }> = {
@@ -93,7 +93,7 @@ export class TreasuryService implements OnModuleInit {
       statement_kobo: r.statement_kobo == null ? null : Number(r.statement_kobo), unmatched: r.unmatched ?? 0, last_reconciled: r.last_reconciled ?? null, bank_account_id: r.bank_account_id ?? null, wrong_side: Number(r.ledger_kobo) < 0 });
     const accounts = rows.map(map);
     const total = (g: string) => accounts.filter((a) => a.group === g).reduce((s, a) => s + a.ledger_kobo, 0);
-    return { as_at: asAt, accounts, totals: { operations_kobo: total('operations'), development_kobo: total('development'), cash_kobo: total('cash'), all_kobo: accounts.reduce((s, a) => s + a.ledger_kobo, 0) }, development_bank_rule: await this.developmentRule() };
+    return { as_at: asAt, accounts, totals: { operations_kobo: total('operations'), sub_operations_kobo: total('sub_operations'), savings_kobo: total('savings'), investments_kobo: total('investments'), development_kobo: total('development'), cash_kobo: total('cash'), all_kobo: accounts.reduce((s, a) => s + a.ledger_kobo, 0) }, development_bank_rule: await this.developmentRule() };
   }
 
   // ───────── proof ─────────
@@ -119,8 +119,9 @@ export class TreasuryService implements OnModuleInit {
     for (const l of input.lines) {
       const a = await this.db.one<any>(`SELECT code, type FROM accounts WHERE code = $1 AND active`, [l.account_code]);
       if (!a) throw new UnprocessableEntityException(`Account ${l.account_code} does not exist`);
-      if (!['expense', 'asset'].includes(a.type) || ['1010', '1011', '1012', '1013', '1014', '1050'].includes(a.code)) throw new UnprocessableEntityException(`${l.account_code} is not an account a payment can be charged to. Moving money between our own banks is a transfer.`);
+      if (!(['expense', 'asset'].includes(a.type) || a.code === LANDLORD) || ['1010', '1011', '1012', '1013', '1014', '1050'].includes(a.code)) throw new UnprocessableEntityException(`${l.account_code} is not an account a payment can be charged to. Moving money between our own banks is a transfer.`);
     }
+    if (input.lines.some((l) => l.account_code === LANDLORD && !l.estate_id)) throw new UnprocessableEntityException('A land remittance must say which estate it is for');
     // development banks are for development only
     let exception = false;
     if (bank.bank_group === 'development') {

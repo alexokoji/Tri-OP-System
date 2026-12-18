@@ -228,7 +228,8 @@ describe('HR foundations: employment status, probation and configurable leave', 
       const soonStart = (() => { let n = 2; for (;;) { const s = plusDays(n); const dow = new Date(s + 'T00:00:00Z').getUTCDay(); if (dow !== 0 && dow !== 6) return s; n++; } })();   // a working day, so the notice rule is what trips
       expect((await leaveReq(SALES1, 'sabbatical', soonStart, soonStart)).status).toBe(403);                // not yet 12 months by then
       await c.db.system(`UPDATE employees SET start_date = $2 WHERE id = $1`, [emp[SALES1], monthsAgo(30)]);
-      const notice = await leaveReq(SALES1, 'sabbatical', soonStart, soonStart);
+      let notice = await leaveReq(SALES1, 'sabbatical', soonStart, soonStart);
+      for (let n = 3; /no working days/.test(String(notice.body.message)) && n < 20; n++) notice = await leaveReq(SALES1, 'sabbatical', plusDays(n), plusDays(n));   // skip public holidays, so the notice rule is what trips
       expect(notice.status).toBe(422);
       expect(notice.body.message).toMatch(/at least 14 days' notice/);
       const tooBig = await leaveReq(SALES1, 'sabbatical', iso(nth(NY, 10, 1)), iso(plusDate(nth(NY, 10, 1), 20)));

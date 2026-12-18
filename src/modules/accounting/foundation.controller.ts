@@ -9,14 +9,14 @@ import { AccountingFoundationService } from './foundation.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-10-31');
 const TYPE = z.enum(['asset', 'liability', 'equity', 'income', 'expense']);
-const KIND = z.enum(['operations', 'development', 'savings', 'investment', 'income', 'expense']);
+const KIND = z.enum(['operations', 'sub_operations', 'development', 'savings', 'investments', 'investment', 'income', 'expense']);
 class AccountDto extends createZodDto(z.object({
   code: z.string().regex(/^\d{4}$/, 'An account code is four digits').optional(), name: z.string().min(2), type: TYPE.optional(), kind: KIND.optional(), category: z.string().max(60).nullish(), sub_type: z.string().min(2).max(40).optional(), parent_code: z.string().optional(),
-  is_control: z.boolean().optional(), bank_group: z.enum(['operations', 'development', 'savings']).nullish(), description: z.string().max(300).optional(), default_tax_code_id: z.string().uuid().nullish(),
+  is_control: z.boolean().optional(), bank_group: z.enum(['operations', 'sub_operations', 'development', 'savings', 'investments']).nullish(), description: z.string().max(300).optional(), default_tax_code_id: z.string().uuid().nullish(),
 })) {}
 class AccountPatchDto extends createZodDto(z.object({
   name: z.string().min(2).optional(), sub_type: z.string().min(2).max(40).optional(), parent_code: z.string().nullable().optional(), is_control: z.boolean().optional(),
-  bank_group: z.enum(['operations', 'development', 'savings']).nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(300).nullable().optional(), active: z.boolean().optional(), default_tax_code_id: z.string().uuid().nullable().optional(),
+  bank_group: z.enum(['operations', 'sub_operations', 'development', 'savings', 'investments']).nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(300).nullable().optional(), active: z.boolean().optional(), default_tax_code_id: z.string().uuid().nullable().optional(),
 })) {}
 class OpeningDto extends createZodDto(z.object({
   as_at: date, lines: z.array(z.object({ account_code: z.string(), debit_kobo: z.number().int().min(0).optional(), credit_kobo: z.number().int().min(0).optional() })).min(1),

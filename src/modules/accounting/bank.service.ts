@@ -4,6 +4,7 @@ import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { LedgerService } from '../finance/ledger.service';
+import { registerChartBanks } from './bank-register';
 import { addDaysIso } from './payables.service';
 import { AccountingSetupService } from './setup.service';
 import { fingerprints, mapRows, Mapping, readStatement, suggestMapping } from './statement-import';
@@ -31,17 +32,23 @@ export class BankService {
     if (a.type !== 'asset') throw new UnprocessableEntityException(`Account ${code} is not an asset account, so a bank account cannot be booked to it`);
   }
 
-  async createAccount(input: { name: string; bank_name: string; account_no: string; account_name?: string | null; ledger_account_code: string; opening_balance_kobo?: number; opening_date?: string | null }, user: AuthUser) {
+  async createAccount(input: { name: string; bank_name: string; account_no?: string | null; account_name?: string | null; ledger_account_code: string; opening_balance_kobo?: number; opening_date?: string | null }, user: AuthUser) {
     await this.setup.ensure();
     await this.assertLedgerAccount(input.ledger_account_code);
-    const row = await this.db.one(
-      `INSERT INTO bank_accounts (company_id, name, bank_name, account_no, account_name, ledger_account_code, opening_balance_kobo, opening_date, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [this.db.companyId, input.name, input.bank_name, input.account_no, input.account_name ?? null, input.ledger_account_code, input.opening_balance_kobo ?? 0, input.opening_date ?? null, user.id]);
+    // A bank in the chart already has a bank record with no account number yet: fill that in rather than add a second one.
+    await registerChartBanks(this.db, input.ledger_account_code);
+    const placeholder = await this.db.one<any>(`SELECT id FROM bank_accounts WHERE ledger_account_code = $1 AND account_no IS NULL ORDER BY created_at LIMIT 1`, [input.ledger_account_code]);
+    const row = placeholder
+      ? await this.db.one(`UPDATE bank_accounts SET name = $2, bank_name = $3, account_no = $4, account_name = $5, opening_balance_kobo = $6, opening_date = $7 WHERE id = $1 RETURNING *`,
+        [placeholder.id, input.name, input.bank_name, input.account_no ?? null, input.account_name ?? null, input.opening_balance_kobo ?? 0, input.opening_date ?? null])
+      : await this.db.one(
+        `INSERT INTO bank_accounts (company_id, name, bank_name, account_no, account_name, ledger_account_code, opening_balance_kobo, opening_date, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [this.db.companyId, input.name, input.bank_name, input.account_no ?? null, input.account_name ?? null, input.ledger_account_code, input.opening_balance_kobo ?? 0, input.opening_date ?? null, user.id]);
     await this.audit.record({ action: 'bank_account.created', entity: 'bank_account', entityId: row!.id, after: row });
     return row;
   }
 
-  async updateAccount(id: string, patch: { name?: string; account_name?: string | null; ledger_account_code?: string; opening_balance_kobo?: number; opening_date?: string | null; active?: boolean }) {
+  async updateAccount(id: string, patch: { name?: string; bank_name?: string; account_no?: string | null; account_name?: string | null; ledger_account_code?: string; opening_balance_kobo?: number; opening_date?: string | null; active?: boolean }) {
     const before = await this.db.one(`SELECT * FROM bank_accounts WHERE id = $1 FOR UPDATE`, [id]);
     if (!before) throw new NotFoundException('Bank account not found');
     if (patch.ledger_account_code && patch.ledger_account_code !== before.ledger_account_code) {
@@ -49,7 +56,7 @@ export class BankService {
       const used = await this.db.one(`SELECT 1 FROM bank_transactions WHERE bank_account_id = $1 LIMIT 1`, [id]);
       if (used) throw new ConflictException('This account has imported statement lines, so its ledger account can no longer be changed');
     }
-    const cols = ['name', 'account_name', 'ledger_account_code', 'opening_balance_kobo', 'opening_date', 'active'];
+    const cols = ['name', 'bank_name', 'account_no', 'account_name', 'ledger_account_code', 'opening_balance_kobo', 'opening_date', 'active'];
     const sets: string[] = []; const p: any[] = [id];
     for (const c of cols) if ((patch as any)[c] !== undefined) { p.push((patch as any)[c]); sets.push(`${c} = $${p.length}`); }
     if (sets.length) await this.db.query(`UPDATE bank_accounts SET ${sets.join(', ')} WHERE id = $1`, p);
@@ -59,7 +66,8 @@ export class BankService {
   }
 
   async listAccounts() {
-    const accts = await this.db.rows(`SELECT b.*, a.name AS ledger_account_name FROM bank_accounts b LEFT JOIN accounts a ON a.code = b.ledger_account_code ORDER BY b.active DESC, b.name`);
+    await registerChartBanks(this.db);
+    const accts = await this.db.rows(`SELECT b.*, a.name AS ledger_account_name, a.bank_group AS ledger_group FROM bank_accounts b LEFT JOIN accounts a ON a.code = b.ledger_account_code ORDER BY b.active DESC, b.name`);
     const out: any[] = [];
     for (const a of accts) out.push({ ...a, reconciliation: await this.reconciliation(a.id, today(), true) });
     return out;

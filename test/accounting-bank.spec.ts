@@ -20,7 +20,7 @@ describe('Bank payments, receipts and transfers (section 11)', () => {
   it('shows every bank and cash account in its group with live balances', async () => {
     const b = (await c.get(FIN1, '/accounting/bank/balances')).body;
     const by = (code: string) => b.accounts.find((a: any) => a.code === code);
-    expect(by('1010')).toMatchObject({ group: 'operations', kind: 'bank' }); expect(by('1013')).toMatchObject({ group: 'development' }); expect(by('1050')).toMatchObject({ group: 'cash', kind: 'cash' });
+    expect(by('1010')).toMatchObject({ group: 'operations', kind: 'bank' }); expect(by('1011')).toMatchObject({ group: 'sub_operations' }); expect(by('1012')).toMatchObject({ group: 'savings' }); expect(by('1013')).toMatchObject({ group: 'investments' }); expect(by('1014')).toMatchObject({ group: 'development' }); expect(by('1050')).toMatchObject({ group: 'cash', kind: 'cash' });
     const sum = (g: string) => b.accounts.filter((a: any) => a.group === g).reduce((s: number, a: any) => s + a.ledger_kobo, 0);
     expect(b.totals.operations_kobo).toBe(sum('operations')); expect(b.totals.development_kobo).toBe(sum('development')); expect(b.totals.all_kobo).toBe(b.totals.operations_kobo + b.totals.development_kobo + b.totals.cash_kobo);
     expect(b.development_bank_rule).toBe('block');
@@ -31,7 +31,7 @@ describe('Bank payments, receipts and transfers (section 11)', () => {
     expect((await c.post(FIN1, '/accounting/bank/payments', { payee: 'X Ltd', method: 'transfer', lines: [line] })).status).toBe(400);
     expect((await c.post(FIN1, '/accounting/bank/payments', { paid_from_code: '6200', payee: 'X Ltd', method: 'transfer', lines: [line] })).status).toBe(422);
     expect((await c.post(STAFF, '/accounting/bank/payments', { paid_from_code: '1012', payee: 'X Ltd', method: 'transfer', lines: [line] })).status).toBe(403);
-    expect((await c.post(FIN1, '/accounting/bank/payments', { paid_from_code: '1012', payee: 'X Ltd', method: 'transfer', lines: [{ account_code: '1013', amount_kobo: N(1_000) }] })).status).toBe(422);     // moving money between banks is a transfer
+    expect((await c.post(FIN1, '/accounting/bank/payments', { paid_from_code: '1012', payee: 'X Ltd', method: 'transfer', lines: [{ account_code: '1014', amount_kobo: N(1_000) }] })).status).toBe(422);     // moving money between banks is a transfer
   });
 
   it('diesel by POS from GTBank: cannot be approved without the POS slip, then posts 6210 / 1012', async () => {
@@ -52,19 +52,19 @@ describe('Bank payments, receipts and transfers (section 11)', () => {
   });
 
   it('funds the development account by transfer: no income or expense, proof is the transfer confirmation', async () => {
-    const b = await snap('1010', '1013', '6200');
+    const b = await snap('1010', '1014', '6200');
     expect((await c.post(FIN1, '/accounting/bank/transfers', { from_code: '1010', to_code: '1010', amount_kobo: N(1_000) })).status).toBe(422);
-    const t = await c.post(FIN1, '/accounting/bank/transfers', { from_code: '1010', to_code: '1013', amount_kobo: N(5_000_000), bank_reference: 'NIP-5521', note: 'Phase 2 drainage' });
+    const t = await c.post(FIN1, '/accounting/bank/transfers', { from_code: '1010', to_code: '1014', amount_kobo: N(5_000_000), bank_reference: 'NIP-5521', note: 'Phase 2 drainage' });
     expect(t.status).toBe(201); expect(t.body.transfer_no).toMatch(/^TRF-/);
     expect((await approve(t.body.approval_request_id, FIN2)).status).toBe(422);                                // no confirmation yet
     expect((await proof('bank_transfer', t.body.id, 'transfer_confirmation')).status).toBe(201);
     expect((await approve(t.body.approval_request_id, FIN2)).status).toBe(201);
-    const a = await snap('1010', '1013', '6200');
-    expect(a['1013'] - b['1013']).toBe(N(5_000_000)); expect(a['1010'] - b['1010']).toBe(-N(5_000_000)); expect(a['6200'] - b['6200']).toBe(0);
+    const a = await snap('1010', '1014', '6200');
+    expect(a['1014'] - b['1014']).toBe(N(5_000_000)); expect(a['1010'] - b['1010']).toBe(-N(5_000_000)); expect(a['6200'] - b['6200']).toBe(0);
   });
 
   it('development banks are for development only', async () => {
-    const odd = { paid_from_code: '1013', payee: 'Office Supplies Ltd', method: 'transfer', lines: [{ account_code: '6500', amount_kobo: N(20_000), estate_id: estate.id }] };
+    const odd = { paid_from_code: '1014', payee: 'Office Supplies Ltd', method: 'transfer', lines: [{ account_code: '6500', amount_kobo: N(20_000), estate_id: estate.id }] };
     const blocked = await c.post(FIN1, '/accounting/bank/payments', odd);
     expect(blocked.status).toBe(422); expect(JSON.stringify(blocked.body)).toContain('estate development only');
     expect((await c.post(FIN1, '/accounting/bank/payments', { ...odd, lines: [{ account_code: '1210', amount_kobo: N(20_000) }] })).status).toBe(422);        // development account but no estate tag
@@ -80,17 +80,17 @@ describe('Bank payments, receipts and transfers (section 11)', () => {
   });
 
   it('pays a development contractor from Wema with 5% WHT and a bank charge', async () => {
-    const b = await snap('1210', '6800', '1013', '2110');
-    const r = await c.post(FIN1, '/accounting/bank/payments', { paid_from_code: '1013', payee: 'Phase 2 Drainage Contractor', method: 'transfer', bank_reference: 'NIP-9912', wht_pct: 5, bank_charge_kobo: N(50),
+    const b = await snap('1210', '6800', '1014', '2110');
+    const r = await c.post(FIN1, '/accounting/bank/payments', { paid_from_code: '1014', payee: 'Phase 2 Drainage Contractor', method: 'transfer', bank_reference: 'NIP-9912', wht_pct: 5, bank_charge_kobo: N(50),
       lines: [{ account_code: '1210', description: 'Phase 2 drainage', amount_kobo: N(4_000_000), estate_id: estate.id }] });
     expect(r.status).toBe(201); expect(r.body).toMatchObject({ total_kobo: N(4_000_000), wht_kobo: N(200_000), md_exception: false });
     await proof('bank_payment', r.body.id, 'invoice'); await proof('bank_payment', r.body.id, 'transfer_confirmation');
     expect((await approve(r.body.approval_request_id, FIN2)).status).toBe(201);
     expect((await c.get(FIN1, `/accounting/bank/payments/${r.body.id}`)).body.status).toBe('pending');          // above ₦1,000,000 the Managing Director approves too
     expect((await approve(r.body.approval_request_id, EXEC)).status).toBe(201);
-    const a = await snap('1210', '6800', '1013', '2110');
+    const a = await snap('1210', '6800', '1014', '2110');
     expect(a['1210'] - b['1210']).toBe(N(4_000_000)); expect(a['6800'] - b['6800']).toBe(N(50));
-    expect(a['1013'] - b['1013']).toBe(-N(3_800_050)); expect(a['2110'] - b['2110']).toBe(N(200_000));
+    expect(a['1014'] - b['1014']).toBe(-N(3_800_050)); expect(a['2110'] - b['2110']).toBe(N(200_000));
     const line = (await c.get(FIN1, '/accounting/accounts/1210/ledger')).body.lines.find((l: any) => l.debit_kobo === N(4_000_000));
     expect(line.estate).toBe(estate.name);
   });

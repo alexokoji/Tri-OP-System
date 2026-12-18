@@ -242,7 +242,7 @@ export class ReceivablesService {
       `SELECT i.due_date, i.amount_kobo - i.paid_kobo AS due_kobo, s.sale_no FROM sale_installments i JOIN sales s ON s.id = i.sale_id
         WHERE s.client_id = $1 AND ($2::uuid IS NULL OR s.id = $2) AND s.status IN ('active','completed') AND i.paid_kobo < i.amount_kobo ORDER BY i.due_date, i.seq`, [client.id, o.sale_id ?? null]);
     const overdue = next.filter((n) => String(n.due_date).slice(0, 10) < today()).reduce((s, n) => s + Number(n.due_kobo), 0);
-    const bank = await this.db.one<any>(`SELECT name, bank_name, account_no, account_name FROM bank_accounts WHERE active ORDER BY (ledger_account_code = '1010') DESC, created_at LIMIT 1`);
+    const bank = await this.db.one<any>(`SELECT name, bank_name, account_no, account_name FROM bank_accounts WHERE active AND account_no IS NOT NULL ORDER BY (ledger_account_code = '1010') DESC, created_at LIMIT 1`);
     return {
       client, from, to, contracts: sales.map((s) => ({ id: s.id, sale_no: s.sale_no, plot: `Plot ${s.plot_number}, ${s.estate}` })), brought_forward_kobo: bf, lines,
       totals: { charges_kobo: charges, payments_kobo: payments, balance_kobo: bal }, overdue_kobo: overdue,

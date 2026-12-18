@@ -3,6 +3,7 @@ import { DbService } from '../../db/db.service';
 import { today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { LedgerService } from '../finance/ledger.service';
+import { registerChartBanks } from './bank-register';
 
 const NORMAL_DEBIT = new Set(['asset', 'expense']);
 type Row = { id: string; code: string; name: string; type: string; sub_type: string | null; is_control: boolean; bank_group: string | null; category?: string | null; parent_id: string | null; active: boolean; description: string | null; default_tax_code_id: string | null; debit_kobo: number; credit_kobo: number };
@@ -30,7 +31,7 @@ export class AccountingFoundationService {
       if (!AccountingFoundationService.SUB_TYPES.includes(a.sub_type)) throw new BadRequestException(`Unknown sub-type ${a.sub_type}`);
       const t = AccountingFoundationService.typeOf(a.sub_type); if (t && t !== a.type) throw new BadRequestException(`Sub-type ${a.sub_type} belongs to ${t} accounts`);
     }
-    if (a.bank_group && a.sub_type !== 'bank') throw new BadRequestException('Only a bank account can be put in the Operations, Development or Savings group');
+    if (a.bank_group && a.sub_type !== 'bank') throw new BadRequestException('Only a bank account can be put in the Operations, Sub-operations, Savings, Investments or Development group');
   }
 
   private defaultSub(type: string, code: string): string {
@@ -43,7 +44,8 @@ export class AccountingFoundationService {
 
   /** What the form calls an account: the kinds an accountant adds. Operations, Development and Savings are bank accounts; Investment is an asset. */
   static KINDS: Record<string, { type: string; sub: string; group?: string; range: [number, number] }> = {
-    operations: { type: 'asset', sub: 'bank', group: 'operations', range: [1010, 1049] }, development: { type: 'asset', sub: 'bank', group: 'development', range: [1010, 1049] },
+    operations: { type: 'asset', sub: 'bank', group: 'operations', range: [1010, 1049] }, sub_operations: { type: 'asset', sub: 'bank', group: 'sub_operations', range: [1010, 1049] }, development: { type: 'asset', sub: 'bank', group: 'development', range: [1010, 1049] },
+    investments: { type: 'asset', sub: 'bank', group: 'investments', range: [1010, 1049] },
     savings: { type: 'asset', sub: 'bank', group: 'savings', range: [1060, 1099] }, investment: { type: 'asset', sub: 'investment', range: [1400, 1499] },
     income: { type: 'income', sub: 'other_income', range: [4100, 4899] }, expense: { type: 'expense', sub: 'operating_expense', range: [6000, 6999] },
   };
@@ -91,6 +93,7 @@ export class AccountingFoundationService {
     const row = await this.db.one(`INSERT INTO accounts (company_id, code, name, type, sub_type, parent_id, is_control, bank_group, description, default_tax_code_id, category) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [this.db.companyId, code, dto.name.trim(), type, sub, parent, dto.is_control ?? false, group, dto.description ?? null, dto.default_tax_code_id ?? null, dto.category?.trim() || null]);
     await this.audit.record({ action: 'account.created', entity: 'account', entityId: row.id, after: row });
+    if (sub === 'bank') await registerChartBanks(this.db, row.code);
     return row;
   }
 
@@ -110,6 +113,10 @@ export class AccountingFoundationService {
     const row = await this.db.one(`UPDATE accounts SET name = $2, sub_type = $3, parent_id = $4, is_control = $5, bank_group = $6, description = $7, active = $8, default_tax_code_id = $9, category = $10 WHERE id = $1 RETURNING *`,
       [a.id, dto.name ?? a.name, next.sub_type, parent, dto.is_control ?? a.is_control, next.bank_group, dto.description === undefined ? a.description : dto.description, dto.active ?? a.active, tax, dto.category === undefined ? a.category : (dto.category?.trim() || null)]);
     await this.audit.record({ action: 'account.updated', entity: 'account', entityId: a.id, before: a, after: row });
+    if (row.sub_type === 'bank') {      // the bank record follows the chart account: same name, and one exists
+      await registerChartBanks(this.db, code);
+      if (row.name !== a.name) await this.db.query(`UPDATE bank_accounts SET name = $2 WHERE ledger_account_code = $1`, [code, row.name]);
+    }
     return row;
   }
 
@@ -175,7 +182,7 @@ export class AccountingFoundationService {
     return {
       fy: fy.fy, label: fy.label, from: fy.from, to: fy.to, as_of: asOf, years, journals_awaiting_approval: pending,
       assets_kobo: pos.assets, liabilities_kobo: pos.liabilities, equity_kobo: pos.equity, profit_kobo: pos.profit,
-      cash_kobo: sumBy(() => true), cash_operations_kobo: sumBy((r) => r.bank_group === 'operations'), cash_development_kobo: sumBy((r) => r.bank_group === 'development'), cash_savings_kobo: sumBy((r) => r.bank_group === 'savings'), cash_petty_kobo: sumBy((r) => r.sub_type === 'cash'),
+      cash_kobo: sumBy(() => true), cash_operations_kobo: sumBy((r) => r.bank_group === 'operations'), cash_development_kobo: sumBy((r) => r.bank_group === 'development'), cash_savings_kobo: sumBy((r) => r.bank_group === 'savings'), cash_sub_operations_kobo: sumBy((r) => r.bank_group === 'sub_operations'), cash_investments_kobo: sumBy((r) => r.bank_group === 'investments'), cash_petty_kobo: sumBy((r) => r.sub_type === 'cash'),
       income_kobo: this.shownSum(pos.rows, 'income'), expenses_kobo: this.shownSum(pos.rows, 'expense'),
       accounts_by_type: { asset: pos.rows.filter((r) => r.type === 'asset' && Number(r.debit_kobo) + Number(r.credit_kobo)).length, liability: pos.rows.filter((r) => r.type === 'liability' && Number(r.debit_kobo) + Number(r.credit_kobo)).length },
       wrong_side: this.wrongSide(pos.rows),

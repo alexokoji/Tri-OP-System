@@ -297,7 +297,7 @@ export class ReportsService {
     const accts = c.filter((r) => ['bank', 'cash'].includes(r.sub_type ?? ''));
     const row = (a: any) => { const m = mv.find((x) => x.code === a.code); const op = shown(o.find((x) => x.code === a.code)!); const i = Number(m?.din ?? 0), out = Number(m?.cout ?? 0); return { code: a.code, name: a.name, group: a.sub_type === 'cash' ? 'cash' : a.bank_group ?? 'operations', open: op, in: i, out, close: shown(a), miss: miss.filter((x: any) => x.bank_code === a.code).length }; };
     const data = accts.map(row); const rows: RRow[] = []; const tot = { open: 0, in: 0, out: 0, close: 0, miss: 0 };
-    for (const [g, title] of [['operations', 'Operations'], ['development', 'Development'], ['cash', 'Petty cash']] as const) {
+    for (const [g, title] of [['operations', 'Operations'], ['sub_operations', 'Sub-operations'], ['savings', 'Savings'], ['investments', 'Investments'], ['development', 'Development'], ['cash', 'Petty cash']] as const) {
       const list = data.filter((d) => d.group === g); if (!list.length) continue;
       for (const d of list) rows.push(this.line(d.name, { open: d.open, in: d.in, out: d.out, close: d.close, miss: d.miss }, 'normal', { link: { account: d.code } }));
       if (g !== 'cash') { const s = list.reduce((t, d) => ({ open: t.open + d.open, in: t.in + d.in, out: t.out + d.out, close: t.close + d.close, miss: t.miss + d.miss }), { open: 0, in: 0, out: 0, close: 0, miss: 0 }); rows.push(this.line(`${title} total`, s, 'sub')); }

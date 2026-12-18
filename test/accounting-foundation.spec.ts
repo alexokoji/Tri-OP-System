@@ -34,7 +34,7 @@ describe('Accounting foundation: the specification\'s sample figures', () => {
     const by = new Map<string, any>(r.body.data.map((a: any) => [a.code, a]));
     expect(by.size).toBeGreaterThanOrEqual(50);
     expect(by.get('1010')).toMatchObject({ name: expect.stringContaining('Moniepoint'), type: 'asset', sub_type: 'bank', bank_group: 'operations' });
-    expect(by.get('1013')).toMatchObject({ bank_group: 'development' });
+    expect(by.get('1011')).toMatchObject({ bank_group: 'sub_operations' }); expect(by.get('1012')).toMatchObject({ bank_group: 'savings' }); expect(by.get('1013')).toMatchObject({ bank_group: 'investments' }); expect(by.get('1014')).toMatchObject({ bank_group: 'development' });
     expect(by.get('1100')).toMatchObject({ is_control: true, sub_type: 'receivable' });
     expect(by.get('2030')).toMatchObject({ type: 'liability', sub_type: 'customer_deposit' });
     expect(by.get('5010')).toMatchObject({ type: 'expense', sub_type: 'cost_of_sales' });

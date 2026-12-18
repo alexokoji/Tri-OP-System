@@ -7,7 +7,8 @@ COLL.alDev = async () => !perm('accounting', 'view') ? [] : [{ id: 'aldv', ...(a
 COLL.alLiab = async () => !perm('accounting', 'view') ? [] : [{ id: 'allb', ...(await API.get('/accounting/liabilities')) }];
 COLL.alLoans = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/loans')).data.map(l => ({ id: l.id, no: l.loan_no, lender: l.lender, principal: naira(l.principal_kobo), rate: l.annual_rate_pct, months: l.months, monthly: naira(l.monthly_payment_kobo), outstanding: naira(l.outstanding_kobo), nextDue: l.next_due || '', paid: l.paid_count, status: l.status, start: day(l.start_date) }));
 COLL.alTaxCodes = async () => !perm('accounting', 'view') ? [] : (await API.get('/accounting/tax-codes')).data;
-const alNeeds = tab => ({ assets: ['alAssetsOv'], tax: ['alTaxCodes'], inventory: ['alPlots', 'alDev'], liabilities: ['alLiab', 'alLoans', accChartColl(accFy())] }[tab] || []);
+COLL.alEstates = async () => !perm('accounting', 'view') ? [] : [{ id: 'ales', ...(await API.get('/accounting/inventory/estates')) }];
+const alNeeds = tab => ({ assets: ['alAssetsOv'], tax: ['alTaxCodes'], inventory: ['alEstates', 'alPlots', 'alDev'], liabilities: ['alLiab', 'alLoans', accChartColl(accFy())] }[tab] || []);
 const alM = k => xpMoney(k);
 
 /* ---------- assets overview, shown above the fixed asset register ---------- */
@@ -19,11 +20,36 @@ function alAssetsOverview() {
 }
 
 /* ---------- inventory ---------- */
-const AL_INV = [{ k: 'plots', l: 'Plots held for sale' }, { k: 'development', l: 'Estate development in progress' }];
+const AL_INV = [{ k: 'position', l: 'Estate position' }, { k: 'plots', l: 'Plots held for sale' }, { k: 'development', l: 'Estate development in progress' }];
 function alInventory(sub) {
-  sub = AL_INV.some(s => s.k === sub) ? sub : 'plots';
-  return `<div class="fx-seg">${seg(AL_INV, sub, { base: 'accounting/inventory' })}</div>` + (sub === 'plots' ? alPlots() : alDevelopment());
+  sub = AL_INV.some(s => s.k === sub) ? sub : 'position';
+  return `<div class="fx-seg">${seg(AL_INV, sub, { base: 'accounting/inventory' })}</div>` + (sub === 'position' ? alPosition() : sub === 'plots' ? alPlots() : alDevelopment());
 }
+/* ---------- estate position: the accountant's inventory dashboard ---------- */
+function alPosition() {
+  const E = DB.get('alEstates', 'ales'); if (!E) return emptyState('The estate position could not be loaded.', 'building');
+  const T = E.totals, mt = E.data.filter(e => e.terms_missing).length;
+  const tiles = `<div class="grid g5 fx-tiles">${[['building', 'Estates', T.estates, T.selling + ' selling, ' + T.sold_out + ' sold out'], ['layers', 'Total plots', T.total_plots, T.plots_sold + ' sold, ' + T.plots_remaining + ' left'], ['chart', 'Sold', T.total_plots ? Math.round(T.plots_sold * 100 / T.total_plots) + '%' : '0%', 'of all plots'],
+    ['wallet', 'Realised', moneyShort(naira(T.realised_kobo)), 'Value of plots sold'], ['scale', 'Unrealised', moneyShort(naira(T.unrealised_kobo)), 'Unsold plots at market price'], ['percent', 'Discounted', moneyShort(naira(T.discount_kobo)), 'Given away off list price'],
+    ['clock', 'Receivable', moneyShort(naira(T.receivable_kobo)), 'Still owed by instalment clients'], ['users', 'Payable to landlords', moneyShort(naira(T.payable_to_landlords_kobo)), 'On plots not yet sold'], ['check', 'Remitted to landlords', moneyShort(naira(T.remitted_kobo)), 'Paid so far']].map(([ic, title, value, sub]) => tile({ ic, title, value, sub })).join('')}</div>`;
+  const hint = mt ? `<div class="alert info" style="margin-bottom:12px"><b>${mt} estate${mt === 1 ? ' has' : 's have'} no base price yet.</b> Enter each estate's base price and agent fee (Edit terms) so the amount payable to landlords can be worked out.</div>` : '';
+  const can = accCan('post');
+  const m = (key, l) => ({ k: key, l, num: true, r: e => alM(e[key]), x: e => naira(e[key]) });
+  return tiles + hint + fxTable({ id: 'alest', title: 'Estate inventory', rows: () => DB.get('alEstates', 'ales').data.map(e => ({ id: e.estate_id, ...e })), ph: 'Search estates', ps: 20, sort: { k: 'name', dir: 1 }, empty: 'No estates yet.',
+    cols: [{ k: 'name', l: 'Estate', r: e => '<b>' + esc(e.name) + '</b>' + (e.location ? '<div class="small muted">' + esc(e.location) + '</div>' : '') }, { k: 'status', l: 'Status', r: e => spill(e.status === 'sold_out' ? 'Sold out' : e.status === 'closed' ? 'Closed' : 'Selling'), x: e => e.status },
+      { k: 'total_plots', l: 'Total plots', num: true }, m('base_price_kobo', 'Base price'), m('agent_fee_kobo', 'Agent fee'), m('total_price_kobo', 'Total price'), m('market_price_kobo', 'Market price'),
+      { k: 'plots_sold', l: 'Plots sold', num: true }, { k: 'plots_remaining', l: 'Plots left', num: true }, m('realised_kobo', 'Amount realised'), m('outright_kobo', 'Outright payment'), m('instalment_kobo', 'Instalment payment'), m('discount_kobo', 'Discounted amount'),
+      m('unrealised_kobo', 'Balance remaining (unrealised)'), m('receivable_kobo', 'Receivable (instalment clients)'), m('remitted_kobo', 'Remitted to landlord'), m('payable_to_landlords_kobo', 'Payable to landlords'),
+      { k: 'a', l: '', r: e => can ? `<button class="btn sm" data-act="al.terms" data-id="${e.estate_id}">Edit terms</button>` : '' }] }, { ic: 'building', pill: fxCount(E.data.length, 'estate', 'estates') }) +
+    `<div class="alert info" style="margin-top:12px"><b>How these are worked out.</b> Amount realised is the value of the plots sold. Receivable is what instalment clients still owe on them. Unrealised is the unsold plots at market price. Payable to landlords is the base price of each unsold plot. Remitted to landlord is what has been paid out through account 2070 (Landlord Payable): use Record payment, charge 2070 and pick the estate.</div>`;
+}
+ACT['al.terms'] = el => { const e = DB.get('alEstates', 'ales').data.find(x => x.estate_id === el.dataset.id); if (!e) return;
+  openForm({ title: 'Estate terms: ' + e.name, submit: 'Save', fields: [
+    { n: 'base', l: 'Base price per plot (₦), what the landlord is paid', t: 'number', v: e.base_price_kobo == null ? '' : e.base_price_kobo / 100 },
+    { n: 'fee', l: 'Agent fee per plot (₦)', t: 'number', v: e.agent_fee_kobo == null ? '' : e.agent_fee_kobo / 100 },
+    { n: 'landlord', l: 'Landlord', t: 'text', v: e.landlord_name || '' }],
+    onSubmit: v => { const kobo = x => x === '' || x == null ? null : Math.round(Number(x) * 100);
+      apiAct(() => API.put('/accounting/inventory/estates/' + e.estate_id + '/terms', { base_price_kobo: kobo(v.base), agent_fee_kobo: kobo(v.fee), landlord_name: (v.landlord || '').trim() || null }), { reload: ['alEstates'], ok: 'Terms saved' }); } }); };
 function alPlots() {
   const P = DB.get('alPlots', 'alpl'); if (!P) return emptyState('The plots could not be loaded.', 'building');
   const ctl = P.control.ok ? `<div class="alert ok" style="margin-bottom:12px">The plot register (${alM(P.control.register_total_kobo)}) agrees with account 1200 Inventory.</div>` : `<div class="alert bad" style="margin-bottom:12px"><b>The plot register differs from account 1200 by ${alM(Math.abs(P.control.difference_kobo))}.</b> The plots hold ${alM(P.control.register_total_kobo)}; the ledger holds ${alM(P.control.ledger_1200_kobo)}. Plots with no cost, or a cost entered without a journal, are the usual cause.</div>`;

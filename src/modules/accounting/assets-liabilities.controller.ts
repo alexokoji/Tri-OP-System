@@ -15,6 +15,7 @@ const kobo = z.number().int().positive();
 class AllocateDto extends createZodDto(z.object({ method: z.enum(['equal', 'size']).default('equal'), note: z.string().max(300).optional() })) {}
 class CostDto extends createZodDto(z.object({ cost_kobo: z.number().int().min(0) })) {}
 class LoanDto extends createZodDto(z.object({ lender: z.string().min(2).max(120), principal_kobo: kobo, start_date: date, annual_rate_pct: z.number().min(0).max(100), months: z.number().int().min(1).max(600), funding: z.enum(['bank', 'opening', 'none']).optional(), funded_to_code: code.optional(), note: z.string().max(300).optional() })) {}
+class EstateTermsDto extends createZodDto(z.object({ base_price_kobo: z.number().int().min(0).nullable().optional(), agent_fee_kobo: z.number().int().min(0).nullable().optional(), landlord_name: z.string().trim().max(160).nullable().optional() })) {}
 class RepayDto extends createZodDto(z.object({ paid_from_code: code, paid_on: date.optional() })) {}
 class TaxRateDto extends createZodDto(z.object({ name: z.string().min(2).max(60), kind: z.enum(['vat', 'wht', 'other']), rate_pct: z.number().min(0).max(100), account_code: code, start_date: date })) {}
 
@@ -26,6 +27,10 @@ export class AssetsLiabilitiesController {
   @Get('assets-overview') @Can('accounting', 'view')
   overview(@Query('as_at') asAt = today()) { return this.foundation.assetsOverview(asAt); }
 
+  @Get('inventory/estates') @Can('accounting', 'view')
+  estatePosition() { return this.inv.estatePosition(); }
+  @Put('inventory/estates/:id/terms') @Can('accounting', 'post')
+  estateTerms(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EstateTermsDto) { return this.inv.setEstateTerms(id, dto); }
   @Get('inventory/plots') @Can('accounting', 'view')
   plots(@Query('estate_id') estate?: string) { return this.inv.plots({ estate_id: estate }); }
   @Get('inventory/development') @Can('accounting', 'view')

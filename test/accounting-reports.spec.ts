@@ -71,7 +71,7 @@ describe('Reports, downloads, the management pack and the year-end close', () =>
     expect(row(tb, 'Totals').cells).toMatchObject({ debit: N(295_700_000), credit: N(295_700_000) });
     const bank = (await get(`/accounting/reports/doc/bank_balances?${q}`)).body;
     expect(row(bank, 'Total cash and bank').cells.close).toBe(N(18_400_000));
-    expect(row(bank, 'Operations total').cells.close).toBe(N(16_300_000)); expect(row(bank, 'Development total').cells.close).toBe(N(2_000_000));    // the specification's 20.15 figures
+    expect(row(bank, 'Operations total').cells.close).toBe(N(12_000_000)); expect(row(bank, 'Sub-operations total').cells.close).toBe(N(1_800_000)); expect(row(bank, 'Savings total').cells.close).toBe(N(2_500_000)); expect(row(bank, 'Investments total').cells.close).toBe(N(1_500_000)); expect(row(bank, 'Development total').cells.close).toBe(N(500_000));    // the specification's 20.15 figures, by the groups the accountant named
     const kf = (await get(`/accounting/reports/doc/key_figures?${q}&compare=none`)).body;
     expect(row(kf, 'Net profit').cells.a).toBe(N(23_100_000)); expect(row(kf, 'Cash and bank').cells.a).toBe(N(18_400_000));
     const is = (await get(`/accounting/reports/doc/income_statement?${q}`)).body;

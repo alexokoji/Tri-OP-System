@@ -6,7 +6,7 @@ const AGING_LABEL = { current: 'Not yet due', '1_30': '1–30 days', '31_60': '3
 const billPill = b => { const t = today(); const [l, tn] = b.status === 'approved' && b.due < t ? ['Overdue', 'warn'] : (BILL_STATUS[b.status] || [capWords(b.status), '']); return spill(l, tn); };
 const vendorPill = v => { const [l, tn] = VENDOR_STATUS[v.status] || [capWords(v.status), '']; return spill(l, tn); };
 const accCan = a => perm('accounting', a);
-const bankOptions = () => DB.q('bankAccts').filter(a => a.active).map(a => [a.id, a.name + ' · ' + a.bank + ' ' + a.acctNo]);
+const bankOptions = () => DB.q('bankAccts').filter(a => a.active).map(a => [a.id, a.name + (a.acctNo ? ' · ' + a.bank + ' ' + a.acctNo : '')]);
 const agingTable = (title, ag, sub, ic = 'clock') => card(esc(title), hbars(Object.keys(AGING_LABEL).map((k, i) => ({ l: AGING_LABEL[k] + ' · ' + ((ag.buckets[k] || {}).count || 0) + ' bill' + (((ag.buckets[k] || {}).count || 0) === 1 ? '' : 's'), v: (ag.buckets[k] || {}).total || 0, warn: i > 2 })), moneyShort) + `<div class="row fx-agetot"><b>Total</b><span class="sp"></span><b>${money(ag.total)}</b></div>${sub ? `<p class="small muted" style="margin-top:8px">${sub}</p>` : ''}`, { ic });
 
 /* Payables (specification 9): Suppliers · Bills · Payments · Aging. Invoices to clients are under Receivables. */

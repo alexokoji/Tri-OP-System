@@ -215,15 +215,15 @@ export const DEFAULT_PIPELINE = [
  * Cost of sales (5xxx) and operating expenses (6xxx) are expense accounts told apart by sub-type, so reports can group them.
  */
 export const DEFAULT_ACCOUNTS: [string, string, string, string, boolean?, string?][] = [
-  ['1010', 'Moniepoint – Operations (main)', 'asset', 'bank', false, 'operations'], ['1011', 'Fidelity – Sub-operations', 'asset', 'bank', false, 'operations'], ['1012', 'GTBank – Sub-operations', 'asset', 'bank', false, 'operations'],
-  ['1013', 'Wema – Development', 'asset', 'bank', false, 'development'], ['1014', 'Providus – Development', 'asset', 'bank', false, 'development'], ['1050', 'Petty Cash – Head Office', 'asset', 'cash'],
+  ['1010', 'Moniepoint – Operations (main)', 'asset', 'bank', false, 'operations'], ['1011', 'Fidelity – Sub-operations', 'asset', 'bank', false, 'sub_operations'], ['1012', 'GTBank – Savings', 'asset', 'bank', false, 'savings'],
+  ['1013', 'Wema – Investments', 'asset', 'bank', false, 'investments'], ['1014', 'Providus – Development', 'asset', 'bank', false, 'development'], ['1050', 'Petty Cash – Head Office', 'asset', 'cash'],
   ['1100', 'Trade Receivables – Clients', 'asset', 'receivable', true], ['1110', 'Staff Advances', 'asset', 'receivable'],
   ['1200', 'Inventory – Plots Held for Sale', 'asset', 'inventory', true], ['1210', 'Estate Development in Progress', 'asset', 'inventory'],
   ['1300', 'Prepayments', 'asset', 'prepayment'], ['1320', 'Input VAT', 'asset', 'tax'],
   ['1500', 'Land & Buildings (own use)', 'asset', 'fixed_asset', true], ['1510', 'Motor Vehicles', 'asset', 'fixed_asset', true], ['1520', 'Office Equipment, Furniture & Computers', 'asset', 'fixed_asset', true],
   ['1590', 'Accumulated Depreciation', 'asset', 'accumulated_depreciation', true],
   ['2010', 'Trade Payables – Suppliers', 'liability', 'payable', true], ['2020', 'Accrued Expenses', 'liability', 'accrual'], ['2030', 'Customer Deposits & Instalments', 'liability', 'customer_deposit'],
-  ['2040', 'Realtor Commission Payable', 'liability', 'payable'], ['2050', 'Staff Reimbursements Payable', 'liability', 'payable'], ['2060', 'Net Salaries Payable', 'liability', 'payable'],
+  ['2040', 'Realtor Commission Payable', 'liability', 'payable'], ['2050', 'Staff Reimbursements Payable', 'liability', 'payable'], ['2060', 'Net Salaries Payable', 'liability', 'payable'], ['2070', 'Landlord Payable – Land Remittances', 'liability', 'payable'],
   ['2100', 'VAT Payable', 'liability', 'tax'], ['2110', 'WHT Payable', 'liability', 'tax'], ['2120', 'PAYE Payable', 'liability', 'tax'], ['2130', 'Pension Payable', 'liability', 'tax'], ['2140', 'Income Tax Payable', 'liability', 'tax'],
   ['2500', 'Bank Loan – Long Term', 'liability', 'loan'],
   ['3010', 'Share Capital', 'equity', 'capital'], ['3020', 'Retained Earnings', 'equity', 'retained_earnings'], ['3900', 'Opening Balance Equity (temporary)', 'equity', 'opening_balance'],

@@ -11,6 +11,7 @@ import { Can, CurrentUser, NoTx } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { ASSET_CATEGORIES, AssetsService } from './assets.service';
 import { BankRulesService } from './bank-rules.service';
+import { AccountingFoundationService } from './foundation.service';
 import { BankService } from './bank.service';
 import { CloseService } from './close.service';
 import { PayablesService } from './payables.service';
@@ -50,12 +51,15 @@ class SchedulePaymentDto extends createZodDto(z.object({ scheduled_for: date, am
 class PayNowDto extends createZodDto(z.object({ amount_kobo: kobo.optional(), bank_account_id: z.string().uuid(), paid_on: date.optional(), reference: optText(120) })) {}
 class MarkPaidDto extends createZodDto(z.object({ paid_on: date.optional(), reference: optText(120), bank_account_id: z.string().uuid().optional() })) {}
 
+const BANK_GROUPS = z.enum(['operations', 'sub_operations', 'savings', 'investments', 'development']);
 class BankAccountDto extends createZodDto(z.object({
-  name: text(120).min(2), bank_name: text(120).min(2), account_no: text(30).min(4), account_name: optText(160), ledger_account_code: z.string().trim().min(3).max(10),
+  name: text(120).min(2), bank_name: text(120).min(2), account_no: text(30).min(4).nullish(), account_name: optText(160),
+  ledger_account_code: z.string().trim().min(3).max(10).optional(), group: BANK_GROUPS.optional(),   // give the chart account it is booked to, or a group and one is opened in the chart
   opening_balance_kobo: z.number().int().default(0), opening_date: date.nullish(),
-})) {}
+}).refine((v) => v.ledger_account_code || v.group, 'Choose the group this bank belongs to (Operations, Sub-operations, Savings, Investments or Development)')) {}
 class BankAccountPatchDto extends createZodDto(z.object({
-  name: text(120).min(2), account_name: optText(160), ledger_account_code: z.string().trim().min(3).max(10), opening_balance_kobo: z.number().int(), opening_date: date.nullish(), active: z.boolean(),
+  name: text(120).min(2), bank_name: text(120).min(2), account_no: text(30).min(4).nullable(), account_name: optText(160), ledger_account_code: z.string().trim().min(3).max(10), group: BANK_GROUPS,
+  opening_balance_kobo: z.number().int(), opening_date: date.nullish(), active: z.boolean(),
 }).partial()) {}
 const mappingSchema = z.object({
   date: z.string().min(1), description: z.string().min(1), reference: z.string().optional(), balance: z.string().optional(), amount: z.string().optional(), debit: z.string().optional(), credit: z.string().optional(),
@@ -95,7 +99,7 @@ class DepreciationRunDto extends createZodDto(z.object({ month })) {}
 @ApiTags('Accounting') @ApiBearerAuth() @Controller('accounting')
 export class AccountingController {
   constructor(
-    private payables: PayablesService, private bank: BankService, private statements: StatementsService, private close: CloseService, private tax: TaxService,
+    private payables: PayablesService, private bank: BankService, private foundation: AccountingFoundationService, private statements: StatementsService, private close: CloseService, private tax: TaxService,
     private payroll: PayrollJournalService, private assets: AssetsService, private policy: PolicyService, private setup: AccountingSetupService, private rules: BankRulesService,
   ) {}
 
@@ -158,9 +162,19 @@ export class AccountingController {
   @Get('bank-accounts') @Can('accounting', 'view')
   async bankAccounts() { return { data: await this.bank.listAccounts() }; }
   @Post('bank-accounts') @Can('accounting', 'post')
-  createBankAccount(@Body() dto: BankAccountDto, @CurrentUser() u: AuthUser) { return this.bank.createAccount(dto as any, u); }
+  async createBankAccount(@Body() dto: BankAccountDto, @CurrentUser() u: AuthUser) {
+    // One list of banks: a new bank is opened in the chart of accounts (in its group) and registered in the same step.
+    const code = dto.ledger_account_code ?? (await this.foundation.createAccount({ name: dto.name, kind: dto.group })).code;
+    return this.bank.createAccount({ ...(dto as any), ledger_account_code: code }, u);
+  }
   @Patch('bank-accounts/:id') @Can('accounting', 'post')
-  updateBankAccount(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BankAccountPatchDto) { return this.bank.updateAccount(id, dto as any); }
+  async updateBankAccount(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BankAccountPatchDto) {
+    const { group, ...patch } = dto as any;
+    const row = await this.bank.updateAccount(id, patch);
+    // the name and group live on the chart account, so they change there too
+    if (group !== undefined || patch.name !== undefined) await this.foundation.updateAccount(row.ledger_account_code, { ...(group !== undefined ? { bank_group: group } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}) });
+    return row;
+  }
 
   /** Upload a CSV or Excel statement. Send `dry_run=true` first to see the columns, a suggested mapping and what would be imported; send `mapping` (JSON) to choose the columns. */
   @Post('bank-accounts/:id/import') @Can('accounting', 'create')

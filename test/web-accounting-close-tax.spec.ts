@@ -405,6 +405,8 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
     expect(r.status).toBe(200);
     expect(r.body.data).toHaveLength(0);
     expect((await c.http.get('/accounting/assets').set('authorization', `Bearer ${mdToken}`)).body.data).toHaveLength(0);
-    expect((await c.http.get('/accounting/bank-accounts').set('authorization', `Bearer ${mdToken}`)).body.data).toHaveLength(0);
+    const other = (await c.http.get('/accounting/bank-accounts').set('authorization', `Bearer ${mdToken}`)).body.data;      // the other company has only its own banks, none of this company's
+    const mine = (await c.get(F1, '/accounting/bank-accounts')).body.data.map((x: any) => x.id);
+    expect(other.filter((x: any) => mine.includes(x.id))).toHaveLength(0);
   });
 });
