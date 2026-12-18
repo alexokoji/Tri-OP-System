@@ -106,6 +106,18 @@ Not changed: Liability and Equity accounts can no longer be added from the form 
 - **Net-salary bank file** (16): on a posted payroll journal, Download bank file gives a CSV of each person's name, bank, account number and net pay, from the payroll HR approved for the month. Tri-OP does not work out each person's tax, so the journal's deductions are shared out in proportion to pay and the amounts add up exactly to the journal's net pay. Anyone without bank details stops the file and is named. Check against the provider's payslips before it goes to the bank.
 - **Page header** no longer says "double-entry ledger". The Equity page is the table of 15.1 without extra cards.
 
+## Where the accountant's corrections differ from the PDF (decided)
+
+The owner's instruction: follow the PDF, but do not change anything already built from the accountant's own later corrections. So these seven stay as the accountant corrected them, and everything else follows the PDF:
+
+1. Add account form: no code box, no sub-type list, types Operations / Development / Savings / Investment / Income / Expense (PDF 6.2 shows a code and a sub-type list).
+2. Summary cards are figures, not links, and follow the Type filter (PDF 2.2 says each card opens a page).
+3. Receipt inbox removed; a receipt is needed on every line whatever the amount (PDF 8.2 and 8.4 use a receipt inbox and a ₦5,000 limit).
+4. Expenses sub-pages: the list reads from the ledger (PDF 8 lists four sub-pages including Receipt inbox).
+5. Claims: no approve / In progress / Disbursed buttons on the claim itself; the accountant puts them in progress and disburses after approval (PDF 8.2 shows one payment batch).
+6. Requisition "What is it for" is an expense category chosen from a list (PDF 8.1 has a free-text purpose).
+7. Journal list has Debit and Credit columns and no Awaiting / Rejected / Reversed cards (PDF 7.1 shows one Amount column).
+
 ## Proposed order (follows the spec's build order)
 
 1. **Foundation.** The starter chart (renumbering today's accounts, history kept), account fields, estate and department tags, opening balances, equity page, the five cards with a year picker, account ledger page with running balance, red wrong-side warning. Trial balance, income statement and balance sheet in the spec's format with compare columns, tested against the spec's sample figures.

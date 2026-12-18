@@ -143,3 +143,11 @@ ACT['hero.upload'] = async el => {
   apiAct(async () => { const r = await API.put('/ui/banners/' + mod, { file_ref: f.ref }); SESS.banners = r.banners; render(); }, { ok: 'Banner picture saved' });
 };
 ACT['hero.reset'] = el => { const mod = el.dataset.mod; closeAllOverlays(); apiAct(async () => { const r = await API.put('/ui/banners/' + mod, { file_ref: null }); SESS.banners = r.banners; render(); }, { ok: 'Standard picture restored' }); };
+
+/* The chart row is written next to the tabs; when the page has a row of figure tiles below them, the charts belong under that row. */
+function placeInsights() {
+  const ins = document.querySelector('#main .ins'); if (!ins) return;
+  const t = [...document.querySelectorAll('#main .tile')].find(x => !x.closest('.ins') && !x.closest('.card')); if (!t) return;
+  let g = t.parentElement; while (g && g.parentElement !== ins.parentElement) g = g.parentElement;
+  if (g && g !== ins && (ins.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING)) g.after(ins);
+}

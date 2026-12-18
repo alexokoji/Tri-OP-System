@@ -63,17 +63,17 @@
 .pg-dash .dAcard .am{padding-right:18px}
 
 /* horizontal pill rows: label, bar, count (CRM pipeline, lead sources) */
-.pg-dash .dHrows{display:flex;flex-direction:column;gap:10px}
-.pg-dash .dHrows.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 36px}
-.pg-dash .dHrows .dhr{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) auto;align-items:center;gap:14px;font-size:13px;font-weight:600;color:var(--ink);min-height:26px}
-.pg-dash .dHrows.cols2 .dhr{grid-template-columns:minmax(72px,30%) minmax(0,1fr) auto}
-.pg-dash .dHrows .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pg-dash .dHrows .tr{height:22px;border-radius:999px;background:var(--surface);overflow:hidden;display:block}
-.pg-dash .dHrows .tr i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--bar);animation:growx .9s var(--ease) both;animation-delay:calc(var(--k,0)*60ms + .15s);transition:filter .2s}
-.pg-dash .dHrows.lime .tr i{background:var(--lawn);color:#fff}
-.pg-dash .dHrows .dhr.warn .tr i{background:var(--harvest)}
-.pg-dash .dHrows .ct{text-align:right;min-width:36px;font-weight:700;font-variant-numeric:tabular-nums}
-.pg-dash .dHrows .dhr:hover .tr i{filter:brightness(1.25)}
+.pg-dash .dHrows,.ins-card .dHrows{display:flex;flex-direction:column;gap:10px}
+.pg-dash .dHrows.cols2,.ins-card .dHrows.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 36px}
+.pg-dash .dHrows .dhr,.ins-card .dHrows .dhr{display:grid;grid-template-columns:minmax(72px,34%) minmax(0,1fr) auto;align-items:center;gap:14px;font-size:13px;font-weight:600;color:var(--ink);min-height:26px}
+.pg-dash .dHrows.cols2 .dhr,.ins-card .dHrows.cols2 .dhr{grid-template-columns:minmax(72px,30%) minmax(0,1fr) auto}
+.pg-dash .dHrows .lb,.ins-card .dHrows .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-dash .dHrows .tr,.ins-card .dHrows .tr{height:22px;border-radius:999px;background:var(--surface);overflow:hidden;display:block}
+.pg-dash .dHrows .tr i,.ins-card .dHrows .tr i{display:block;height:100%;min-width:0;border-radius:999px;background:var(--bar);animation:growx .9s var(--ease) both;animation-delay:calc(var(--k,0)*60ms + .15s);transition:filter .2s}
+.pg-dash .dHrows.lime .tr i,.ins-card .dHrows.lime .tr i{background:var(--lawn);color:#fff}
+.pg-dash .dHrows .dhr.warn .tr i,.ins-card .dHrows .dhr.warn .tr i{background:var(--harvest)}
+.pg-dash .dHrows .ct,.ins-card .dHrows .ct{text-align:right;min-width:36px;font-weight:700;font-variant-numeric:tabular-nums}
+.pg-dash .dHrows .dhr:hover .tr i,.ins-card .dHrows .dhr:hover .tr i{filter:brightness(1.25)}
 .pg-dash a.dhr:hover .lb{text-decoration:underline}
 
 /* chart cards */

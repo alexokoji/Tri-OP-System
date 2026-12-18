@@ -83,6 +83,8 @@ function dashSystem() {
   if (!Object.keys(ch).length) rows.push({ n: 'Email and SMS', ic: 'mail', ts: 0, bad: 0, has: 0, none: 'No messages sent yet' });
   const integ = rows.map((r, i) => lrow({ ic: r.ic, tone: tones[i % 3], title: esc(r.n), sub: r.ts ? 'Last activity ' + (when(r.ts)) : esc(r.none || 'Last sync never'), right: !r.has ? '<span class="pill mute nodot">Not connected</span>' : r.bad ? spill('Delayed', 'warn') : spill('Connected', 'ok'), href: '#/admin/integrations' })).join('');
 
-  return `<div class="pg-dash pg-dash-sys"><div class="dx"><div class="stack">${tiles}${chart}</div>${side}</div>
+  const msgSt = insCount(ob, o => capWords(o.status)), roleSt = insCount(users, u => (u.off ? 'Switched off' : 'Active'));
+  const sysIns = insRow2([insCard('Messages by status', 'mail', insDonut(msgSt, ob.length, 'messages')), insCard('Users by status', 'users', insDonut(roleSt, users.length, 'users'))]);
+  return `<div class="pg-dash pg-dash-sys"><div class="dx"><div class="stack">${tiles}${chart}${sysIns}</div>${side}</div>
     <div class="grid g2" style="margin-top:16px;align-items:start">${card('Recent audit events', events || dEmpty('Nothing has been logged yet.', 'list'), { ic: 'list', acts: '<a class="btn sm" href="#/admin/audit">View all</a>' })}${card('Integration health', integ, { ic: 'link', acts: '<a class="btn sm" href="#/admin/integrations">Manage</a>' })}</div></div>`;
 }

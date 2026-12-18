@@ -40,7 +40,7 @@ function pageReady() {
   return Promise.race([Promise.all([fonts, ...imgs]), new Promise(r => setTimeout(r, 3000))]);
 }
 /* Collections a route needs: the module's NEEDS plus anything the shell itself shows. */
-function routeNeeds(mod, parts, q) { let n = []; try { n = NEEDS[mod] ? NEEDS[mod](parts, q) || [] : []; } catch (e) { console.error(e); } return n; }
+function routeNeeds(mod, parts, q) { let n = []; try { n = NEEDS[mod] ? NEEDS[mod](parts, q) || [] : []; } catch (e) { console.error(e); } if (typeof insNeeds === 'function') n = n.concat(insNeeds(mod, parts)); return n; }
 /* Draws the current route. Data the page needs is loaded first; meanwhile the page frame stays on screen. */
 function render() {
   ROUTE = parseHash(); const mod = ROUTE.parts[0] || '';
@@ -96,6 +96,7 @@ function placeHeader(mod) {
   }
   if (typeof buildSide === 'function') buildSide(mod);
   if (ph && typeof buildHero === 'function') buildHero(mod);
+  if (typeof placeInsights === 'function') placeInsights();
 }
 /* Reloads anything that was invalidated, then draws again. */
 async function refresh() { const mod = ROUTE.parts[0] || ''; await DB.ensure(routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q)); render(); }

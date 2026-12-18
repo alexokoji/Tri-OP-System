@@ -60,7 +60,7 @@ export class SmtpEmail implements EmailProvider {
   private async t() {
     if (!this.transport) {
       const c = this.own ?? cfg.smtp;
-      if (!c.host) throw new Error('Email is not set up: enter the mail server under Admin, Integrations, Email');
+      if (!c.host) throw new Error('Email is not set up: enter the mail server under Admin, Integrations, Email (or set SMTP_HOST on the server)');
       const nodemailer = await import('nodemailer');
       this.transport = nodemailer.createTransport({ host: c.host, port: c.port, secure: c.secure, auth: c.user ? { user: c.user, pass: c.pass } : undefined, connectionTimeout: 15000, socketTimeout: 30000 });
     }

@@ -17,8 +17,8 @@ function dSumTile({ ic = 'sparkle', title, text = '', rows = [], btn, big, unit 
 }
 
 /* horizontal rows: label, pill bar, count. tone: '' (dark bars) or 'lime'. Items may carry warn and href. */
-function dHrows(items, { tone = '', fmt = v => v, cols = 1 } = {}) {
-  const m = Math.max(...items.map(i => i.v), 1);
+function dHrows(items, { tone = '', fmt = v => v, cols = 1, max } = {}) {
+  const m = max || Math.max(...items.map(i => i.v), 1);
   return `<div class="dHrows ${tone} ${cols > 1 ? 'cols' + cols : ''}">${items.map((i, k) => { const w = Math.max(i.v / m * 100, 0); const tag = i.href ? 'a' : 'div'; return `<${tag} class="dhr ${i.warn ? 'warn' : ''}" ${i.href ? `href="${i.href}"` : ''} title="${esc(i.l)}: ${fmt(i.v)}"><span class="lb">${esc(i.l)}</span><span class="tr"><i style="width:${i.v ? Math.max(w, 6) : 0}%;--k:${k}"></i></span><b class="ct">${fmt(i.v)}</b></${tag}>`; }).join('')}</div>`;
 }
 
