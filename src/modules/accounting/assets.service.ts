@@ -65,7 +65,7 @@ export class AssetsService {
   async create(input: {
     name: string; category: string; description?: string | null; serial_no?: string | null; supplier?: string | null; location?: string | null;
     acquired_on: string; cost_kobo: number; residual_kobo?: number; life_months: number;
-    funding: 'bank' | 'payable' | 'opening' | 'none'; bank_account_id?: string; opening_accumulated_kobo?: number; assigned_to?: string;
+    funding: 'bank' | 'payable' | 'opening' | 'none'; bank_account_id?: string; paid_from_code?: string; opening_accumulated_kobo?: number; assigned_to?: string;
   }, user: AuthUser) {
     await this.setup.ensure();
     const residual = input.residual_kobo ?? 0;
@@ -73,12 +73,7 @@ export class AssetsService {
     const opening = input.opening_accumulated_kobo ?? 0;
     if (opening > input.cost_kobo - residual) throw new UnprocessableEntityException('Depreciation already taken cannot be more than cost less residual value');
     if (opening && input.funding !== 'opening') throw new UnprocessableEntityException('Depreciation already taken can only be entered for an asset brought in with opening balances');
-    let bank: any = null;
-    if (input.funding === 'bank') {
-      if (!input.bank_account_id) throw new UnprocessableEntityException('Choose the bank account the asset was paid from');
-      bank = await this.db.one(`SELECT * FROM bank_accounts WHERE id = $1 AND active`, [input.bank_account_id]);
-      if (!bank) throw new NotFoundException('Bank account not found');
-    }
+    const bank = input.funding === 'bank' ? await this.bankLedger(input, 'Choose the bank account the asset was paid from') : null;
     const emp = input.assigned_to ? await this.db.one(`SELECT id FROM employees WHERE id = $1 AND status <> 'exited'`, [input.assigned_to]) : null;
     if (input.assigned_to && !emp) throw new NotFoundException('Employee not found');
     const tag = await this.numbering.next('asset', 'FA', { date: input.acquired_on, pad: 4 });
@@ -87,7 +82,7 @@ export class AssetsService {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [this.db.companyId, tag, input.name, input.category, input.description ?? null, input.serial_no ?? null, input.supplier ?? null, input.location ?? null, input.acquired_on, input.cost_kobo, residual, input.life_months, opening, input.funding, user.id]);
     if (input.funding !== 'none') {
-      const credit = input.funding === 'bank' ? bank.ledger_account_code : input.funding === 'payable' ? ACC.AP : ACC.EQUITY;
+      const credit = input.funding === 'bank' ? bank!.ledger_account_code : input.funding === 'payable' ? ACC.AP : ACC.EQUITY;
       const lines: any[] = [{ account_code: ACC.ASSET_COST, debit_kobo: input.cost_kobo, memo: tag }, { account_code: credit, credit_kobo: input.cost_kobo }];
       if (opening) { lines.push({ account_code: ACC.EQUITY, debit_kobo: opening, memo: 'Depreciation already taken' }, { account_code: ACC.ACCUM_DEPN, credit_kobo: opening }); }
       const { journal } = await this.ledger.post({ date: input.acquired_on, memo: `Asset ${tag}: ${input.name}`, sourceType: 'asset_purchase', sourceId: a!.id, lines });
@@ -151,20 +146,28 @@ export class AssetsService {
 
   // ───────── Disposal ─────────
 
-  async dispose(id: string, input: { disposed_on: string; proceeds_kobo: number; bank_account_id?: string; reason: string }, user: AuthUser) {
+  /** The ledger bank account for a purchase or sale: a registered bank account, or straight from the chart (bank accounts the ledger already has, even when no bank record has been added). */
+  private async bankLedger(input: { bank_account_id?: string; paid_from_code?: string }, missing: string): Promise<{ ledger_account_code: string }> {
+    if (input.bank_account_id) {
+      const bank = await this.db.one<any>(`SELECT * FROM bank_accounts WHERE id = $1 AND active`, [input.bank_account_id]);
+      if (!bank) throw new NotFoundException('Bank account not found');
+      return bank;
+    }
+    if (!input.paid_from_code) throw new UnprocessableEntityException(missing);
+    const a = await this.db.one<any>(`SELECT code, sub_type FROM accounts WHERE code = $1 AND active`, [input.paid_from_code]);
+    if (!a || !['bank', 'cash'].includes(a.sub_type)) throw new UnprocessableEntityException(`${input.paid_from_code} is not a bank or cash account in the chart`);
+    return { ledger_account_code: a.code };
+  }
+
+  async dispose(id: string, input: { disposed_on: string; proceeds_kobo: number; bank_account_id?: string; paid_from_code?: string; reason: string }, user: AuthUser) {
     const a = await this.db.one(`SELECT * FROM fixed_assets WHERE id = $1 FOR UPDATE`, [id]);
     if (!a) throw new NotFoundException('Asset not found');
     if (a.status === 'disposed') throw new ConflictException('This asset has already been disposed of');
     if (input.disposed_on < a.acquired_on) throw new UnprocessableEntityException('The disposal date cannot be before the date of purchase');
-    let bank: any = null;
-    if (input.proceeds_kobo > 0) {
-      if (!input.bank_account_id) throw new UnprocessableEntityException('Choose the bank account the proceeds were paid into');
-      bank = await this.db.one(`SELECT * FROM bank_accounts WHERE id = $1 AND active`, [input.bank_account_id]);
-      if (!bank) throw new NotFoundException('Bank account not found');
-    }
+    const bank = input.proceeds_kobo > 0 ? await this.bankLedger(input, 'Choose the bank account the proceeds were paid into') : null;
     const gain = input.proceeds_kobo + a.accumulated_kobo - a.cost_kobo;       // positive = gain, negative = loss
     const lines: any[] = [];
-    if (input.proceeds_kobo > 0) lines.push({ account_code: bank.ledger_account_code, debit_kobo: input.proceeds_kobo, memo: 'Disposal proceeds' });
+    if (input.proceeds_kobo > 0) lines.push({ account_code: bank!.ledger_account_code, debit_kobo: input.proceeds_kobo, memo: 'Disposal proceeds' });
     if (a.accumulated_kobo > 0) lines.push({ account_code: ACC.ACCUM_DEPN, debit_kobo: a.accumulated_kobo });
     if (gain < 0) lines.push({ account_code: ACC.DISPOSAL, debit_kobo: -gain, memo: 'Loss on disposal' });
     lines.push({ account_code: ACC.ASSET_COST, credit_kobo: a.cost_kobo, memo: a.asset_tag });

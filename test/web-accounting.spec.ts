@@ -46,6 +46,21 @@ describe('Accounting: payables (ACC-02)', () => {
     expect((await c.get(F1, `/accounting/vendors/${other.id}`)).body.status).toBe('approved');
   });
 
+  it('lets a department put a supplier forward, which a finance officer then approves', async () => {
+    const SM = 'sales.manager@triconna.demo';
+    expect((await c.post(SM, '/accounting/vendors', { name: 'Dept Direct Ltd' })).status).toBe(403);   // the supplier ledger itself stays with Finance
+    const p = await c.post(SM, '/accounting/suppliers/propose', { name: 'Billboard Works Ltd', category: 'Signage', bank_name: 'GTBank', bank_account_no: '0123456780' });
+    expect(p.status).toBe(201);
+    expect(p.body).toMatchObject({ status: 'pending', approval_request_id: expect.any(String) });
+    expect((await c.post(SM, `/approvals/${p.body.approval_request_id}/approve`, {})).status).toBe(403);   // the proposer can't approve their own
+    const mine = (await c.get(SM, '/accounting/suppliers/mine')).body.data;
+    expect(mine.find((v: any) => v.name === 'Billboard Works Ltd')).toMatchObject({ status: 'pending' });
+    expect(mine.find((v: any) => v.name === 'Prime Office Supplies Ltd')).toBeUndefined();   // only their own
+    expect((await c.post(F1, `/approvals/${p.body.approval_request_id}/approve`, {})).status).toBe(201);
+    expect((await c.get(SM, '/accounting/suppliers/mine')).body.data.find((v: any) => v.name === 'Billboard Works Ltd').status).toBe('approved');
+    expect((await c.post(AUD, '/accounting/suppliers/propose', { name: 'Auditor Pick Ltd' })).status).toBe(403);
+  });
+
   it("approves a finance officer's own supplier changes as they are made", async () => {
     const r = await c.patch(F1, `/accounting/vendors/${vendor.id}`, { phone: '08000000001' });
     expect(r.body.status).toBe('approved');

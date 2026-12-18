@@ -34,10 +34,15 @@ async function openAsset(id) {
 }
 const afterAsset = id => r => { if (r) openAssetRefresh(id); };
 async function openAssetRefresh(id) { try { const d = await API.get('/accounting/assets/' + id); const a = DB.get('assets', id); if (a) { a.history = d.assignments; a.schedule = d.depreciation; } refreshOverlays(); } catch (e) { } }
+/* The bank accounts in the chart of accounts (the same list the other payment forms use), so a purchase can be paid from any of them whether or not a bank record has been added on the Bank tab. */
+async function assetBanks() {
+  const chart = DB.q(accChartColl(accFy())) || [];
+  return chart.filter(a => a.sub_type === 'bank' && a.active !== false).map(b => [b.code, b.code + ' · ' + b.name]);
+}
 async function assigneeOptions() { return (await API.list('/accounting/asset-assignees')).map(e => [e.id, e.full_name + ' (' + e.employee_no + ')' + (e.department ? ' · ' + e.department : '')]); }
 
 ACT['asset.new'] = async () => {
-  const people = await assigneeOptions(); const post = accCan('post'); const banks = bankOptions();
+  const people = await assigneeOptions(); const post = accCan('post'); const banks = await assetBanks();
   openForm({ title: 'Add asset', submit: 'Add asset', vals: { funding: post ? 'bank' : 'none', category: 'Equipment' }, fields: [
     { n: 'name', l: 'Asset', req: true, ph: 'e.g. Toyota Hilux, Dell laptop' }, { n: 'category', l: 'Category', t: 'select', req: true, blank: false, o: ASSET_CATS, v: 'Equipment', half: true }, { n: 'acquired_on', l: 'Date acquired', t: 'date', req: true, v: today(), half: true },
     { n: 'cost', l: 'Cost (₦)', t: 'money', req: true, min: 1, step: '0.01', half: true }, { n: 'residual', l: 'Residual value (₦)', t: 'money', min: 0, step: '0.01', v: 0, half: true },
@@ -47,7 +52,7 @@ ACT['asset.new'] = async () => {
     { n: 'bank', l: 'Paid from', t: 'select', req: true, blank: false, o: banks, show: v => v.funding === 'bank' }, { n: 'opening_acc', l: 'Depreciation already taken (₦)', t: 'money', min: 0, step: '0.01', v: 0, show: v => v.funding === 'opening' },
     { n: 'assigned_to', l: 'Assign to', t: 'select', o: people, blank: 'Nobody yet' }],
     onSubmit: v => { const months = Math.round(Number(v.years) * 12); if (!(months >= 1)) { toast('The useful life must be at least a month.', 'bad'); return false; }
-      apiAct(() => API.post('/accounting/assets', { name: v.name, category: v.category, acquired_on: v.acquired_on, cost_kobo: kobo(v.cost), residual_kobo: kobo(v.residual), life_months: months, location: v.location || null, serial_no: v.serial_no || null, supplier: v.supplier || null, funding: v.funding, bank_account_id: v.funding === 'bank' ? v.bank : undefined, opening_accumulated_kobo: v.funding === 'opening' && v.opening_acc ? kobo(v.opening_acc) : undefined, assigned_to: v.assigned_to || undefined }), { reload: ASSET_RELOAD, ok: r => r.asset_tag + ' added to the register' }); } });
+      apiAct(() => API.post('/accounting/assets', { name: v.name, category: v.category, acquired_on: v.acquired_on, cost_kobo: kobo(v.cost), residual_kobo: kobo(v.residual), life_months: months, location: v.location || null, serial_no: v.serial_no || null, supplier: v.supplier || null, funding: v.funding, paid_from_code: v.funding === 'bank' ? v.bank : undefined, opening_accumulated_kobo: v.funding === 'opening' && v.opening_acc ? kobo(v.opening_acc) : undefined, assigned_to: v.assigned_to || undefined }), { reload: ASSET_RELOAD, ok: r => r.asset_tag + ' added to the register' }); } });
 };
 ACT['asset.edit'] = el => {
   const a = DB.get('assets', el.dataset.id);
@@ -66,11 +71,11 @@ ACT['asset.return'] = el => {
   openForm({ title: 'Take back ' + a.tag + ' from ' + a.holder, submit: 'Record return', fields: [{ n: 'on', l: 'Returned on', t: 'date', req: true, v: today(), half: true }, { n: 'condition', l: 'Condition on return', half: true }, { n: 'note', l: 'Note' }],
     onSubmit: v => { apiAct(() => API.post('/accounting/assets/' + a.id + '/return', { returned_on: v.on, condition: v.condition || undefined, note: v.note || undefined }), { reload: ['assets', 'assetSummary'], ok: 'Asset returned' }).then(afterAsset(a.id)); } });
 };
-ACT['asset.dispose'] = el => {
-  const a = DB.get('assets', el.dataset.id); const banks = bankOptions();
+ACT['asset.dispose'] = async el => {
+  const a = DB.get('assets', el.dataset.id); const banks = await assetBanks();
   openForm({ title: 'Dispose of ' + a.tag, submit: 'Dispose and post', fields: [{ n: 'h', t: 'html', html: `<p>Book value is <b>${money(a.nbv)}</b>. Anything received above or below it is posted as a gain or loss.</p>` }, { n: 'on', l: 'Date of disposal', t: 'date', req: true, v: today(), half: true }, { n: 'proceeds', l: 'Proceeds received (₦)', t: 'money', min: 0, step: '0.01', v: 0, half: true },
     { n: 'bank', l: 'Proceeds paid into (when there are proceeds)', t: 'select', blank: 'No proceeds', o: banks }, { n: 'reason', l: 'Reason', t: 'textarea', req: true, ph: 'Sold, scrapped, stolen…' }],
-    onSubmit: v => { apiAct(() => API.post('/accounting/assets/' + a.id + '/dispose', { disposed_on: v.on, proceeds_kobo: kobo(v.proceeds), bank_account_id: Number(v.proceeds) > 0 && v.bank ? v.bank : undefined, reason: v.reason }), { reload: ASSET_RELOAD, ok: r => a.tag + ' disposed of: ' + (r.gain_kobo >= 0 ? 'gain ' : 'loss ') + money(naira(Math.abs(r.gain_kobo))) }).then(afterAsset(a.id)); } });
+    onSubmit: v => { apiAct(() => API.post('/accounting/assets/' + a.id + '/dispose', { disposed_on: v.on, proceeds_kobo: kobo(v.proceeds), paid_from_code: Number(v.proceeds) > 0 && v.bank ? v.bank : undefined, reason: v.reason }), { reload: ASSET_RELOAD, ok: r => a.tag + ' disposed of: ' + (r.gain_kobo >= 0 ? 'gain ' : 'loss ') + money(naira(Math.abs(r.gain_kobo))) }).then(afterAsset(a.id)); } });
 };
 ACT['depr.post'] = () => {
   const months = [0, 1, 2].map(i => monthKey(addMonths(monthKey(today()) + '-01', -i)));

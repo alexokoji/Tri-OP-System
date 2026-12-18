@@ -81,14 +81,14 @@ class PayrollPayDto extends createZodDto(z.object({ paid_from_code: z.string().r
 class AssetDto extends createZodDto(z.object({
   name: text(160).min(2), category: z.enum(ASSET_CATEGORIES as [string, ...string[]]).default('Equipment'), description: optText(500), serial_no: optText(80), supplier: optText(160), location: optText(160),
   acquired_on: date, cost_kobo: kobo, residual_kobo: koboOrZero.default(0), life_months: z.number().int().min(1).max(600),
-  funding: z.enum(['bank', 'payable', 'opening', 'none']).default('bank'), bank_account_id: z.string().uuid().optional(), opening_accumulated_kobo: koboOrZero.optional(), assigned_to: z.string().uuid().optional(),
+  funding: z.enum(['bank', 'payable', 'opening', 'none']).default('bank'), bank_account_id: z.string().uuid().optional(), paid_from_code: z.string().regex(/^\d{4}$/).optional(), opening_accumulated_kobo: koboOrZero.optional(), assigned_to: z.string().uuid().optional(),
 })) {}
 class AssetPatchDto extends createZodDto(z.object({
   name: text(160).min(2), category: z.enum(ASSET_CATEGORIES as [string, ...string[]]), description: optText(500), serial_no: optText(80), supplier: optText(160), location: optText(160), residual_kobo: koboOrZero, life_months: z.number().int().min(1).max(600),
 }).partial()) {}
 class AssignDto extends createZodDto(z.object({ employee_id: z.string().uuid(), assigned_on: date.optional(), condition: optText(200), note: optText(300) })) {}
 class ReturnDto extends createZodDto(z.object({ returned_on: date.optional(), condition: optText(200), note: optText(300) })) {}
-class DisposeDto extends createZodDto(z.object({ disposed_on: date, proceeds_kobo: koboOrZero.default(0), bank_account_id: z.string().uuid().optional(), reason })) {}
+class DisposeDto extends createZodDto(z.object({ disposed_on: date, proceeds_kobo: koboOrZero.default(0), bank_account_id: z.string().uuid().optional(), paid_from_code: z.string().regex(/^\d{4}$/).optional(), reason })) {}
 class DepreciationRunDto extends createZodDto(z.object({ month })) {}
 
 /** Accounting beyond the ledger: payables, bank, cash flow and consolidation, period close, tax, payroll journal, fixed assets. */
@@ -104,6 +104,11 @@ export class AccountingController {
   async vendors(@Query('status') status?: string) { return { data: await this.payables.listVendors({ status }) }; }
   @Post('vendors') @Can('accounting', 'create')
   createVendor(@Body() dto: VendorDto, @CurrentUser() u: AuthUser) { return this.payables.createVendor(dto as any, u); }
+  // Any department can put a supplier forward; a finance officer reviews it before it can be paid.
+  @Post('suppliers/propose') @Can('requisitions', 'create')
+  proposeSupplier(@Body() dto: VendorDto, @CurrentUser() u: AuthUser) { return this.payables.createVendor(dto as any, u); }
+  @Get('suppliers/mine') @Can('requisitions', 'view')
+  async mySuppliers(@CurrentUser() u: AuthUser) { return { data: await this.payables.listMyVendors(u) }; }
   @Get('vendors/:id') @Can('accounting', 'view')
   vendor(@Param('id', ParseUUIDPipe) id: string) { return this.payables.getVendor(id); }
   @Patch('vendors/:id') @Can('accounting', 'create')

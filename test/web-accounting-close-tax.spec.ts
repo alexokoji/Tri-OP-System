@@ -301,6 +301,15 @@ describe('Accounting: cash flow, consolidation, period close, tax, payroll journ
       expect(sum).toMatchObject({ active: expect.any(Number), assigned: expect.any(Number) });
     });
 
+    it('pays for an asset from a bank account in the chart even when no bank record has been added', async () => {
+      const body = { name: 'Generator', category: 'Equipment', acquired_on: day(), cost_kobo: 500_000_00, residual_kobo: 0, life_months: 24, funding: 'bank' };
+      expect((await c.post(F1, '/accounting/assets', { ...body, paid_from_code: '4000' })).status).toBe(422);   // not a bank account
+      const r = await c.post(F1, '/accounting/assets', { ...body, paid_from_code: '1011' });
+      expect(r.status).toBe(201);
+      const j = (await c.get(F1, '/accounting/journals?limit=5')).body;
+      expect(JSON.stringify(j)).toContain('Generator');
+    });
+
     it('adds an asset, posting its purchase to the ledger, and validates the inputs', async () => {
       const body = { name: 'Projector', category: 'Equipment', location: 'Boardroom', acquired_on: day(), cost_kobo: 1_200_000_00, residual_kobo: 0, life_months: 12, funding: 'bank', bank_account_id: ops.id };
       expect((await c.post(HR, '/accounting/assets', body)).status).toBe(403);

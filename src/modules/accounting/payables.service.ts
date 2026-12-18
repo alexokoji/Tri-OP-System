@@ -76,6 +76,11 @@ export class PayablesService implements OnModuleInit {
     if (dup) throw new ConflictException('A supplier with this name already exists');
   }
 
+  /** Suppliers a person has put forward themselves, with where each one stands. */
+  async listMyVendors(user: AuthUser) {
+    return this.db.rows(`SELECT id, vendor_no, name, category, status, created_at FROM vendors WHERE created_by = $1 ORDER BY created_at DESC LIMIT 100`, [user.id]);
+  }
+
   async createVendor(input: VendorInput, user: AuthUser) {
     await this.setup.ensure();
     await this.assertNameFree(input.name);

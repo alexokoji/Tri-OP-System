@@ -225,7 +225,7 @@ describe('HR foundations: employment status, probation and configurable leave', 
       const young = await leaveReq(SALES1, 'sabbatical', iso(nth(NY, 9, 1)), iso(nth(NY, 9, 1)));
       expect(young.status).toBe(201);                                                                       // by Sept next year they have over 12 months
       await c.post(SALES1, `/hr/leave/requests/${young.body.id}/cancel`);
-      const soonStart = plusDays(2);
+      const soonStart = (() => { let n = 2; for (;;) { const s = plusDays(n); const dow = new Date(s + 'T00:00:00Z').getUTCDay(); if (dow !== 0 && dow !== 6) return s; n++; } })();   // a working day, so the notice rule is what trips
       expect((await leaveReq(SALES1, 'sabbatical', soonStart, soonStart)).status).toBe(403);                // not yet 12 months by then
       await c.db.system(`UPDATE employees SET start_date = $2 WHERE id = $1`, [emp[SALES1], monthsAgo(30)]);
       const notice = await leaveReq(SALES1, 'sabbatical', soonStart, soonStart);
