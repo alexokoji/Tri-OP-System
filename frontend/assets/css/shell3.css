@@ -319,3 +319,8 @@ html[data-theme="light"] .app2.side-closed .s2open{background:#003A1F}
 .pg-work .wk-views{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}
 .pg-work .wk-views .seg{margin:0}
 .wk-none{padding:14px 6px;text-align:center}
+.vw-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.vw-board .vw-kc .top{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.vw-board .vw-kc.late{border-color:var(--harvest,#F27718)}
+.vw{min-width:0}
+.vw-board .vw-kc .top .tag{white-space:normal}
