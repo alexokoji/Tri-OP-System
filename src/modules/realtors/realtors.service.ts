@@ -205,7 +205,7 @@ export class RealtorsService implements OnModuleInit {
     const upline = r.upline_id ? await this.db.one(`SELECT tripay_realtor_ref, referral_code FROM realtors WHERE id = $1`, [r.upline_id]) : null;
     await this.db.query(`UPDATE realtors SET induction_requested_at = now(), last_activity_at = now() WHERE id = $1`, [realtorId]);
     await this.outbox.enqueue('realtor.inducted', {
-      realtor_ref: r.id, name: r.name, phone: r.phone_norm, email: r.email,
+      realtor_ref: r.id, tripay_realtor_ref: r.tripay_realtor_ref ?? null, name: r.name, phone: r.phone_norm, email: r.email,
       source: r.source, upline_ref: upline?.tripay_realtor_ref ?? null, upline_referral_code: upline?.referral_code ?? null,
       referral_earner: { type: r.referral_earner_type, realtor_ref: r.referral_earner_realtor_id },
     }, `realtor.inducted:${r.id}`);
@@ -213,10 +213,43 @@ export class RealtorsService implements OnModuleInit {
     return { id: r.id, induction_requested: true };
   }
 
+  /**
+   * A realtor who signed up in Tri-Pay (or had an account made for them there). Tri-OP records them so they go through onboarding here: the physical
+   * session, the CBTs, documents and Form C. Until Form C is approved they are NOT inducted: their referral code is not valid on client forms and Tri-Pay
+   * is told nothing more. Safe to repeat: the same Tri-Pay realtor (or phone number) is only ever recorded once.
+   */
+  async onTriPayRegistered(d: { tripay_realtor_ref: string; name?: string; phone?: string; email?: string; referral_code?: string; referred_by_code?: string; upline_referral_code?: string }) {
+    if (!d.tripay_realtor_ref) throw new BadRequestException('tripay_realtor_ref is required');
+    const phone = d.phone ? normalizePhone(d.phone) : null;
+    let r: any = await this.db.one(`SELECT * FROM realtors WHERE tripay_realtor_ref = $1`, [d.tripay_realtor_ref]);
+    if (!r && phone) r = await this.db.one(`SELECT * FROM realtors WHERE phone_norm = $1`, [phone]);
+    let created = false;
+    if (!r) {
+      if (!d.name || !phone) throw new BadRequestException('name and phone are required for a realtor Tri-OP has not met yet');
+      const reg = await this.register({ name: d.name, phone: d.phone!, email: d.email, how_heard: 'Tri-Pay sign-up', referral_code: d.referred_by_code ?? d.upline_referral_code, application: { created_in: 'tri-pay' } }, null);
+      r = await this.db.one(`SELECT * FROM realtors WHERE id = $1`, [reg.id]); created = true;
+    }
+    const code = d.referral_code ? d.referral_code.trim().toUpperCase() : null;
+    const free = code ? !(await this.db.one(`SELECT 1 FROM realtors WHERE referral_code = $1 AND id <> $2`, [code, r.id])) : false;
+    await this.db.query(`UPDATE realtors SET tripay_realtor_ref = coalesce(tripay_realtor_ref, $2), referral_code = coalesce(referral_code, $3), email = coalesce(email, $4), last_activity_at = now() WHERE id = $1`,
+      [r.id, d.tripay_realtor_ref, free ? code : null, d.email ? normalizeEmail(d.email) : null]);
+    await this.audit.record({ action: 'realtor.linked_to_tripay', entity: 'realtor', entityId: r.id, meta: { tripay_realtor_ref: d.tripay_realtor_ref, created_from_tripay: created } });
+    return { id: r.id, stage: r.stage, created };
+  }
+
   /** Tri-Pay created the Associate account: record the referral code and move to Inducted. Safe to repeat. */
-  async onAssociateCreated(d: { realtor_ref: string; tripay_realtor_ref: string; referral_code: string }) {
-    const r = await this.db.one(`SELECT * FROM realtors WHERE id = $1 FOR UPDATE`, [d.realtor_ref]);
-    if (!r) throw new NotFoundException(`Unknown realtor ${d.realtor_ref}`);
+  async onAssociateCreated(d: { realtor_ref?: string; tripay_realtor_ref: string; referral_code: string; name?: string; phone?: string; email?: string }) {
+    let r = d.realtor_ref ? await this.db.one(`SELECT * FROM realtors WHERE id = $1 FOR UPDATE`, [d.realtor_ref]) : null;
+    r ??= d.tripay_realtor_ref ? await this.db.one(`SELECT * FROM realtors WHERE tripay_realtor_ref = $1 FOR UPDATE`, [d.tripay_realtor_ref]) : null;
+    if (!r && d.name && d.phone) {
+      // an account made in Tri-Pay for someone Tri-OP has not seen: record them for onboarding here. They are not an Associate until Form C is approved.
+      return this.onTriPayRegistered(d);
+    }
+    if (!r) throw new NotFoundException(`Unknown realtor ${d.realtor_ref ?? d.tripay_realtor_ref}`);
+    if (!['inducted', 'maverick'].includes(r.stage) && !r.induction_requested_at) {
+      // Tri-Pay made the account before Tri-OP finished onboarding: keep the link and the code, but wait for Form C
+      return this.onTriPayRegistered({ tripay_realtor_ref: d.tripay_realtor_ref, referral_code: d.referral_code });
+    }
     if (['inducted', 'maverick'].includes(r.stage) && r.referral_code === d.referral_code.toUpperCase()) return r;
     await this.db.query(`UPDATE realtors SET tripay_realtor_ref = $2, referral_code = $3, inducted_at = coalesce(inducted_at, now()) WHERE id = $1`,
       [r.id, d.tripay_realtor_ref, d.referral_code.toUpperCase()]);

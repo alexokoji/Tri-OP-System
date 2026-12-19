@@ -59,6 +59,7 @@ export class TriPayIngestService {
       case 'realtor.lead_submitted':
         return this.crm.capture({ name: d.name, phone: d.phone, email: d.email, source: 'realtor', campaign: d.campaign, realtor_ref: d.realtor_ref, property_interest: d.property_interest }, null);
       case 'ticket.created': return this.cx.ingestTriPay(d);
+      case 'realtor.registered': return this.realtors.onTriPayRegistered(d);
       case 'associate.created': return this.realtors.onAssociateCreated(d);
       case 'realtor.stage_changed': return this.realtors.onTriPayStage(d);
       case 'plan.template.synced': case 'plan.template.removed': case 'estate.prices.synced': return this.estatePlans.applyEvent(type, d);   // INV-05

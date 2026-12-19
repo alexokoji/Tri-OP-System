@@ -6,6 +6,7 @@ import { DbService } from './db/db.service';
 import { migrate } from './db/migrate';
 import { TriPayController } from './integrations/tripay/tripay.controller';
 import { TriPayIngestService } from './integrations/tripay/tripay.service';
+import { TriPaySettingsService } from './integrations/tripay/tripay-settings.service';
 import { CrmController } from './modules/crm/crm.controller';
 import { CrmService } from './modules/crm/crm.service';
 import { DashboardsController } from './modules/dashboards/dashboards.controller';
@@ -91,7 +92,7 @@ import * as extWorkspace from './ext/workspace';
   providers: [
     ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers,
     DbService, ReceivablesService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, UserPurgeService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, LoansService, AttendanceService, PayrollService, TriPayIngestService,
+    ApprovalsService, ProvisioningService, UserPurgeService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, LoansService, AttendanceService, PayrollService, TriPayIngestService, TriPaySettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },

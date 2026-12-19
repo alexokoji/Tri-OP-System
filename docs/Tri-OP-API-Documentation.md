@@ -789,6 +789,7 @@ Requests older than **5 minutes** are refused (`401`).
 | `deposit.confirmed` | `reservation_id` | Stops a reservation from expiring |
 | `commission.calculated` | `commission_id`, `sale_ref?`, `realtor_ref`, `amount_kobo` | Records the commission line |
 | `commission.approved` | as above, plus `approved_by?` | Posts the commission payable, once |
+| `realtor.registered` | `tripay_realtor_ref`, `name`, `phone`, `email?`, `referral_code?` (their own code), `referred_by_code?` | A realtor signed up in Tri-Pay (or an account was made for them). Tri-OP records them for onboarding (session, CBTs, documents, Form C). They are **not** an Associate yet: their code is not valid on client forms until Form C is approved here. Safe to repeat. |
 | `associate.created` | `realtor_ref` (the Tri-OP realtor id Tri-OP sent), `tripay_realtor_ref`, `referral_code` | The realtor becomes an Associate; the referral code becomes valid on the client form |
 | `realtor.stage_changed` | `tripay_realtor_ref`, `stage` (`inducted`, `maverick`, `inactive`, `exited`) | Mirrors level changes made in Tri-Pay |
 | `ticket.created` | `ticket_ref`, `subject`, `description?`, `category?`, `sale_ref?`, `client_phone?`, `client_email?`, `client_name?` | Opens a support ticket linked to the client and sale |

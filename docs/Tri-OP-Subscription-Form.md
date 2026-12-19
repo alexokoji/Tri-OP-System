@@ -50,3 +50,7 @@ Nothing more is needed on the Tri-OP side. What remains is for the website devel
 # Selling inside Tri-OP
 
 Converting a lead to a sale (or selling to a client) first checks the client's subscription form. If it is not complete, the form opens. Once it is saved and complete, the sale form opens. If the form was already filled in, the sale form opens straight away.
+
+# Realtors who sign up in Tri-Pay
+
+Tri-Pay sends `realtor.registered` (see the Tri-Pay contract) to Tri-OP's webhook address. Tri-OP records the realtor and they go through onboarding in Tri-OP. When Form C is approved, Tri-OP sends `realtor.inducted` (with `tripay_realtor_ref`) and Tri-Pay answers `associate.created`; only then is their referral code valid on client forms and are they inducted. The webhook address, company code, webhook secret, referral check address and keys are all kept in the Admin Console under Integrations, Tri-Pay connection.

@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Post, Put, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
@@ -10,10 +10,19 @@ import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
 import { MockTriPayClient } from '../../platform/outbox/outbox.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { TriPayIngestService } from './tripay.service';
+import { TriPaySettingsService } from './tripay-settings.service';
+import { ReferralService } from '../../modules/workspace/referral.service';
 
 export function signTriPay(ts: string, rawBody: string) {
   return createHmac('sha256', cfg.tripayWebhookSecret).update(`${ts}.${rawBody}`).digest('hex');
 }
+
+class TriPaySettingsDto extends createZodDto(z.object({
+  base_url: z.string().max(300).optional(), referral_url: z.string().max(400).optional(), checkout_url: z.string().max(400).optional(),
+  api_key: z.string().max(500).optional(), clear_api_key: z.boolean().optional(), webhook_secret: z.string().max(200).optional(), generate_webhook_secret: z.boolean().optional(),
+})) {}
+class TriPayTestDto extends createZodDto(z.object({ code: z.string().trim().min(1).max(40) })) {}
+const originOf = (req: any) => `${req.headers['x-forwarded-proto'] ?? req.protocol ?? 'https'}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
 
 class SimPlanDto extends createZodDto(z.object({ sale_ref: z.string(), months: z.number().int().min(1).max(36).default(6), first_due_in_days: z.number().int().default(30) })) {}
 class SimPaymentDto extends createZodDto(z.object({ sale_ref: z.string(), amount_kobo: z.number().int().positive() })) {}
@@ -23,7 +32,7 @@ class SimCommissionDto extends createZodDto(z.object({ sale_ref: z.string(), rea
 
 @ApiTags('Integrations: Tri-Pay') @Controller('integrations')
 export class TriPayController {
-  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService) {}
+  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService, private settings: TriPaySettingsService, private referrals: ReferralService) {}
 
   /** Integration staff, or Finance (who work the embedded Tri-Pay screens), may see the log and play Tri-Pay in demo mode. */
   private allow(user: AuthUser, integrations: string, finance: string) {
@@ -42,6 +51,21 @@ export class TriPayController {
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw new UnauthorizedException('Bad signature');
     return this.ingest.ingest(req.body);
   }
+
+  /** The Tri-Pay connection entered in the Admin console. Keys are never returned. */
+  @ApiBearerAuth() @Get('tripay/settings') @Can('admin', 'manage_settings')
+  getSettings(@Req() req: any) { return this.settings.view(originOf(req)); }
+
+  /** Saves the connection. Send generate_webhook_secret to make a new secret: it is returned once, as new_webhook_secret. */
+  @ApiBearerAuth() @Put('tripay/settings') @Can('admin', 'manage_settings')
+  saveSettings(@Body() dto: TriPaySettingsDto, @Req() req: any) { return this.settings.save(dto, originOf(req)); }
+
+  @ApiBearerAuth() @Delete('tripay/settings') @Can('admin', 'manage_settings')
+  clearSettings(@Req() req: any) { return this.settings.clear(originOf(req)); }
+
+  /** Tries the referral check with a real code, to see whether Tri-Pay's answer (or Tri-OP's own list) accepts it. */
+  @ApiBearerAuth() @Post('tripay/settings/test-referral') @Can('admin', 'manage_settings') @HttpCode(200)
+  testReferral(@Body() dto: TriPayTestDto) { return this.referrals.check(dto.code); }
 
   @ApiBearerAuth() @Get('outbox')
   async outbox(@CurrentUser() u: AuthUser) {

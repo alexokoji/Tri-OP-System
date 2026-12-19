@@ -1,3 +1,6 @@
+/** The Tri-Pay connection as entered in the Admin console (loaded at start-up and whenever it is saved). Empty fields fall back to the server's own settings. */
+export const runtimeTriPay: { baseUrl?: string; referralUrl?: string; checkoutUrl?: string; apiKey?: string; webhookSecret?: string } = {};
+
 // Runtime configuration, read lazily so tests can override env vars.
 export const cfg = {
   /** Lets webhooks call http:// and private addresses (development and tests only). */
@@ -10,13 +13,14 @@ export const cfg = {
   get accessTtlSeconds() { return Number(process.env.ACCESS_TTL_SECONDS || 900); },
   get refreshTtlDays() { return Number(process.env.REFRESH_TTL_DAYS || 14); },
   get mfaEnforce() { return process.env.MFA_ENFORCE !== 'false'; },
-  get tripayWebhookSecret() { return process.env.TRIPAY_WEBHOOK_SECRET || 'dev-tripay-webhook-secret'; },
-  get tripayBaseUrl() { return process.env.TRIPAY_BASE_URL || ''; },
-  get tripayApiKey() { return process.env.TRIPAY_API_KEY || ''; },
+  // The Tri-Pay connection: what was entered in the Admin console (kept in runtimeTriPay) wins over the server's own settings
+  get tripayWebhookSecret() { return runtimeTriPay.webhookSecret || process.env.TRIPAY_WEBHOOK_SECRET || 'dev-tripay-webhook-secret'; },
+  get tripayBaseUrl() { return runtimeTriPay.baseUrl ?? (process.env.TRIPAY_BASE_URL || ''); },
+  get tripayApiKey() { return runtimeTriPay.apiKey || process.env.TRIPAY_API_KEY || ''; },
   /** Tri-Pay's referral check: GET <url>?realtor-ref-code=<code> answering { "is-valid": true|false }. Empty means Tri-OP checks its own copy of the realtor list. */
-  get tripayReferralUrl() { return process.env.TRIPAY_REFERRAL_URL || ''; },
+  get tripayReferralUrl() { return runtimeTriPay.referralUrl ?? (process.env.TRIPAY_REFERRAL_URL || ''); },
   /** Tri-Pay's checkout page. "Continue to Payment" sends the customer to <url>?id=<subscription id>. */
-  get tripayCheckoutUrl() { return process.env.TRIPAY_CHECKOUT_URL || ''; },
+  get tripayCheckoutUrl() { return runtimeTriPay.checkoutUrl ?? (process.env.TRIPAY_CHECKOUT_URL || ''); },
   /** Key for application-level encryption of salary, ID and bank data. Set DATA_ENCRYPTION_KEY in production. */
   get dataKey() { return process.env.DATA_ENCRYPTION_KEY || process.env.JWT_SECRET || 'dev-only-data-key-change-me-please-0123456789'; },
   get inboundEmailSecret() { return process.env.INBOUND_EMAIL_SECRET || 'dev-inbound-email-secret'; },
