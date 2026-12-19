@@ -5,9 +5,9 @@ function crmSales() {
   const live = DB.q('sales').filter(x => !['revoked', 'expired'].includes(x.status)); const m0 = monthKey(today()); const cur = Stat.sales(m0);
   const open = live.filter(x => ['active', 'pending'].includes(x.status)); const lateN = overdueItems().length;
   const tiles = sgTiles([
-    { ic: 'receipt', title: 'Sales this month', value: cur.length, sub: moneyShort(sum(cur, x => x.total)) + ' booked' },
+    { ic: 'receipt', title: 'Sales this month', value: cur.length, delta: deltaLine(cur.length, Stat.sales(monthKey(addMonths(today(), -1))).length), sub: moneyShort(sum(cur, x => x.total)) + ' booked' },
     { cls: 'lime', ic: 'estate', title: 'Plots sold', value: sum(live, x => x.plotIds.length), sub: 'Across ' + live.length + ' sales' },
-    { cls: 'dark', ic: 'coins', title: 'Collected this month', value: moneyShort(Stat.collected(m0)), sub: 'Confirmed payments' },
+    { cls: 'dark', ic: 'coins', title: 'Collected this month', value: moneyShort(Stat.collected(m0)), delta: deltaLine(Stat.collected(m0), Stat.collected(monthKey(addMonths(today(), -1)))), sub: 'Confirmed payments' },
     { cls: 'tea', ic: 'scale', title: 'Outstanding balance', value: moneyShort(sum(open, x => saleBalance(x))), sub: lateN ? lateN + ' instalment' + (lateN === 1 ? '' : 's') + ' overdue' : 'No overdue instalments' }
   ]);
   const range = UI.salesRange || '6'; const mk = Stat.months(+range); const per = mk.map(k => Stat.sales(k));

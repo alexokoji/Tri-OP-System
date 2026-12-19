@@ -6,7 +6,7 @@ function crmBoard() {
   const t = today(); const live = ls.filter(l => !['Won', 'Lost'].includes(l.stage)); const due = live.filter(l => l.nextFollow && l.nextFollow <= t);
   const won = ls.filter(l => l.stage === 'Won').length, lost = ls.filter(l => l.stage === 'Lost').length;
   const tiles = sgTiles([
-    { ic: 'users', title: 'Open leads', value: live.length, sub: live.filter(l => Date.now() - (l.created || 0) < 7 * 864e5).length + ' added this week' },
+    { ic: 'users', title: 'Open leads', value: live.length, delta: deltaLine(wkN(live, 0, 7), wkN(live, 7, 14), { vs: 'vs the week before' }), sub: live.filter(l => Date.now() - (l.created || 0) < 7 * 864e5).length + ' added this week' },
     { cls: 'lime', ic: 'coins', title: 'Pipeline value', value: moneyShort(sum(live, l => l.budget)), sub: 'Stated budgets of open leads' },
     { cls: 'dark', ic: 'clock', title: 'Follow-ups due', value: due.length, sub: due.length ? 'Waiting for a call or a visit' : 'You are up to date' },
     { cls: 'tea', ic: 'trophy', title: 'Won', value: won, sub: lost + ' lost · ' + pct(won, won + lost) + '% of closed leads won' }

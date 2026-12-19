@@ -5,6 +5,8 @@
 /* Wraps a whole page so the area's CSS can reach it. */
 const sgPage = (name, html) => `<div class="pg-sales pg-sales-${name}">${html}</div>`;
 /* A row of KPI tiles (3 or 4). Each item is the argument of tile(). */
+/* how many records were created between a and b days ago (for the week-on-week delta lines) */
+const wkN = (list, a, b) => list.filter(l => { const age = Date.now() - (l.created || 0); return age >= a * 864e5 && age < b * 864e5; }).length;
 const sgTiles = list => `<div class="grid g${list.length === 3 ? 3 : 4} sg-tiles">${list.map(tile).join('')}</div>`;
 /* Horizontal bar rows: label, bar, count. items: [{l, v, sub?, warn?}] */
 function sgRows(items, { fmt = v => v, max, empty = 'Nothing to show yet.', ic = 'inbox' } = {}) {

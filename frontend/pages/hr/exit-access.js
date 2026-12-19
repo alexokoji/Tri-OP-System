@@ -5,7 +5,7 @@ function hrExit() {
   const slips = DB.q('exitslips'); const ex = DB.q('exitexceptions'); const m = monthKey(today()); const mgr = exitMgr();
   const live = slips.filter(s => s.status !== 'Cancelled');
   return pplKpis([
-    tile({ cls: '', ic: 'logout', title: 'Exit slips this month', value: slips.filter(s => monthKey(s.lastDay) === m && s.status !== 'Cancelled').length, sub: 'Last working day in ' + monthLabel(m) }),
+    tile({ cls: '', ic: 'logout', title: 'Exit slips this month', value: slips.filter(s => monthKey(s.lastDay) === m && s.status !== 'Cancelled').length, delta: deltaLine(slips.filter(s => monthKey(s.lastDay) === m && s.status !== 'Cancelled').length, slips.filter(s => monthKey(s.lastDay) === monthKey(addMonths(today(), -1)) && s.status !== 'Cancelled').length), sub: 'Last working day in ' + monthLabel(m) }),
     tile({ cls: 'lime', ic: 'check', title: 'Completed', value: slips.filter(s => s.status === 'Completed').length, unit: '/ ' + live.length, caps: { v: slips.filter(s => s.status === 'Completed').length, max: live.length || 1 } }),
     tile({ cls: 'dark', ic: 'warn', title: 'Open exceptions', value: ex.filter(x => x.status === 'Open').length, sub: 'Cards or access not cleared' }),
   ]) + `<div class="pp-bar"><span class="sp"></span><button class="btn" data-act="exit.report">${icon('file', 'sm')} Monthly compliance report</button>${mgr ? `<button class="btn primary" data-act="exit.new">${icon('plus', 'sm')} Issue exit slip</button>` : ''}</div>`

@@ -38,7 +38,7 @@ a.dhr:hover,.dhr:hover{background:var(--surface-2);transform:translateX(2px)}
 .lch .lc-d em{opacity:0;pointer-events:none;transform:translate(-50%,6px);transition:opacity .2s,transform .25s var(--e-out)}
 .lch .lc-d.cur em,.lch .lc-d:hover em{opacity:1;transform:translate(-50%,0)}
 .lch .lc-d:hover em{z-index:6}
-.donut svg circle[stroke-dasharray]{transition:stroke-width .25s var(--e-out),filter .25s;transform-origin:center}
+.donut svg circle[stroke-dasharray]{transition:stroke-width .25s var(--e-out),filter .25s}
 .donut svg:hover circle[stroke-dasharray]{opacity:.78}
 .donut svg circle[stroke-dasharray]:hover{opacity:1;stroke-width:19;filter:drop-shadow(0 2px 6px rgba(0,31,16,.25))}
 .dn-leg li{border-radius:8px;transition:background .2s,transform .25s var(--e-out)}

@@ -3,7 +3,7 @@ function crmLeads() {
   const rows = () => DB.q('leads').map(leadRow);
   const all = DB.q('leads'); const t = today(); const live = all.filter(l => !['Won', 'Lost'].includes(l.stage)); const won = all.filter(l => l.stage === 'Won').length, lost = all.filter(l => l.stage === 'Lost').length;
   const tiles = sgTiles([
-    { ic: 'users', title: 'All leads', value: all.length, sub: all.filter(l => Date.now() - (l.created || 0) < 7 * 864e5).length + ' new this week' },
+    { ic: 'users', title: 'All leads', value: all.length, delta: deltaLine(wkN(all, 0, 7), wkN(all, 7, 14), { vs: 'vs the week before' }), sub: all.filter(l => Date.now() - (l.created || 0) < 7 * 864e5).length + ' new this week' },
     { cls: 'lime', ic: 'inbox', title: 'Not yet assigned', value: live.filter(l => !l.officer).length, sub: 'Waiting for a sales officer' },
     { cls: 'dark', ic: 'clock', title: 'Follow-ups due', value: live.filter(l => l.nextFollow && l.nextFollow <= t).length, sub: 'Open leads to call today or earlier' },
     { cls: 'tea', ic: 'trophy', title: 'Won', value: won, sub: pct(won, won + lost) + '% of closed leads' }

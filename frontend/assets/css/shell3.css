@@ -12,8 +12,11 @@ b,strong,h1,h2,h3{font-weight:700}
 
 /* ---------- frame: the rounded app card floating on the green backdrop (as before) ---------- */
 .app2{align-items:flex-start}
-.rail2,.side2{border-radius:0}
-.rail2{border-radius:26px 0 0 26px}
+@media(min-width:861px){
+  /* the two side panels run the full height of the window while you scroll, and end flush with the frame: no white strip beneath them */
+  .app2{overflow:clip}
+  .rail2,.side2{top:0;height:100vh;border-radius:0}
+}
 
 /* ---------- icon bar: light, with a pale-green square under the open module ---------- */
 html[data-theme="light"] .rail2{background:#fff;color:#5E6F65;border-right:1px solid var(--line)}
@@ -304,3 +307,7 @@ html[data-theme="light"] .r2morebtn.drop-over{background:rgba(255,255,255,.12)}
 html[data-theme="light"] .side2{background:#003A1F}
 html[data-theme="light"] .app2.side-closed .s2open{background:#003A1F}
 @media(max-width:860px){html[data-theme="light"] .rail2{background:#001F10;border-top:0}}
+.app2 .pg-dash .dAcard.sq{height:146px;min-height:146px}
+
+/* at the very top of the page the frame starts below a small gap, so keep the bottom controls clear of the window edge */
+@media(min-width:861px){.rail2{padding-bottom:calc(10px + var(--gap2))}.side2{padding-bottom:var(--gap2)}}
