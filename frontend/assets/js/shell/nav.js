@@ -136,8 +136,18 @@ const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', 
 const heroBanner = mod => (SESS.banners || {})[mod] || '';
 function buildHero(mod) {
   const ph = document.querySelector('#main .pagehead'); if (!ph) return;
-  const kick = ph.querySelector('.pgrp')?.textContent || '';
-  const title = ph.querySelector('h1')?.innerHTML || '', sub = ph.querySelector('.sub')?.innerHTML || '', acts = ph.querySelector('.acts');
+  let kick = ph.querySelector('.pgrp')?.textContent || '';
+  let title = ph.querySelector('h1')?.innerHTML || '';
+  /* A module's pages often share one heading (e.g. "Tri-Pay" on every section). The banner names the section being viewed, with the module as the small line above it. */
+  const re = new RegExp('^#/' + mod + '/[^/?]+$'), nav = NAV.find(x => x.k === mod);
+  const tabsEl = [...document.querySelectorAll('#main .tabs, #main .seg')].find(el => { const as = [...el.querySelectorAll('a')]; return as.length >= 2 && as.every(a => re.test(a.getAttribute('href') || '')); });
+  const cur = tabsEl && tabsEl.querySelector('a.on');
+  if (cur && ROUTE.parts.length <= 2) {
+    const c = cur.cloneNode(true); c.querySelectorAll('.n, svg').forEach(x => x.remove()); const name = c.textContent.trim();
+    const was = (ph.querySelector('h1')?.textContent || '').trim();
+    if (name && name.toLowerCase() !== was.toLowerCase()) { title = esc(name); kick = [nav ? nav.l : '', cur.dataset.g || ''].filter(Boolean).join(' · ') || kick; }
+  }
+  const sub = ph.querySelector('.sub')?.innerHTML || '', acts = ph.querySelector('.acts');
   const deep = ROUTE.parts.length >= 3, pic = heroBanner(mod);
   const hero = document.createElement('section'); hero.className = 'hero' + (deep ? ' compact' : '') + (pic ? ' has-pic' : ''); hero.dataset.mod = mod;
   const canEdit = can('admin.config') && NAV.some(n => n.k === mod);
