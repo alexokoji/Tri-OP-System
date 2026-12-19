@@ -44,17 +44,20 @@ a.dhr:hover,.dhr:hover{background:var(--surface-2);transform:translateX(2px)}
 .dn-leg li{border-radius:8px;transition:background .2s,transform .25s var(--e-out)}
 .dn-leg li:hover{background:var(--surface-2);transform:translateX(3px)}
 
-/* ---------- cards and tiles ---------- */
-.app2 .card,.app2 .tcard{transition:border-color .3s var(--e-soft),box-shadow .35s var(--e-out)}
-.app2 .card:hover,.app2 .tcard:hover{border-color:color-mix(in srgb,#008C38 24%,var(--line));box-shadow:0 10px 30px rgba(0,31,16,.07)!important}
-html[data-theme="dark"] .app2 .card:hover,html[data-theme="dark"] .app2 .tcard:hover{box-shadow:0 10px 30px rgba(0,0,0,.4)!important}
-.app2 :is(.tile,.dAcard,.ql,.hcard,.cta,.card.clk){transition:transform .4s var(--e-out),box-shadow .4s var(--e-out),border-color .3s var(--e-soft),background-color .3s}
-.app2 :is(.tile,.dAcard,.ql,.hcard,.cta,.card.clk):hover{transform:translateY(-4px);box-shadow:0 16px 36px rgba(0,31,16,.12)!important}
-.app2 :is(.tile,.dAcard,.ql,.hcard,.cta,.card.clk):active{transform:translateY(-1px) scale(.985);transition-duration:.12s}
-html[data-theme="dark"] .app2 :is(.tile,.dAcard,.ql,.hcard,.cta,.card.clk):hover{box-shadow:0 16px 36px rgba(0,0,0,.5)!important;border-color:#2F4A37}
+/* ---------- cards and tiles: a soft shadow at rest, and a real lift on hover ---------- */
+:root{--sh-rest:0 1px 2px rgba(0,31,16,.05),0 6px 18px -6px rgba(0,31,16,.07);--sh-lift:0 2px 4px rgba(0,31,16,.05),0 22px 44px -12px rgba(0,61,32,.22)}
+html[data-theme="dark"]{--sh-rest:0 1px 2px rgba(0,0,0,.4),0 8px 20px -8px rgba(0,0,0,.5);--sh-lift:0 2px 4px rgba(0,0,0,.4),0 24px 48px -12px rgba(0,0,0,.7)}
+.app2 :is(.card,.tcard,.tile,.dAcard,.ql,.hcard,.cta,.ins-card){box-shadow:var(--sh-rest)!important;transition:transform .45s var(--e-out),box-shadow .45s var(--e-out),border-color .3s var(--e-soft),background-color .3s}
+.app2 :is(.card,.tile,.dAcard,.ql,.hcard,.cta,.ins-card):hover{transform:translateY(-5px)!important;box-shadow:var(--sh-lift)!important;border-color:color-mix(in srgb,#008C38 38%,var(--line))}
+.app2 .tcard:hover{box-shadow:var(--sh-lift)!important;border-color:color-mix(in srgb,#008C38 30%,var(--line))}
+.app2 :is(.card,.tile,.dAcard,.ql,.hcard,.cta,.ins-card):active{transform:translateY(-2px) scale(.99);transition-duration:.12s}
+html[data-theme="dark"] .app2 :is(.card,.tile,.dAcard,.ql,.hcard,.cta,.ins-card,.tcard):hover{border-color:#2F4A37}
+/* the card being pointed at sits above its neighbours so its shadow is never cut off */
+.app2 :is(.card,.tile,.dAcard,.ql,.hcard,.cta,.ins-card):hover{z-index:3;position:relative}
+.app2 .hero{box-shadow:0 10px 30px -10px rgba(0,31,16,.35)!important}
 .app2 .tile .th .ci,.app2 .card .ch .ci,.app2 .dAcard .ci,.app2 .ql .ci{transition:transform .4s var(--e-spring),background-color .25s}
 .app2 .tile:hover .th .ci,.app2 .dAcard:hover .ci,.app2 .ql:hover .ci{transform:scale(1.14) rotate(-6deg)}
-.app2 .card:hover .ch .ci{transform:scale(1.1)}
+.app2 .card:hover .ch .ci{transform:scale(1.12) rotate(-4deg)}
 .app2 .tile .big{transition:transform .4s var(--e-out)}
 .app2 .tile:hover .big{transform:translateX(2px)}
 .app2 .tile .delta i{display:inline-block;transition:transform .3s var(--e-spring)}
@@ -134,7 +137,7 @@ html[data-theme="dark"] .app2 .tbl tbody tr:hover{box-shadow:inset 3px 0 0 #8FEB
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
   .rv{opacity:1;transform:none}
-  .app2 :is(.tile,.dAcard,.ql,.hcard,.cta,.card.clk):hover,.app2 .btn:hover,.app2 .iconbtn:hover,.s2i:hover,.app2 .lrow:hover{transform:none}
+  .app2 :is(.card,.tile,.dAcard,.ql,.hcard,.cta,.ins-card):hover,.app2 .btn:hover,.app2 .iconbtn:hover,.s2i:hover,.app2 .lrow:hover{transform:none}
 }
 
 @media print{.rv{opacity:1!important;transform:none!important}}
