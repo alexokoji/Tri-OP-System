@@ -2,7 +2,11 @@
 /* Executive dashboard (follows the Figma MD Overview) and the System dashboard (follows the Super Admin Dashboard) */
 function dashExec() {
   /* headline figures from GET /dashboards/executive when the role may see it; otherwise from the loaded records */
-  const X = dashX(); const m = monthKey(today()); const ms = Stat.sales(m); const sv = X ? naira(X.sales_this_month.value_kobo) : sum(ms, s => s.total); const nSales = X ? X.sales_this_month.n : ms.length; const tgt = DB.q('targets').find(t => t.userId === 'team' && t.month === m); const col = X ? naira(X.collections_this_month.total_kobo) : Stat.collected(m), due = Math.max(Stat.due(m), 1);
+  const X = dashX(); const P = dashPeriod(); const m = monthKey(today());
+  const msA = P.months.flatMap(k => Stat.sales(k)), msB = P.prev.flatMap(k => Stat.sales(k)), live = X && P.k === 'month';
+  const sv = live ? naira(X.sales_this_month.value_kobo) : sum(msA, s => s.total), nSales = live ? X.sales_this_month.n : msA.length, svPrev = sum(msB, s => s.total), nPrev = msB.length;
+  const tgts = DB.q('targets').filter(t => t.userId === 'team' && P.months.includes(t.month)); const tgt = tgts.length ? { value: sum(tgts, t => t.value || 0), count: sum(tgts, t => t.count || 0) } : null;
+  const col = live ? naira(X.collections_this_month.total_kobo) : sum(P.months, k => Stat.collected(k)), colPrev = sum(P.prev, k => Stat.collected(k)), due = Math.max(sum(P.months, k => Stat.due(k)), 1);
   const range = [3, 6, 12].includes(+UI.dashRange) ? +UI.dashRange : 6; const keys = Stat.months(range); const fut = [1, 2].map(i => monthKey(addMonths(today(), i))); const all = keys.concat(fut);
   const dueA = all.map((k, i) => i < range ? Stat.due(k) : 0), colA = all.map((k, i) => i < range ? Stat.collected(k) : 0);
   const pc = X ? Object.fromEntries(PLOT_STATUSES.map(s => [s, Number(X.inventory.by_status[PLOT_STATUS_OUT[s] || s] || 0)])) : Stat.plots(), age = Stat.aging(), att = Stat.attendanceToday(); const openT = DB.q('tickets').filter(t => !['Resolved', 'Closed'].includes(t.status));
@@ -16,9 +20,11 @@ function dashExec() {
   const sources = Object.entries(srcCount).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([l, v]) => ({ l, v }));
   const tones = ['', 'dark', 'sage'];
 
-  const tiles = `<div class="gt3">${tile({ ic: 'coins', title: 'Sales this month', value: moneyShort(sv), unit: tgt ? '/ ' + moneyShort(tgt.value) : '', pc: tgt ? pct(sv, tgt.value) : null, caps: { v: sv, max: tgt ? tgt.value : sv || 1 }, sub: dMchip(nSales + ' sales closed') + (tgt ? ' ' + dMchip(pct(sv, tgt.value) + '% of target', 'lime') : ''), href: '#/crm/sales' })}
-    ${tile({ cls: 'lime', ic: 'estate', title: 'Properties sold', value: nSales, unit: tgt && tgt.count ? '/ ' + tgt.count + ' target' : 'this month', caps: { v: nSales, max: tgt && tgt.count ? tgt.count : nSales || 1 }, sub: pc.available + ' plots still available', href: '#/inventory/estates' })}
-    ${dSumTile({ ic: 'sparkle', title: 'Summary', text: `Collections are ${pct(col, due)}% of what is due this month${approvalCount() ? ' and ' + approvalCount() + ' approval' + (approvalCount() > 1 ? 's are' : ' is') + ' waiting for you' : ''}.`, rows: [['Collected', moneyShort(col)], ['Outstanding', moneyShort(outstanding)]], btn: { href: '#/finance/collections', label: 'Open collections' } })}</div>`;
+  const dv = { vs: P.vs }, apN = approvalCount();
+  const tiles = `<div class="gt4">${tile({ ic: 'coins', title: 'Sales ' + P.short, value: moneyShort(sv), unit: tgt && tgt.value ? '/ ' + moneyShort(tgt.value) : '', delta: deltaLine(sv, svPrev, dv), sub: nSales + ' sale' + (nSales === 1 ? '' : 's') + ' closed' + (tgt && tgt.value ? ' · ' + pct(sv, tgt.value) + '% of target' : ''), href: '#/crm/sales' })}
+    ${tile({ ic: 'wallet', title: 'Collected ' + P.short, value: moneyShort(col), delta: deltaLine(col, colPrev, dv), sub: pct(col, due) + '% of ' + moneyShort(due) + ' due', href: '#/finance/collections' })}
+    ${tile({ cls: 'lime', ic: 'estate', title: 'Properties sold', value: nSales, unit: tgt && tgt.count ? '/ ' + tgt.count + ' target' : P.short, delta: deltaLine(nSales, nPrev, dv), sub: pc.available + ' plots still available', href: '#/inventory/estates' })}
+    ${dSumTile({ ic: 'sparkle', title: 'Summary', text: `Collections are ${pct(col, due)}% of what is due${apN ? '. ' + apN + ' approval' + (apN > 1 ? 's' : '') + ' waiting.' : '.'}`, rows: [['Collected', moneyShort(col)], ['Outstanding', moneyShort(outstanding)]], href: '#/finance/collections' })}</div>`;
 
   const chart = card('Statistics', `<div class="row wrap" style="margin-bottom:10px;gap:10px"><div class="legend"><span><i style="background:#9DB2A4"></i>Due</span><span><i style="background:var(--lawn)"></i>Collected</span></div><span class="sp"></span>${dMchip('Dashed points are upcoming months', 'dash')}</div>${pillBars({ labels: all.map(k => monthLabel(k).split(' ')[0]), a: dueA, b: colA, fmt: moneyShort, cur: range - 1, hl: range - 1, ghost: [range, range + 1] })}`, { ic: 'trend', acts: seg([{ k: 3, l: '3 months' }, { k: 6, l: '6 months' }, { k: 12, l: '12 months' }], range, { act: 'dash.range' }) });
 
@@ -28,14 +34,33 @@ function dashExec() {
 
   const trendKeys = Stat.months(6), salesTrend = trendKeys.map(k => sum(Stat.sales(k), x => x.total)), colTrend = trendKeys.map(k => Stat.collected(k));
   const trend = `<div class="grid g2">${card('Sales over six months', areaChart(salesTrend, { labels: trendKeys.map(k => monthLabel(k).replace(/ \d{4}$/, '')), fmt: moneyShort }), { ic: 'trend' })}${card('Collections over six months', areaChart(colTrend, { labels: trendKeys.map(k => monthLabel(k).replace(/ \d{4}$/, '')), fmt: moneyShort, color: '#F27718' }), { ic: 'coins' })}</div>`;
-  const main = `<div class="stack">${tiles}${chart}${trend}${dashFilterCard()}
-    <div class="grid g2">${card('Pending approvals', apprRows || dEmpty('Nothing is waiting for a decision.', 'shield'), { ic: 'shield', acts: (pendAppr.length ? dMchip(pendAppr.length + ' waiting', 'lime') : dMchip('All clear', 'dash')) + '<a class="btn sm" href="#/approvals">Review all</a>' })}
-    ${card('Active projects', projRows || dEmpty('No projects are running right now.', 'clipboard'), { ic: 'clipboard', acts: '<a class="btn sm" href="#/work/projects">Open portfolio</a>' })}</div>
-    <div class="grid g2">${card('Pending payments', payRows || dEmpty('Every payment has been confirmed.', 'check'), { ic: 'coins', acts: (pays.length ? dMchip(pays.length + ' to confirm', 'lime') : '') + '<a class="btn sm" href="#/finance/confirm">See all</a>' })}
-    ${card('Receivables aging', dHrows(['0–30 days', '31–60 days', '61–90 days', '90+ days'].map((l, i) => ({ l, v: age[i], warn: i > 1 })), { fmt: moneyShort }), { ic: 'scale', acts: '<a class="btn sm" href="#/finance/collections">Open</a>' })}</div>
-    <div class="grid g2">${card('Sales funnel', dHrows(['New', 'Contacted', 'Inspection', 'Negotiation', 'Reserved', 'Won'].map(s => ({ l: s, v: funnel(s) }))), { ic: 'target', acts: '<a class="btn sm" href="#/crm/pipeline">Open CRM</a>' })}
-    ${card('Lead sources', sources.length ? dHrows(sources, { tone: 'lime' }) : dEmpty('Leads will be grouped by where they came from.', 'share'), { ic: 'share', acts: '<a class="btn sm" href="#/crm/leads">Details</a>' })}</div>
-    ${card('Inventory', donutChart(PLOT_STATUSES.map((s, k) => ({ l: PLOT_LABEL[s], v: pc[s] })), { center: String(PLOT_STATUSES.reduce((n, s) => n + (pc[s] || 0), 0)), sub: 'plots' }), { ic: 'estate', acts: '<a class="btn sm" href="#/inventory/estates">Open</a>' })}</div>`;
+  /* department performance table and recent activity feed */
+  const taskAll = DB.q('tasks');
+  const deptRows = DB.q('depts').map(d => d.name).map(name => {
+    const team = coUsers().filter(u => u.dept === name); if (!team.length) return null; const ids = team.map(u => u.id);
+    const tk = taskAll.filter(t => ids.includes(t.assignee)), done = tk.filter(t => t.status === 'done').length, open = tk.length - done, over = tk.filter(t => t.status !== 'done' && t.due && t.due < today()).length;
+    return { name, n: team.length, rev: sum(msA.filter(x => ids.includes(x.officer)), x => x.total), tk: tk.length, done, open, over };
+  }).filter(Boolean).sort((a, b) => b.rev - a.rev || b.n - a.n).slice(0, 7);
+  const dStatus = r => !r.tk ? spill('No tasks', 'mute') : !r.over ? spill('On track', 'ok') : r.over / Math.max(r.open, 1) <= .25 ? spill('At risk', 'warn') : spill('Overdue', 'bad');
+  const deptTbl = deptRows.length ? `<div class="dtbl-wrap"><table class="dtbl"><thead><tr><th>Department</th><th class="r">Sales</th><th>Tasks done</th><th>Status</th></tr></thead><tbody>${deptRows.map(r => `<tr><td><b>${esc(r.name)}</b><small class="sub">${r.n} ${r.n === 1 ? 'person' : 'people'}</small></td><td class="r">${r.rev ? moneyShort(r.rev) : '<span class="muted">—</span>'}</td><td>${r.tk ? `<span class="mbar"><i style="width:${Math.round(r.done / r.tk * 100)}%"></i></span><small>${r.done}/${r.tk}</small>` : '<span class="muted">—</span>'}</td><td>${dStatus(r)}</td></tr>`).join('')}</tbody></table></div>` : dEmpty('Departments appear here once people are assigned to them.', 'building');
+  const feed = [], latest = (list, n = 3) => list.filter(x => (x.created || x.confirmedAt || x.ts)).sort((a, b) => (b.created || b.confirmedAt || b.ts) - (a.created || a.confirmedAt || a.ts)).slice(0, n);
+  latest(DB.q('sales')).forEach(x => x.created && feed.push({ ts: x.created, ic: 'coins', title: esc(userName(x.officer) || 'A team member') + ' closed sale ' + esc(x.no), sub: esc(x.clientName || '') + ' · ' + moneyShort(x.total) }));
+  latest(DB.q('payments').filter(x => x.status === 'confirmed')).forEach(x => x.confirmedAt && feed.push({ ts: x.confirmedAt, ic: 'check', tone: 'sage', title: 'Payment confirmed: ' + moneyShort(x.amount), sub: esc(x.clientName || x.saleNo || '') + ' · ' + esc(x.method || '') }));
+  latest(DB.q('approvals')).forEach(x => x.ts && feed.push({ ts: x.ts, ic: 'shield', tone: 'dark', title: esc(userName(x.requester)) + ' asked for approval', sub: esc(x.title || '') + ' · ' + esc(x.status || '') }));
+  latest(DB.q('leads')).forEach(x => x.created && feed.push({ ts: x.created, ic: 'users', title: 'New lead: ' + esc(x.name), sub: esc(x.source || 'Other') + (x.interest ? ' · ' + esc(x.interest) : '') }));
+  const feedRows = feed.sort((a, b) => b.ts - a.ts).slice(0, 7).map(f => lrow({ ic: f.ic, tone: f.tone || '', title: f.title, sub: f.sub, time: ago(f.ts) })).join('');
+
+  const main = `<div class="stack">${tiles}${chart}
+    <div class="grid g2 dx-pair">${card('Department performance', deptTbl, { ic: 'building', acts: P.k === 'month' ? '' : dMchip(P.label, 'dash') })}
+    ${card('Recent activity', feedRows || dEmpty('Sales, payments and approvals show up here as they happen.', 'clock'), { ic: 'clock' })}</div>
+    <div class="grid g2 dx-pair">${card('Approvals queue', apprRows || dEmpty('Nothing is waiting for a decision.', 'shield'), { ic: 'shield', acts: (pendAppr.length ? dMchip(pendAppr.length + ' waiting', 'lime') : dMchip('All clear', 'dash')) + '<a class="btn sm" href="#/approvals">Review all</a>' })}
+    ${card('Plot allocation', donutChart(PLOT_STATUSES.map((s, k) => ({ l: PLOT_LABEL[s], v: pc[s] })), { center: String(PLOT_STATUSES.reduce((n, s) => n + (pc[s] || 0), 0)), sub: 'plots', size: 180 }), { ic: 'estate', acts: '<a class="btn sm" href="#/inventory/estates">Open</a>' })}</div>
+    ${trend}${dashFilterCard()}
+    <div class="grid g2">${card('Active projects', projRows || dEmpty('No projects are running right now.', 'clipboard'), { ic: 'clipboard', acts: '<a class="btn sm" href="#/work/projects">Open portfolio</a>' })}
+    ${card('Pending payments', payRows || dEmpty('Every payment has been confirmed.', 'check'), { ic: 'coins', acts: (pays.length ? dMchip(pays.length + ' to confirm', 'lime') : '') + '<a class="btn sm" href="#/finance/confirm">See all</a>' })}</div>
+    <div class="grid g3">${card('Receivables aging', dHrows(['0–30 days', '31–60 days', '61–90 days', '90+ days'].map((l, i) => ({ l, v: age[i], warn: i > 1 })), { fmt: moneyShort }), { ic: 'scale', acts: '<a class="btn sm" href="#/finance/collections">Open</a>' })}
+    ${card('Sales funnel', dHrows(['New', 'Contacted', 'Inspection', 'Negotiation', 'Reserved', 'Won'].map(s => ({ l: s, v: funnel(s) }))), { ic: 'target', acts: '<a class="btn sm" href="#/crm/pipeline">Open CRM</a>' })}
+    ${card('Lead sources', sources.length ? dHrows(sources, { tone: 'lime' }) : dEmpty('Leads will be grouped by where they came from.', 'share'), { ic: 'share', acts: '<a class="btn sm" href="#/crm/leads">Details</a>' })}</div></div>`;
 
   const side = `<div class="stack"><div class="acards2">${dAcard({ sq: true, ic: 'shield', title: 'Approvals', href: '#/approvals', chip: approvalCount() ? dMchip(approvalCount() + ' waiting', 'lime') : dMchip('All clear', 'dash') })}${dAcard({ sq: true, ic: 'chat', title: 'Tri-Connect', href: '#/chat', chip: chatUnread() ? dMchip(chatUnread() + ' unread', 'lime') : dMchip('Caught up', 'dash') })}</div>
     ${dAcard({ ic: 'coins', title: 'Receivables', desc: moneyShort(outstanding) + ' outstanding · ' + moneyShort(overdue) + ' overdue', href: '#/finance/collections', cls: 'dark' })}
@@ -45,6 +70,17 @@ function dashExec() {
     ${dAcard({ ic: 'cap', title: 'Learning', desc: 'Maximizing Chronos', href: '#/learning' })}</div>`;
   return `<div class="pg-dash pg-dash-exec"><div class="dx">${main}${side}</div></div>`;
 }
+/* The "This month" picker: which months the headline figures cover, and which equal span they are compared with. */
+const DASH_PERIODS = [['month', 'This month'], ['last', 'Last month'], ['quarter', 'This quarter'], ['year', 'This year']];
+function dashPeriod() {
+  const k = DASH_PERIODS.some(p => p[0] === UI.dashPeriod) ? UI.dashPeriod : 'month'; const mo = +today().slice(5, 7);
+  const span = (n, end, shift) => ({ months: Array.from({ length: n }, (_, i) => monthKey(addMonths(today(), end - (n - 1 - i)))), prev: Array.from({ length: n }, (_, i) => monthKey(addMonths(today(), end - (n - 1 - i) - shift))) });
+  const o = { month: { ...span(1, 0, 1), short: 'this month', vs: 'vs last month' }, last: { ...span(1, -1, 1), short: 'last month', vs: 'vs the month before' },
+    quarter: { ...span(((mo - 1) % 3) + 1, 0, 3), short: 'this quarter', vs: 'vs last quarter' }, year: { ...span(mo >= 7 ? mo - 6 : mo + 6, 0, 12), short: 'this year', vs: 'vs last year' } }[k];
+  return { k, label: DASH_PERIODS.find(p => p[0] === k)[1], ...o };
+}
+const dashPeriodPicker = () => `<label class="chip dper">${icon('calendar', 'sm')}<select data-on="dash.period" aria-label="Period">${opts(DASH_PERIODS, dashPeriod().k)}</select></label>`;
+ACT['dash.period'] = el => { UI.dashPeriod = el.value; render(); };
 ACT['dash.range'] = el => { UI.dashRange = el.dataset.k || el.value; render(); };
 
 /* "document.issued" -> "Document issued" */

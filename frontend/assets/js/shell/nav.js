@@ -92,6 +92,20 @@ document.addEventListener('drop', e => {
 });
 
 /* ---------- the sections sidebar ---------- */
+/* An icon for every section in the sidebar: by the section's address first, then by a word in its name. */
+const SIDE_ICONS = { vault: 'file', probation: 'clock', exit: 'lock', calls: 'phone', periods: 'lock', statements: 'pie', mine: 'user', programmes: 'cap', assignments: 'clipboard', assessments: 'check', reading: 'book', certs: 'star', appointments: 'calendar', follow: 'refresh', documentation: 'file', sla: 'clock', surveys: 'list', gantt: 'gantt', events: 'calendar', sources: 'tag', network: 'share', formA: 'list', submissions: 'inbox', review: 'eye', all: 'layers', exec: 'grid', executive: 'grid', system: 'settings', dept: 'building', department: 'building', me: 'user', personal: 'user',
+  directory: 'users', 'org-chart': 'building', org: 'building', orgchart: 'building', leave: 'calendar', attendance: 'clock', loans: 'wallet', documents: 'file', onboarding: 'clipboard', announcements: 'send', payroll: 'coins', 'exit-access': 'lock', forms: 'list',
+  estates: 'estate', plots: 'grid', titles: 'file', inspections: 'inspect', pipeline: 'kanban', leads: 'user', clients: 'users', sales: 'coins', 'call-list': 'phone', targets: 'target',
+  confirm: 'check', payments: 'wallet', collections: 'receipt', commissions: 'trend', invoices: 'receipt', expenses: 'calc', budgets: 'pie', reports: 'pie', tripay: 'link',
+  coa: 'list', accounts: 'list', journals: 'book', receivables: 'inbox', payables: 'send', bank: 'building', assets: 'layers', inventory: 'estate', liabilities: 'scale', equity: 'pie', tax: 'calc', close: 'lock', 'period-close': 'lock',
+  tasks: 'check', board: 'kanban', calendar: 'calendar', timeline: 'gantt', projects: 'briefcase', issues: 'flag', facility: 'building', timesheets: 'clock', workload: 'users',
+  scorecards: 'trophy', kpis: 'target', appraisals: 'star', alerts: 'bell', users: 'users', roles: 'key', audit: 'eye', integrations: 'link', settings: 'settings', security: 'shield', messaging: 'mail',
+  courses: 'cap', catalog: 'book', tickets: 'headset', approvals: 'shield', realtors: 'share', library: 'book' };
+const SIDE_WORDS = [[/lead|prospect/, 'user'], [/client|customer|people|staff|team|user/, 'users'], [/leave|calendar|schedule|event/, 'calendar'], [/pay|wallet|loan|bank/, 'wallet'], [/doc|file|title|policy|contract/, 'file'], [/report|chart|stat|insight/, 'pie'], [/task|check|todo/, 'check'], [/setting|config|preference/, 'settings'], [/role|permission|access|key/, 'key'], [/ticket|support|complaint/, 'headset'], [/learn|course|training|cap/, 'cap'], [/mail|message|email|announce|chat/, 'mail'], [/target|goal|kpi|performance/, 'target'], [/estate|plot|property|inventory|land/, 'estate'], [/invoice|receipt|bill/, 'receipt'], [/time|clock|attend/, 'clock'], [/alert|notice|bell/, 'bell'], [/form|list|register|log/, 'list']];
+function sideIcon(href, label) {
+  const slug = String(href).split('?')[0].split('/').filter(Boolean).pop() || ''; if (SIDE_ICONS[slug]) return SIDE_ICONS[slug];
+  const t = String(label || slug).toLowerCase(); for (const [re, ic] of SIDE_WORDS) if (re.test(t)) return ic; return 'list';
+}
 function sideHtml(mod, links, title) {
   const n = NAV.find(x => x.k === mod);
   if (!n || !links) return `<aside class="side2 hide" id="side2"></aside>`;
@@ -106,7 +120,7 @@ function buildSide(mod) {
   const tabs = [...document.querySelectorAll('#main .tabs, #main .seg')].find(el => { const as = [...el.querySelectorAll('a')]; return as.length >= 2 && as.every(a => re.test(a.getAttribute('href') || '')); });
   let links = '';
   if (tabs) { tabs.classList.add('side-moved'); const w = tabs.parentElement; if (w && w.classList.contains('fx-seg') && w.children.length === 1) w.classList.add('side-moved'); }
-  if (tabs) links = [...tabs.querySelectorAll('a')].map(a => { const hasIc = !!a.querySelector('svg'); return `<a class="s2i${a.classList.contains('on') ? ' on' : ''}" href="${esc(a.getAttribute('href'))}">${hasIc ? '' : '<i class="s2d"></i>'}${a.innerHTML}</a>`; }).join('');
+  if (tabs) links = [...tabs.querySelectorAll('a')].map(a => { const hasIc = !!a.querySelector('svg'); const href = a.getAttribute('href') || ''; return `<a class="s2i${a.classList.contains('on') ? ' on' : ''}" href="${esc(href)}">${hasIc ? '' : `<span class="s2si">${icon(sideIcon(href, a.textContent))}</span>`}${a.innerHTML}</a>`; }).join('');
   const n = NAV.find(x => x.k === mod);
   SIDE.cache[mod] = links ? sideHtml(mod, links) : '';
   side.outerHTML = links ? sideHtml(mod, links) : `<aside class="side2 hide" id="side2"></aside>`;
