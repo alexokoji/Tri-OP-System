@@ -11,7 +11,7 @@ function admUsers() {
   const roles = DB.q('roles'); const idle = roles.filter(r => !all.some(u => u.roles.includes(r.id) || u.roles.includes(r.key))).length;
   const rows = () => DB.q('adminUsers').filter(UF_TEST[uf]).map(u => ({ ...u, mgr: userName(u.manager), cos: u.roles.some(k => DB.get('roles', k)?.groupWide) ? 'All companies' : (company().short || '') }));
   const kpis = admKpis(
-    tile({ ic: 'users', title: 'Active users', value: active, unit: '/ ' + all.length, pc: all.length ? Math.round(active / all.length * 100) : 0, caps: { v: active, max: all.length || 1 }, sub: `${all.length - active} disabled · ${all.filter(u => u.totp).length} with 2FA on` }),
+    tile({ ic: 'users', title: 'Active users', delta: monthDelta(all, u => u.created), value: active, unit: '/ ' + all.length, pc: all.length ? Math.round(active / all.length * 100) : 0, caps: { v: active, max: all.length || 1 }, sub: `${all.length - active} disabled · ${all.filter(u => u.totp).length} with 2FA on` }),
     tile({ cls: 'lime', ic: 'key', title: 'Roles and access', value: roles.length, unit: 'roles', sub: admMChip(`${noRole} ${noRole === 1 ? 'user has' : 'users have'} no role`) + admMChip(`${idle} ${idle === 1 ? 'role has' : 'roles have'} no users`) }),
     admDark({ ic: 'bell', title: attn ? `${attn} ${attn === 1 ? 'account needs' : 'accounts need'} your review` : 'Every account is in order', sub: attn ? 'No role, or two-factor required but not switched on.' : 'Everyone has a role and the required two-factor sign-in.', btn: attn ? `<button class="btn" data-act="adm.uf" data-k="attn">Show them</button>` : '' }));
   const chips = `<div class="adm-segrow">${seg(UF_CHIPS.map(([k, l]) => ({ k, l, n: all.filter(UF_TEST[k]).length })), uf, { act: 'adm.uf' })}</div>`;

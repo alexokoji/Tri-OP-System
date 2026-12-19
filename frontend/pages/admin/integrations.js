@@ -9,7 +9,7 @@ function admIntegrations() {
   const okN = cards.filter(c => c[3] === 'ok').length, setup = cards.filter(c => c[3] === 'warn' || c[3] === 'bad').length, failed = ob.filter(o => o.status === 'failed').length, waiting = tout.filter(o => o.status === 'pending').length;
   const kpis = admKpis(
     tile({ cls: 'lime', ic: 'link', title: 'Connected', value: okN, unit: '/ ' + cards.length, caps: { v: okN, max: cards.length }, sub: `${setup} ${setup === 1 ? 'needs' : 'need'} setup or ${setup === 1 ? 'is' : 'are'} in test mode` }),
-    tile({ ic: 'send', title: 'Messages', value: ob.length, unit: 'queued or sent', sub: `${failed} failed · ${waiting} Tri-Pay events waiting` }),
+    tile({ ic: 'send', title: 'Messages', delta: monthDelta(ob, o => o.ts), value: ob.length, unit: 'queued or sent', sub: `${failed} failed · ${waiting} Tri-Pay events waiting` }),
     admDark({ ic: 'bolt', title: failed ? `${failed} ${failed === 1 ? 'message' : 'messages'} failed to send` : 'All messages are going out', sub: failed ? 'Open the outbound messages below and press Retry.' : 'Nothing is waiting to be retried.' }));
   const tone = t => t === 'ok' ? '' : t === 'bad' ? 'dark' : 'sage';
   const health = card('Integration health', cards.map(([n, ic, s, t, d]) => lrow({ ic, tone: tone(t), title: esc(n), sub: esc(d), right: spill(s, t) })).join(''), { ic: 'link' });
