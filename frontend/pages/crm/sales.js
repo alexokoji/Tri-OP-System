@@ -21,7 +21,26 @@ function crmSales() {
 }
 const sgRange = cur => `<div class="seg sg-seg">${[['3', '3 months'], ['6', '6 months'], ['12', '12 months']].map(([k, l]) => `<button type="button" data-act="sg.range" data-k="${k}" class="${k === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 ACT['sg.range'] = el => { UI.salesRange = el.dataset.k; render(); };
-function saleForm({ leadId, clientId, plotId, stage } = {}) {
+/* The subscription form comes before any sale. Converting a lead (or selling to a client) first checks that the client's form is filled in; if it is not, the form opens, and the sale form opens once it is saved.
+   The client's form is what Tri-Pay is given for the payment, so it must be complete first. */
+async function leadClient(leadId) {
+  const l = DB.get('leads', leadId); if (!l) return null; const dg = x => String(x || '').replace(/\D/g, '').slice(-10);
+  const find = () => (l.clientId && DB.get('clients', l.clientId)) || DB.q('clients').find(c => dg(c.phone) && dg(c.phone) === dg(l.phone));
+  let c = find(); if (c) return c;
+  try { const r = await API.post('/clients', { name: l.name, phone: l.phone, email: l.email || undefined, assigned_officer_id: l.officer === SESS.uid ? l.officer : undefined }); await DB.ensure(['clients'], true); c = DB.get('clients', r.id) || find(); } catch (e) { toast(e.message, 'bad'); }
+  return c || null;
+}
+async function saleForm(o = {}) {
+  if (o.stage === 'Reserved') return saleFormOpen(o);
+  await DB.ensure(['clients', 'leads']);
+  const cl = o.leadId ? await leadClient(o.leadId) : o.clientId ? DB.get('clients', o.clientId) : null;
+  if (cl && typeof subFormMissing === 'function' && subFormMissing(cl).length) {
+    toast('Fill in ' + cl.name + '\'s subscription form first. The sale opens once it is saved.', 'warn');
+    SUBF_NEXT = { id: cl.id, fn: () => saleFormOpen(o) }; return ACT['cxc.edit']({ dataset: { id: cl.id } });
+  }
+  return saleFormOpen(o);
+}
+function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
   const lead = leadId && DB.get('leads', leadId); const plot0 = plotId && DB.get('plots', plotId);
   const inducted = DB.q('realtors').filter(r => r.level);
   const fields = [
@@ -47,7 +66,7 @@ function saleForm({ leadId, clientId, plotId, stage } = {}) {
     const cl = !lead && !pick && DB.get('clients', v.clientId);
     if (cl && typeof subFormMissing === 'function' && subFormMissing(cl).length) {
       toast('Fill in ' + cl.name + '\'s subscription form first. Still to fill: ' + subFormMissing(cl).slice(0, 5).join(', ') + (subFormMissing(cl).length > 5 ? ' and more' : '') + '.', 'warn');
-      setTimeout(() => ACT['cxc.edit']({ dataset: { id: cl.id } }), 60); return false;
+      SUBF_NEXT = { id: cl.id, fn: () => saleFormOpen({ clientId: cl.id, plotId: v.plotIds[0] }) }; setTimeout(() => ACT['cxc.edit']({ dataset: { id: cl.id } }), 60); return false;
     }
     apiAct(() => createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId }), { reload, ok: r => (r.length > 1 ? r.length + ' sales (one per plot): ' + r.map(x => x.sale_no).join(', ') : 'Sale ' + r[0].sale_no) + ' created. Plan published to Tri-Pay.' })
       .then(r => { if (r && r[0]) setTimeout(async () => { openSale(r[0].id); if (leadId) { await DB.ensure(['clients']); const sl = DB.get('sales', r[0].id), ncl = sl && DB.get('clients', sl.clientId); if (ncl && subFormMissing(ncl).length) toast('Fill in ' + ncl.name + '\'s subscription form on their client page. ' + subFormMissing(ncl).length + ' items are still to fill.', 'warn'); } }, 50); });

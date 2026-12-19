@@ -162,6 +162,8 @@ export class PublicApiController {
       const p: any[] = []; let w = 'deleted_at IS NULL';
       if (q.phone) { p.push(q.phone.replace(/\D/g, '').replace(/^234/, '0')); w += ` AND phone_norm = $${p.length}`; }
       if (q.q) { p.push(`%${q.q}%`); w += ` AND (name ILIKE $${p.length} OR email ILIKE $${p.length})`; }
+      // for catching up: only clients added after this moment (an ISO date or time)
+      if (q.created_after && !Number.isNaN(Date.parse(q.created_after))) { p.push(new Date(q.created_after).toISOString()); w += ` AND created_at > $${p.length}`; }
       const rows = await this.db.rows(`SELECT id, name, phone, email, created_at FROM clients WHERE ${w} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`, p);
       return { data: rows, page: Number(q.page) || 1, has_more: rows.length === limit };
     });

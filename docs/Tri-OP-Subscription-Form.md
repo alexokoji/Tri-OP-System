@@ -37,3 +37,16 @@ If a chosen plot has been taken, Tri-OP answers **409** with `{ "error": "plots_
 # What Tri-Pay reads
 
 `GET /api/v1/clients/{id}` (key scope `clients:read`) and `GET /api/v1/inspection-codes/{code}` both return the whole form: `profile`, `referral`, `form` (`source`, `terms_accepted`, `signature_name`, `signed_on`, `extra`) and the `registration` checklist. Identification numbers are always masked.
+
+# From "Continue to payment" to Tri-Pay
+
+1. The visitor finishes the form. The site sends it to Tri-OP and receives `client_id`, `subscription_id` and `checkout_url` (the Tri-Pay address with the subscription in it).
+2. The site sends the visitor to `checkout_url`.
+3. Tri-Pay asks Tri-OP for everything it needs with `GET /api/v1/subscriptions/{subscription_id}`. The answer has `client_id`, the person's details, `form` (all the answers), the chosen plots with their prices, the referral, the estate and `registration`.
+4. Tri-Pay can read the client alone at any time with `GET /api/v1/clients/{client_id}`.
+
+Nothing more is needed on the Tri-OP side. What remains is for the website developer to send the visitor to `checkout_url`, and for the Tri-Pay developer to read the subscription as above.
+
+# Selling inside Tri-OP
+
+Converting a lead to a sale (or selling to a client) first checks the client's subscription form. If it is not complete, the form opens. Once it is saved and complete, the sale form opens. If the form was already filled in, the sale form opens straight away.

@@ -63,6 +63,7 @@ describe('What the website and Tri-Pay send in', () => {
     const d = (await lookup(code)).body.data;
     expect(d.person.profile.gender).toBe('female');
     expect(d.chosen_plots.map((x: any) => x.id).sort()).toEqual([plots[2].id, plots[3].id].sort());
+    expect(d.client_id).toBe(r.body.data.client_id);
     expect(d.form).toMatchObject({ terms_accepted: true, signature_name: 'Live Form', extra: { designation: 'Manager', refund_bank: 'GTBank', plots_quantity: 2 } });
     // a plot someone else holds sends the visitor back to the map with the taken ids
     await c.db.system(`UPDATE plots SET status = 'allocated' WHERE id = $1`, [plots[4].id]);
@@ -70,7 +71,11 @@ describe('What the website and Tri-Pay send in', () => {
     expect(gone.status).toBe(409); expect(gone.body).toMatchObject({ error: 'plots_taken', takenIds: [plots[4].id] });
     await c.db.system(`UPDATE plots SET status = 'available' WHERE id = $1`, [plots[4].id]);
     // Tri-Pay reads the whole form back from the client record
-    const full = await c.http.get(`/api/v1/clients/${r.body.data.id}`).set('authorization', `Bearer ${(await c.post(ADMIN, '/integrations/api-keys', { name: 'Pay reads clients', scopes: ['clients:read'] })).body.key}`);
+    const readAuth = `Bearer ${(await c.post(ADMIN, '/integrations/api-keys', { name: 'Pay reads clients', scopes: ['clients:read'] })).body.key}`;
+    const full = await c.http.get(`/api/v1/clients/${r.body.data.id}`).set('authorization', readAuth);
+    const list = await c.http.get('/api/v1/clients?q=Live%20Form&created_after=2000-01-01').set('authorization', readAuth);
+    expect(list.body.data.map((x: any) => x.id)).toContain(r.body.data.client_id);
+    expect((await c.http.get('/api/v1/clients?q=Live%20Form&created_after=2999-01-01').set('authorization', readAuth)).body.data).toHaveLength(0);
     expect(full.status).toBe(200);
     expect(full.body.data).toMatchObject({ name: 'Live Form', form: { source: 'website', terms_accepted: true, extra: { designation: 'Manager' } }, profile: { gender: 'female', next_of_kin: { name: 'Kin' } }, inspection_code: code, registration: { terms_signed: true } });
   });

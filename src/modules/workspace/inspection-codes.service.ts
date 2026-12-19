@@ -54,7 +54,7 @@ export class InspectionCodesService {
     const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
     const inspected = i.status === 'completed';
     return { data: {
-      subscription_id: i.id, checkout_url: InspectionCodesService.checkoutUrl(i.id), submitted_at: i.created_at,
+      subscription_id: i.id, client_id: client?.id ?? null, checkout_url: InspectionCodesService.checkoutUrl(i.id), submitted_at: i.created_at,
       code, inspected, can_proceed_to_payment: inspected,
       inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
       person: client

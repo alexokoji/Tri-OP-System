@@ -118,11 +118,23 @@ ACT['cxc.new'] = () => {
       apiAct(() => API.post('/clients', cxcBody(v, false)), { reload: ['clients'], ok: 'Client added' }).then(c => { if (c) { try { sessionStorage.removeItem('triop.draft.cx-client-new'); } catch (e) { } go((/^#\/crm/.test(location.hash) ? 'crm' : 'cx') + '/client/' + c.id); } });
     } });
 };
+/* When the form is opened on the way to a sale, SUBF_NEXT holds what to do once it is complete (open the sale form). */
+let SUBF_NEXT = null;
 ACT['cxc.edit'] = el => {
   const c = DB.get('clients', el.dataset.id); if (!c) return;
   if (!cxcCanEdit()) return toast('You do not have permission to edit clients.', 'warn');
-  openForm({ title: 'Client · Subscription form', wide: true, fields: cxcFields(c, true), vals: cxcVals(c), submit: 'Save changes',
-    onSubmit: v => { apiAct(() => API.patch('/clients/' + c.id, cxcBody(v, true)), { reload: ['clients'], ok: 'Client saved' }); } });
+  const next = SUBF_NEXT && SUBF_NEXT.id === c.id ? SUBF_NEXT.fn : null; SUBF_NEXT = null;
+  const docs = `<span class="small muted" style="margin-right:auto">Passport photo and ID are uploaded here:</span><button type="button" class="btn sm" data-act="cxc.photo" data-id="${c.id}">${icon('upload', 'sm')} Passport photo</button><button type="button" class="btn sm" data-act="cxc.ninfile" data-id="${c.id}">${icon('upload', 'sm')} ID document</button>`;
+  openForm({ title: 'Client · Subscription form', wide: true, fields: cxcFields(c, true), vals: cxcVals(c), submit: next ? 'Save and continue to the sale' : 'Save changes', extra: docs,
+    onSubmit: v => {
+      apiAct(() => API.patch('/clients/' + c.id, cxcBody(v, true)), { reload: ['clients'], ok: 'Client saved' }).then(r => {
+        if (!r || !next) return;
+        const m = subFormMissing(DB.get('clients', c.id) || c);
+        if (!m.length) { setTimeout(next, 80); return; }
+        toast('The subscription form is not complete yet. Still to fill: ' + m.slice(0, 6).join(', ') + (m.length > 6 ? ' and more' : '') + '.', 'warn');
+        go((/^#\/cx/.test(location.hash) ? 'cx' : 'crm') + '/client/' + c.id);
+      });
+    } });
 };
 ACT['cxc.nin'] = async el => {
   const id = el.dataset.id; const c = DB.get('clients', id);

@@ -180,7 +180,7 @@ export class PublicApiWritesController {
       const cur: any = await this.db.one(`SELECT profile FROM clients WHERE id = $1`, [id]);
       await this.db.query(`UPDATE clients SET profile = $2 WHERE id = $1`, [id, JSON.stringify({ ...(cur?.profile ?? {}), website_form: { ...(cur?.profile?.website_form ?? {}), extra } })]);
       const c: any = shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [id]));
-      return { data: { id, created, inspection_code: insRow?.inspection_code ?? null, code_sent: !!insRow?.code_sent_at,
+      return { data: { id, client_id: id, created, inspection_code: insRow?.inspection_code ?? null, code_sent: !!insRow?.code_sent_at,
         inspection: insRow ? { id: insRow.id, status: insRow.status, estate: { id: insRow.estate_id, code: insRow.estate_code, name: insRow.estate_name }, scheduled_date: insRow.scheduled_date, scheduled_time: insRow.scheduled_time, mode: insRow.mode } : null,
         subscription_id: insId, checkout_url: insId ? InspectionCodesService.checkoutUrl(insId) : null, registration: registrationChecklist(c.profile) } };
     }, this.idem(ik));
