@@ -6,6 +6,7 @@ import { pageOf } from '../../common/util';
 import { DbService } from '../../db/db.service';
 import { NoTx, Public } from '../../platform/auth/decorators';
 import { CrmService } from '../crm/crm.service';
+import { registrationChecklist, shapeClient } from '../crm/client-profile';
 import { CxService } from '../cx/cx.service';
 import { sizeClass, standardBand } from '../inventory/plot-size';
 import { ApiContext, ApiKeysService } from './api-keys.service';
@@ -169,9 +170,16 @@ export class PublicApiController {
   @Public() @NoTx() @Get('clients/:id')
   client(@Param('id', ParseUUIDPipe) id: string, @Headers('authorization') a: string, @Headers('x-api-key') k: string, @Res({ passthrough: true }) res: any) {
     return this.run(a, k, 'clients:read', res, async () => {
-      const c = await this.db.one(`SELECT id, name, phone, email, kyc->>'address' AS address, created_at FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
+      const c: any = await this.db.one(`SELECT id, name, phone, email, kyc->>'address' AS address, created_at, profile FROM clients WHERE id = $1 AND deleted_at IS NULL`, [id]);
       if (!c) throw notFound('Client');
-      return { data: c };
+      // Everything the client gave on the subscription form (on the website or in Tri-OP). The NIN and ID number are masked.
+      const sh: any = shapeClient(c)!.profile; const { nin_doc, photo_file_id, website_form, referral, ...rest } = sh;
+      const ins: any = await this.db.one(`SELECT id, inspection_code FROM site_inspections WHERE client_id = $1 AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 1`, [id]);
+      return { data: { id: c.id, name: c.name, phone: c.phone, email: c.email, address: c.address, created_at: c.created_at,
+        profile: { ...rest, has_photo: !!photo_file_id, has_id_document: !!nin_doc },
+        referral: referral ? { code: referral.code ?? null, realtor_id: referral.realtor_id ?? null, realtor_name: referral.name ?? null } : null,
+        form: website_form ? { source: website_form.source ?? 'website', terms_accepted: !!website_form.terms_accepted, signature_name: website_form.signature_name ?? null, signed_on: website_form.signed_on ?? null, extra: website_form.extra ?? null } : null,
+        registration: registrationChecklist(sh), inspection_code: ins?.inspection_code ?? null, subscription_id: ins?.id ?? null } };
     });
   }
 

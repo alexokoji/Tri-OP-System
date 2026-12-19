@@ -30,10 +30,12 @@ class InspectionBookingDto extends createZodDto(z.object({
 const nok = z.object({ name: short(120), relationship: short(60), phone: short(30), email: z.string().email().optional().or(z.literal('')), address: short(300) }).partial();
 class ClientRegistrationDto extends createZodDto(z.object({
   name: z.string().trim().min(2).max(200), phone: z.string().trim().min(5).max(40), email: z.string().email().optional().or(z.literal('')), address: short(500),
-  title: short(20), gender: z.enum(['male', 'female', 'other']).optional(), date_of_birth: date.optional(), marital_status: short(30), nationality: short(60), state_of_origin: short(60),
+  title: short(20), gender: z.preprocess((g) => (typeof g === 'string' ? (g.trim().toLowerCase() || undefined) : g), z.enum(['male', 'female', 'other']).optional()), date_of_birth: date.optional(), marital_status: short(30), nationality: short(60), state_of_origin: short(60),
   occupation: short(120), employer: short(160), alternate_phone: short(30), nin: z.string().regex(/^\d{11}$/, 'The NIN is 11 digits').optional(), id_type: short(40), id_number: short(60),
   next_of_kin: nok.optional(), referral_code: short(40), signature_name: short(200), terms_accepted: z.boolean().optional(), inspection_code: short(20),
   extra: z.record(z.any()).optional(),
+  /** The plots chosen on the form's plot step (Tri-OP plot ids). They are checked and kept on the inspection. */
+  plot_ids: z.array(z.string().uuid()).max(20).optional(),
   /** Where and when the person wants to inspect. When the form is sent with no inspection yet, Tri-OP books it here and makes the code. */
   inspection: z.object({ estate_id: z.string().uuid().optional(), estate_code: short(20), plot_ids: z.array(z.string().uuid()).max(20).optional(), preferred_date: date.optional(),
     preferred_time: z.string().regex(/^[0-2]\d:[0-5]\d$/).optional(), mode: z.enum(['physical', 'virtual']).optional(), notes: short(1000) })
@@ -99,6 +101,18 @@ export class PublicApiWritesController {
       const phone = normalizePhone(dto.phone); if (!phone) throw new BadRequestException('The phone number is not valid');
       const ins: any = dto.inspection_code ? await this.db.one(`SELECT id, lead_id, client_id FROM site_inspections WHERE inspection_code = $1`, [dto.inspection_code.trim().toUpperCase()]) : null;
       if (dto.inspection_code && !ins) throw new NotFoundException('Unknown inspection code');
+      // The plots chosen on the form's plot step: all must be in the inspection's estate and still free (or already this person's). A taken plot sends the visitor back to the map.
+      let formPlots: string[] = [];
+      if (ins && dto.plot_ids?.length) {
+        const insFull: any = await this.db.one(`SELECT estate_id, interest_plot_ids, plot_id FROM site_inspections WHERE id = $1`, [ins.id]);
+        const mine = new Set<string>([...(insFull?.interest_plot_ids ?? []), ...(insFull?.plot_id ? [insFull.plot_id] : [])]);
+        const want = [...new Set(dto.plot_ids)];
+        const rows = await this.db.rows<{ id: string; status: string; estate_id: string }>(`SELECT id, status, estate_id FROM plots WHERE id = ANY($1::uuid[])`, [want]);
+        if (rows.length !== want.length || rows.some((r) => r.estate_id !== insFull?.estate_id)) throw new BadRequestException('One of the plots is not in that estate');
+        const taken = rows.filter((r) => !(r.status === 'available' || (mine.has(r.id) && r.status === 'reserved'))).map((r) => r.id);
+        if (taken.length) throw new ConflictException({ error: 'plots_taken', message: taken.length === 1 ? 'That plot has just been taken. Please choose another.' : 'Some of those plots have just been taken. Please choose others.', takenIds: taken });
+        formPlots = want;
+      }
       // A referral code that is not valid stops the form from being saved, so the referral details Tri-Pay receives are always real
       if (dto.referral_code?.trim()) {
         const chk = await this.referrals.check(dto.referral_code);
@@ -108,7 +122,7 @@ export class PublicApiWritesController {
       const sent: Record<string, any> = { title: dto.title, gender: dto.gender, date_of_birth: dto.date_of_birth, marital_status: dto.marital_status, nationality: dto.nationality, state_of_origin: dto.state_of_origin, occupation: dto.occupation, employer: dto.employer,
         alternate_phone: dto.alternate_phone, nin: dto.nin, id_type: dto.id_type, id_number: dto.id_number, next_of_kin: dto.next_of_kin };
       if (referrer) sent.referral = { code: dto.referral_code!.trim().toUpperCase(), realtor_id: referrer.id, name: referrer.name }; else if (dto.referral_code) sent.referral = { code: dto.referral_code.trim().toUpperCase() };
-      if (dto.signature_name || dto.terms_accepted) sent.website_form = { signature_name: dto.signature_name, terms_accepted: !!dto.terms_accepted, signed_on: today(), ...(dto.extra ? { extra: dto.extra } : {}) };
+      if (dto.signature_name || dto.terms_accepted) sent.website_form = { source: 'website', signature_name: dto.signature_name, terms_accepted: !!dto.terms_accepted, signed_on: today(), ...(dto.extra ? { extra: dto.extra } : {}) };
       const existing: any = await this.db.one(`SELECT id, profile, kyc FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL FOR UPDATE`, [phone]);
       let id: string; let created = false;
       if (existing) {
@@ -146,6 +160,7 @@ export class PublicApiWritesController {
       if (insId) {
         const before: any = await this.db.one(`SELECT lead_id, client_id, code_sent_at FROM site_inspections WHERE id = $1`, [insId]);
         await this.db.query(`UPDATE site_inspections SET client_id = coalesce(client_id, $2) WHERE id = $1`, [insId, id]);
+        if (formPlots.length) await this.db.query(`UPDATE site_inspections SET interest_plot_ids = $2::uuid[] WHERE id = $1`, [insId, formPlots]);
         if (before?.lead_id) await this.db.query(`UPDATE leads SET client_id = coalesce(client_id, $2), last_activity_at = now() WHERE id = $1`, [before.lead_id, id]);
         // the code goes out again only if it never went out, or the form brought an email address it was not yet sent to
         const emailed = dto.email ? await this.db.one(`SELECT 1 FROM outbound_messages WHERE related_type = 'inspection_code' AND related_id = $1 AND channel = 'email'`, [insId]) : true;

@@ -43,8 +43,14 @@ function saleForm({ leadId, clientId, plotId, stage } = {}) {
       apiAct(async () => { for (const p of v.plotIds) await API.post('/plots/' + p + '/reserve', { lead_id: who.id }); }, { reload, ok: () => (v.plotIds.length > 1 ? v.plotIds.length + ' plots' : 'Plot') + ' reserved for ' + who.name + ' for ' + DB.setting('reservationDays') + ' days' });
       return;
     }
+    /* The subscription form comes first: Tri-Pay is given the client's details with the sale, so the form must be filled in before the sale is made. */
+    const cl = !lead && !pick && DB.get('clients', v.clientId);
+    if (cl && typeof subFormMissing === 'function' && subFormMissing(cl).length) {
+      toast('Fill in ' + cl.name + '\'s subscription form first. Still to fill: ' + subFormMissing(cl).slice(0, 5).join(', ') + (subFormMissing(cl).length > 5 ? ' and more' : '') + '.', 'warn');
+      setTimeout(() => ACT['cxc.edit']({ dataset: { id: cl.id } }), 60); return false;
+    }
     apiAct(() => createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId }), { reload, ok: r => (r.length > 1 ? r.length + ' sales (one per plot): ' + r.map(x => x.sale_no).join(', ') : 'Sale ' + r[0].sale_no) + ' created. Plan published to Tri-Pay.' })
-      .then(r => { if (r && r[0]) setTimeout(() => openSale(r[0].id), 50); });
+      .then(r => { if (r && r[0]) setTimeout(async () => { openSale(r[0].id); if (leadId) { await DB.ensure(['clients']); const sl = DB.get('sales', r[0].id), ncl = sl && DB.get('clients', sl.clientId); if (ncl && subFormMissing(ncl).length) toast('Fill in ' + ncl.name + '\'s subscription form on their client page. ' + subFormMissing(ncl).length + ' items are still to fill.', 'warn'); } }, 50); });
   } });
 }
 /* Also opened from the plot drawer in inventory, where clients and leads are not loaded yet. */

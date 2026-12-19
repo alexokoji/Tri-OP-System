@@ -17,6 +17,13 @@ export function mergeProfile(stored: Record<string, any>, sent: Record<string, a
     if (v === undefined) continue;
     if (k === 'nin' || k === 'id_number') { const col = k + '_enc'; if (v === '') delete out[col]; else out[col] = encryptJson(v); continue; }
     if (k === 'next_of_kin') { const nok = { ...(out.next_of_kin ?? {}) }; for (const [nk, nv] of Object.entries(v as Record<string, any>)) { if (nv === '' || nv == null) delete nok[nk]; else nok[nk] = nv; } out.next_of_kin = nok; continue; }
+    if (k === 'website_form') {
+      // The subscription form: the signature, the terms and the extra answers merge field by field, so saving one answer never wipes the rest
+      const wf = { ...(out.website_form ?? {}) }; const { extra, ...flat } = v as Record<string, any>;
+      for (const [fk, fv] of Object.entries(flat)) { if (fv === undefined) continue; if (fv === '' || fv == null) delete wf[fk]; else wf[fk] = fv; }
+      if (extra && typeof extra === 'object') { const ex = { ...(wf.extra ?? {}) }; for (const [ek, ev] of Object.entries(extra)) { if (ev === '' || ev == null) delete ex[ek]; else ex[ek] = ev; } wf.extra = ex; }
+      out.website_form = wf; continue;
+    }
     if (v === '' || v == null) delete out[k]; else out[k] = v;
   }
   return out;

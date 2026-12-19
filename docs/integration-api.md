@@ -60,7 +60,7 @@ GET /api/v1/inspections                      ?status= &estate_id= &client_id= &c
 GET /api/v1/sales                            ?status= &client_id= &created_since=
 GET /api/v1/sales/{id}                       with instalments and payments
 GET /api/v1/clients                          ?phone= &q=
-GET /api/v1/clients/{id}
+GET /api/v1/clients/{id}                     the client and everything on their subscription form (ID numbers masked), referral, registration checklist, inspection_code, subscription_id
 GET /api/v1/realtors                         ?level=associate|maverick &stage=
 ```
 

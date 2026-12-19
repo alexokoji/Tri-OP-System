@@ -48,6 +48,9 @@ const profileShape = z.object({
   id_type: short(40), id_number: short(60),
   next_of_kin: z.object({ name: short(120), relationship: short(60), phone: short(30), email: z.string().email().optional().or(z.literal('')), address: short(300) }).partial().optional(),
   notes: short(2000),
+  /** The subscription form's own answers (same keys the website form sends): signature, terms, and the extra answers such as designation, work phone, purpose of purchase and the refund bank account. */
+  website_form: z.object({ signature_name: short(200), terms_accepted: z.boolean().optional(), source: short(20), extra: z.record(z.any()).optional() }).partial().optional(),
+  referral_code: short(40),
 }).partial();
 const clientShape = z.object({
   name: z.string().min(2), phone: z.string().min(5), email: z.string().email().optional().or(z.literal('')), address: z.string().max(500).optional(),
@@ -206,14 +209,32 @@ export class CrmController {
       `SELECT ${CLIENT_COLS}, (SELECT count(*)::int FROM sales s WHERE s.client_id = c.id) AS purchases FROM clients c WHERE ${w} ORDER BY c.created_at DESC LIMIT 500`, p)).map((r: any) => shapeClient(r)) };
   }
 
+  /** A profile sent from the Tri-OP subscription form: the referral code becomes the referral (checked against the realtors), and the form is marked as filled in Tri-OP. */
+  private async readyProfile(profile?: Record<string, any>, stored?: Record<string, any>): Promise<Record<string, any>> {
+    if (!profile) return {};
+    const { referral_code, ...rest } = profile as Record<string, any>; const out: Record<string, any> = { ...rest };
+    if (referral_code !== undefined) {
+      const code = String(referral_code).trim().toUpperCase();
+      if (!code) out.referral = '';
+      else {
+        const r: any = await this.db.one(`SELECT id, name FROM realtors WHERE upper(referral_code) = $1 AND stage IN ('inducted','maverick')`, [code]);
+        if (!r) throw new BadRequestException('The referral code is not valid. Check it with the realtor, or leave it blank.');
+        out.referral = { code, realtor_id: r.id, name: r.name };
+      }
+    }
+    if (out.website_form) { const was = stored?.website_form ?? {}; out.website_form = { ...(was.source ? {} : { source: 'tri-op' }), ...(out.website_form.terms_accepted && !was.signed_on ? { signed_on: new Date().toISOString().slice(0, 10) } : {}), ...out.website_form }; }
+    return out;
+  }
+
   @Post('clients') @Can('crm', 'create')
   async createClient(@Body() dto: ClientDto, @CurrentUser() u: AuthUser) {
     const phone = normalizePhone(dto.phone);
     if (!phone) throw new BadRequestException('Phone number is not valid');
     if (dto.assigned_officer_id && dto.assigned_officer_id !== u.id) this.policy.require(u, 'crm', 'assign');
+    const ready = await this.readyProfile(dto.profile);
     const r = await this.db.attempt(() => this.db.one(
       `INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id, kyc, profile) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, dto.assigned_officer_id ?? u.id, JSON.stringify({ address: dto.address ?? null, docs: {} }), JSON.stringify(mergeProfile({}, dto.profile ?? {}))]));
+      [this.db.companyId, dto.name, dto.phone, phone, dto.email || null, dto.assigned_officer_id ?? u.id, JSON.stringify({ address: dto.address ?? null, docs: {} }), JSON.stringify(mergeProfile({}, ready))]));
     if (!r.ok) throw new ConflictException('A client with this phone number already exists');
     await this.audit.record({ action: 'client.created', entity: 'client', entityId: r.value.id, after: { name: dto.name } });
     return shapeClient(await this.db.one(`SELECT ${CLIENT_COLS} FROM clients c WHERE c.id = $1`, [r.value.id]));
@@ -234,7 +255,7 @@ export class CrmController {
     if (dto.address !== undefined) kyc.address = dto.address;
     if (dto.kyc !== undefined) kyc.docs = { ...(kyc.docs ?? {}), ...dto.kyc };
     if (dto.address !== undefined || dto.kyc !== undefined) set('kyc', JSON.stringify(kyc));
-    if (dto.profile !== undefined) set('profile', JSON.stringify(mergeProfile(before.profile ?? {}, dto.profile)));
+    if (dto.profile !== undefined) set('profile', JSON.stringify(mergeProfile(before.profile ?? {}, await this.readyProfile(dto.profile, before.profile))));
     if (sets.length) {
       const r = await this.db.attempt(() => this.db.query(`UPDATE clients SET ${sets.join(', ')} WHERE id = $1`, p));
       if (!r.ok) throw new ConflictException('A client with this phone number already exists');

@@ -53,19 +53,24 @@ function cxcFields(c, editing) {
   return [
     { n: 'sep1', t: 'sep', l: 'Basic information' },
     { n: 'title', l: 'Title', t: 'select', o: CXC_TITLES, half: true },
-    { n: 'name', l: 'Full name', req: true, half: true, ph: 'As on their ID' },
+    { n: 'name', l: 'Full name', req: true, half: true, ph: 'As it should appear on their documents' },
+    { n: 'maiden_name', l: 'Maiden name', half: true, ph: 'If applicable' },
     { n: 'gender', l: 'Gender', t: 'select', o: [['male', 'Male'], ['female', 'Female'], ['other', 'Other']], half: true },
     { n: 'date_of_birth', l: 'Date of birth', t: 'date', half: true, vf: v => v && v > today() ? 'The date of birth cannot be in the future' : '' },
     { n: 'marital_status', l: 'Marital status', t: 'select', o: CXC_MARITAL, half: true },
     { n: 'nationality', l: 'Nationality', half: true },
     { n: 'state_of_origin', l: 'State of origin', t: 'select', o: CXC_STATES, half: true },
-    { n: 'occupation', l: 'Occupation', half: true },
-    { n: 'employer', l: 'Employer or business', half: true },
+    { n: 'sepE', t: 'sep', l: 'Current employment' },
+    { n: 'employer', l: 'Employer', half: true, ph: 'Company or business name' },
+    { n: 'designation', l: 'Designation', half: true, ph: 'Their role' },
+    { n: 'occupation', l: 'Occupation', half: true, ph: 'Profession' },
+    { n: 'work_phone', l: 'Work telephone', t: 'tel', half: true },
     { n: 'sep2', t: 'sep', l: 'Contact' },
     { n: 'phone', l: 'Phone', t: 'tel', req: true, half: true },
     { n: 'alternate_phone', l: 'Alternative phone', t: 'tel', half: true },
     { n: 'email', l: 'Email', t: 'email', half: true },
-    { n: 'address', l: 'Residential address', t: 'textarea' },
+    { n: 'address', l: 'Permanent address', t: 'textarea', ph: 'Street, city, state' },
+    { n: 'mailing_address', l: 'Residential mailing address', t: 'textarea', ph: 'If different from above' },
     { n: 'sep3', t: 'sep', l: 'Identification' },
     { n: 'nin', l: 'National Identification Number (NIN)', half: true, ph: hasNin ? 'Saved (' + p.nin_masked + '). Type to replace' : '11 digits', hint: hasNin ? 'Leave blank to keep the saved NIN.' : 'Kept encrypted. Shown masked on screen.', vf: v => v && !/^\d{11}$/.test(v) ? 'The NIN is exactly 11 digits' : '' },
     { n: 'id_type', l: 'Other ID (optional)', t: 'select', o: CXC_ID_TYPES, half: true },
@@ -76,15 +81,29 @@ function cxcFields(c, editing) {
     { n: 'nok_phone', l: 'Phone', t: 'tel', half: true },
     { n: 'nok_email', l: 'Email', t: 'email', half: true },
     { n: 'nok_address', l: 'Address', t: 'textarea' },
+    { n: 'sepP', t: 'sep', l: 'Purpose of purchase' },
+    { n: 'purpose_of_purchase', l: 'Purpose', t: 'select', o: ['Residential', 'Reselling'] },
+    { n: 'sepB', t: 'sep', l: 'Their bank account (used for any refund)' },
+    { n: 'refund_bank', l: 'Bank name', half: true },
+    { n: 'refund_account_number', l: 'Account number', half: true, ph: '10 digits', vf: v => v && !/^\d{10}$/.test(v) ? 'The account number is 10 digits' : '' },
+    { n: 'refund_account_name', l: 'Account name', ph: 'As it appears on the account' },
+    { n: 'sepR', t: 'sep', l: 'Referral, terms and signature' },
+    { n: 'referral_code', l: 'Referral code (if a realtor referred them)', half: true, ph: 'The code the realtor gave them' },
+    { n: 'signature_name', l: 'Signature (type their full name as entered above)', half: true },
+    { n: 'terms_accepted', t: 'check', l: 'The client has read and accepted the terms, and signed the subscription form' },
     { n: 'sep5', t: 'sep', l: 'Other' },
     { n: 'officer', l: 'Assigned officer', t: 'select', o: coUsers().map(u => [u.id, u.name]), half: true },
     { n: 'notes', l: 'Notes', t: 'textarea', ph: 'Preferences, how to reach them, anything the team should know' }
   ];
 }
-const cxcVals = c => { const p = cxcP(c || {}), k = cxcKin(c || {}); return c ? { title: p.title || '', name: c.name, gender: p.gender || '', date_of_birth: p.date_of_birth || '', marital_status: p.marital_status || '', nationality: p.nationality || 'Nigerian', state_of_origin: p.state_of_origin || '', occupation: p.occupation || '', employer: p.employer || '', phone: c.phone, alternate_phone: p.alternate_phone || '', email: c.email || '', address: c.address || '', nin: '', id_type: p.id_type || '', id_number: '', nok_name: k.name || '', nok_relationship: k.relationship || '', nok_phone: k.phone || '', nok_email: k.email || '', nok_address: k.address || '', officer: c.officer || '', notes: p.notes || '' } : { nationality: 'Nigerian' }; };
+const cxcSubVals = p => { const wf = p.website_form || {}, ex = wf.extra || {}; return { maiden_name: ex.maiden_name || '', mailing_address: ex.mailing_address || '', designation: ex.designation || '', work_phone: ex.work_phone || '', purpose_of_purchase: ex.purpose_of_purchase || '', refund_bank: ex.refund_bank || '', refund_account_number: ex.refund_account_number || '', refund_account_name: ex.refund_account_name || '', referral_code: (p.referral || {}).code || '', signature_name: wf.signature_name || '', terms_accepted: !!wf.terms_accepted }; };
+const cxcVals = c => { const p = cxcP(c || {}), k = cxcKin(c || {}); return c ? { title: p.title || '', name: c.name, gender: p.gender || '', date_of_birth: p.date_of_birth || '', marital_status: p.marital_status || '', nationality: p.nationality || 'Nigerian', state_of_origin: p.state_of_origin || '', occupation: p.occupation || '', employer: p.employer || '', phone: c.phone, alternate_phone: p.alternate_phone || '', email: c.email || '', address: c.address || '', nin: '', id_type: p.id_type || '', id_number: '', ...cxcSubVals(p), nok_name: k.name || '', nok_relationship: k.relationship || '', nok_phone: k.phone || '', nok_email: k.email || '', nok_address: k.address || '', officer: c.officer || '', notes: p.notes || '' } : { nationality: 'Nigerian' }; };
 function cxcBody(v, editing) {
   const profile = { title: v.title || '', gender: v.gender || '', date_of_birth: v.date_of_birth || '', marital_status: v.marital_status || '', nationality: v.nationality || '', state_of_origin: v.state_of_origin || '', occupation: v.occupation || '', employer: v.employer || '', alternate_phone: v.alternate_phone || '', id_type: v.id_type || '', notes: v.notes || '',
     next_of_kin: { name: v.nok_name || '', relationship: v.nok_relationship || '', phone: v.nok_phone || '', email: v.nok_email || '', address: v.nok_address || '' } };
+  const ex = {}; ['maiden_name', 'mailing_address', 'designation', 'work_phone', 'purpose_of_purchase', 'refund_bank', 'refund_account_number', 'refund_account_name'].forEach(k => { ex[k] = (v[k] || '').trim(); });
+  profile.website_form = { signature_name: (v.signature_name || '').trim(), terms_accepted: !!v.terms_accepted, extra: ex };
+  profile.referral_code = (v.referral_code || '').trim();
   if (v.nin) profile.nin = v.nin;                  // blank keeps what is saved
   if (v.id_number) profile.id_number = v.id_number;
   const body = { name: v.name.trim(), phone: v.phone.trim(), email: v.email || (editing ? '' : undefined), address: v.address || undefined, profile };
@@ -93,16 +112,16 @@ function cxcBody(v, editing) {
 }
 ACT['cxc.new'] = () => {
   if (!perm('crm', 'create')) return toast('You do not have permission to add clients.', 'warn');
-  openForm({ title: 'New client', wide: true, draft: 'cx-client-new', fields: cxcFields(null), vals: cxcVals(null), submit: 'Add client',
+  openForm({ title: 'New client · Subscription form', wide: true, draft: 'cx-client-new', fields: cxcFields(null), vals: cxcVals(null), submit: 'Add client',
     onSubmit: v => {
       const d = typeof findDup === 'function' ? findDup(v) : null; if (d && DB.get('clients', d.id)) { toast('A client with this phone or email already exists: ' + d.name, 'bad'); return false; }
-      apiAct(() => API.post('/clients', cxcBody(v, false)), { reload: ['clients'], ok: 'Client added' }).then(c => { if (c) { try { sessionStorage.removeItem('triop.draft.cx-client-new'); } catch (e) { } go('cx/client/' + c.id); } });
+      apiAct(() => API.post('/clients', cxcBody(v, false)), { reload: ['clients'], ok: 'Client added' }).then(c => { if (c) { try { sessionStorage.removeItem('triop.draft.cx-client-new'); } catch (e) { } go((/^#\/crm/.test(location.hash) ? 'crm' : 'cx') + '/client/' + c.id); } });
     } });
 };
 ACT['cxc.edit'] = el => {
   const c = DB.get('clients', el.dataset.id); if (!c) return;
   if (!cxcCanEdit()) return toast('You do not have permission to edit clients.', 'warn');
-  openForm({ title: 'Edit client', wide: true, fields: cxcFields(c, true), vals: cxcVals(c), submit: 'Save changes',
+  openForm({ title: 'Client · Subscription form', wide: true, fields: cxcFields(c, true), vals: cxcVals(c), submit: 'Save changes',
     onSubmit: v => { apiAct(() => API.patch('/clients/' + c.id, cxcBody(v, true)), { reload: ['clients'], ok: 'Client saved' }); } });
 };
 ACT['cxc.nin'] = async el => {
@@ -133,7 +152,7 @@ function cxClientPage(id) {
     card('Contact', kv([['Phone', v(c.phone)], ['Alternative phone', v(p.alternate_phone)], ['Email', v(c.email)], ['Residential address', v(c.address)], ['Assigned officer', v(userName(c.officer))]]), { ic: 'phone' }),
     card('Identification', kv([['NIN', p.has_nin ? `<code>${esc(p.nin_masked)}</code>` : '<span class="pill mute">Not on record</span>'], [p.id_type || 'Other ID', p.id_number_masked ? `<code>${esc(p.id_number_masked)}</code>` : dash]]) + cxcNinDoc(c, w) + (p.has_nin || p.id_number_masked ? (w ? `<div style="margin-top:12px"><button class="btn sm" data-act="cxc.nin" data-id="${id}">${icon('eye', 'sm')} Show Full NIN</button><span class="small muted" style="margin-left:10px">Each view is recorded in the audit log.</span></div>` : '') : (w ? `<p class="small muted" style="margin-top:10px">Use Edit Client to add the NIN.</p>` : '')), { ic: 'shield' }),
     card('Next of kin', kv([['Full name', v(k.name)], ['Relationship', v(k.relationship)], ['Phone', v(k.phone)], ['Email', v(k.email)], ['Address', v(k.address)]]), { ic: 'users' }),
-    cxcWebsiteForm(p),
+    cxcSubForm(c, w),
     card('Notes', p.notes ? `<p style="white-space:pre-wrap">${esc(p.notes)}</p>` : emptyState('No notes yet.', 'file'), { ic: 'file' }),
     card('Purchases', ss.length ? ss.map(s => lrow({ ic: 'receipt', title: esc(s.no) + ' · ' + esc((s.plotIds || []).map(i => plotLabel(DB.get('plots', i))).join('; ')), sub: fmtDate(s.date) + ' · ' + money(s.paid) + ' of ' + money(s.total), right: spill(s.status), href: '#/crm/sales' })).join('') : emptyState('No purchases yet.', 'estate'), { ic: 'estate' }),
     card('Tickets', tks.length ? tks.slice(0, 10).map(t => lrow({ ic: 'headset', title: esc(t.subject), sub: esc(t.no) + ' · ' + esc(t.category || ''), right: spill(t.status), href: `#/cx/tickets?t=${t.id}` })).join('') : emptyState('No tickets for this client.', 'headset'), { ic: 'headset' })
@@ -179,16 +198,26 @@ ACT['cxc.stmt'] = async el => {
 ACT['cxc.stmtpdf'] = el => rdSave('/cx/clients/' + el.dataset.id + '/statement/pdf', {}, 'statement-of-account.pdf');
 ACT['cxc.stmtmail'] = el => confirmDlg('Email this statement of account to the client as a PDF?', () => { apiAct(() => API.post('/cx/clients/' + el.dataset.id + '/statement/email', {}), { ok: 'Statement queued for the client' }); }, { title: 'Email statement', yes: 'Send' });
 
-/* What the client filled in on the website subscription form: who referred them, the name they signed with, the terms, and any extra answers. Shown only for clients who came through the form. */
-function cxcWebsiteForm(p) {
-  const f = p.website_form, r = p.referral; if (!f && !r) return '';
-  const ex = f && f.extra || {}; const plotsN = Number(ex.plots_quantity) || 0;
+/* The subscription form: the one form every client fills, on the website (when they buy by themselves) or here in Tri-OP (when a sales officer sells to them).
+   Both save to the same place, so the sales team, Customer Experience and Tri-Pay all see the same answers. */
+const SUBF_TECH = k => /^plot_\d+_/.test(k) || ['plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k);
+const SUBF_LABELS = { maiden_name: 'Maiden name', mailing_address: 'Residential mailing address', designation: 'Designation', work_phone: 'Work telephone', purpose_of_purchase: 'Purpose of purchase', refund_bank: 'Refund bank', refund_account_number: 'Refund account number', refund_account_name: 'Refund account name', estate: 'Estate', estate_id: '', estate_code: '' };
+/* What the form still lacks. These are the same items the website form insists on. */
+function subFormMissing(c) {
+  const p = cxcP(c), k = cxcKin(c), wf = p.website_form || {}, ex = wf.extra || {};
+  return [['Full name', c.name], ['Date of birth', p.date_of_birth], ['Email', c.email], ['Mobile', c.phone], ['Permanent address', c.address], ['Employer', p.employer], ['Designation', ex.designation], ['Occupation', p.occupation], ['Work telephone', ex.work_phone],
+    ['Next of kin name', k.name], ['Next of kin relationship', k.relationship], ['Next of kin telephone', k.phone], ['Purpose of purchase', ex.purpose_of_purchase], ['Refund bank', ex.refund_bank], ['Refund account number', ex.refund_account_number], ['Refund account name', ex.refund_account_name],
+    ['Means of identification', p.has_nin || p.id_number_masked], ['ID upload', p.nin_doc], ['Passport photograph', p.photo_file_id], ['Terms accepted', wf.terms_accepted], ['Signature', wf.signature_name]].filter(x => !x[1]).map(x => x[0]);
+}
+function cxcSubForm(c, w) {
+  const p = cxcP(c), f = p.website_form || {}, r = p.referral, ex = f.extra || {}; const plotsN = Number(ex.plots_quantity) || 0; const miss = subFormMissing(c);
   const plotRows = Array.from({ length: plotsN }, (_, i) => { const n = i + 1; return ['Plot ' + n, esc((ex['plot_' + n + '_number'] ? 'Plot ' + ex['plot_' + n + '_number'] : '') + (ex['plot_' + n + '_block'] ? ' · ' + ex['plot_' + n + '_block'] : '') + (ex['plot_' + n + '_size_sqm'] ? ' · ' + ex['plot_' + n + '_size_sqm'] + ' sqm' : '')) + ' · <b>' + money(naira(ex['plot_' + n + '_price_kobo'] || 0)) + '</b>']; });
   if (plotsN) plotRows.push(['Total of chosen plots', '<b>' + money(naira(ex.plots_total_kobo || 0)) + '</b>']);
-  const tech = k => /^plot_\d+_/.test(k) || ['plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k);
-  const extra = f && f.extra ? Object.entries(f.extra).filter(([k, x]) => !tech(k) && x !== '' && x != null).map(([k, x]) => [esc(capWords(String(k).replace(/_/g, ' '))), esc(typeof x === 'object' ? JSON.stringify(x) : String(x))]) : [];
-  const rows = [['Source', 'Website subscription form']];
+  const extra = Object.entries(ex).filter(([k, x]) => !SUBF_TECH(k) && SUBF_LABELS[k] !== '' && x !== '' && x != null).map(([k, x]) => [esc(SUBF_LABELS[k] || capWords(String(k).replace(/_/g, ' '))), esc(typeof x === 'object' ? JSON.stringify(x) : String(x))]);
+  const rows = [['Status', miss.length ? spill(miss.length + ' item' + (miss.length > 1 ? 's' : '') + ' still to fill', 'warn') : spill('Complete', 'ok')], ['Filled in', f.source === 'website' ? 'On the Triconna website' : f.source === 'tri-op' ? 'In Tri-OP' : '<span class="muted">Not started</span>']];
   if (r) { rows.push(['Referral code', '<code>' + esc(r.code || '') + '</code>']); if (r.name) rows.push(['Referred by', esc(r.name)]); }
-  if (f && (f.signature_name || f.terms_accepted || f.signed_on)) rows.push(['Signed as', f.signature_name ? esc(f.signature_name) : '<span class="muted">Not set</span>'], ['Terms accepted', f.terms_accepted ? spill('Accepted', 'ok') : spill('Not accepted', 'mute')], ['Form date', f.signed_on ? esc(fmtDate(f.signed_on)) : '<span class="muted">Not set</span>']);
-  return card('Website subscription form', kv(rows.concat(plotRows, extra)), { ic: 'file' });
+  if (f.signature_name || f.terms_accepted || f.signed_on) rows.push(['Signed as', f.signature_name ? esc(f.signature_name) : '<span class="muted">Not set</span>'], ['Terms accepted', f.terms_accepted ? spill('Accepted', 'ok') : spill('Not accepted', 'mute')], ['Form date', f.signed_on ? esc(fmtDate(f.signed_on)) : '<span class="muted">Not set</span>']);
+  const todo = miss.length ? `<p class="small muted" style="margin-top:12px">Still to fill: ${esc(miss.join(', '))}.</p>` : '';
+  const btn = w ? `<div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap"><button class="btn sm primary" data-act="cxc.edit" data-id="${c.id}">${icon('edit', 'sm')} ${f.source ? 'Edit' : 'Fill in'} subscription form</button>${p.photo_file_id ? '' : `<button class="btn sm" data-act="cxc.photo" data-id="${c.id}">${icon('upload', 'sm')} Passport photo</button>`}${p.nin_doc ? '' : `<button class="btn sm" data-act="cxc.ninfile" data-id="${c.id}">${icon('upload', 'sm')} ID document</button>`}</div>` : '';
+  return card('Subscription form', kv(rows.concat(plotRows, extra)) + todo + btn, { ic: 'file' });
 }

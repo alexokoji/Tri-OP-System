@@ -52,6 +52,42 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await post(siteKey, '/inspections', { name: 'Z Z', phone: '08040002222', preferred_date: future(2) })).status).toBe(400);
   });
 
+  it('takes the live site form as it is sent: capital letters in the gender, and the plots chosen on the plot step', async () => {
+    const book = await post(siteKey, '/inspections', { name: 'Live Form', phone: '08040007001', estate_code: estate.code, preferred_date: future(3) });
+    const code = book.body.data.inspection_code;
+    const payload = { name: 'Live Form', phone: '08040007001', email: 'live.form@mail.example', address: '1 Site Road', gender: 'Female', marital_status: 'Single', date_of_birth: '1990-01-01', signature_name: 'Live Form', terms_accepted: true,
+      inspection_code: code, plot_ids: [plots[2].id, plots[3].id], next_of_kin: { name: 'Kin', relationship: 'Sibling', phone: '08040007002' },
+      extra: { designation: 'Manager', work_phone: '08040007003', purpose_of_purchase: 'Residential', refund_bank: 'GTBank', refund_account_number: '0123456789', refund_account_name: 'Live Form', maiden_name: 'Old' } };
+    const r = await post(siteKey, '/clients', payload);
+    expect(r.status).toBe(201);
+    const d = (await lookup(code)).body.data;
+    expect(d.person.profile.gender).toBe('female');
+    expect(d.chosen_plots.map((x: any) => x.id).sort()).toEqual([plots[2].id, plots[3].id].sort());
+    expect(d.form).toMatchObject({ terms_accepted: true, signature_name: 'Live Form', extra: { designation: 'Manager', refund_bank: 'GTBank', plots_quantity: 2 } });
+    // a plot someone else holds sends the visitor back to the map with the taken ids
+    await c.db.system(`UPDATE plots SET status = 'allocated' WHERE id = $1`, [plots[4].id]);
+    const gone = await post(siteKey, '/clients', { ...payload, plot_ids: [plots[2].id, plots[4].id] });
+    expect(gone.status).toBe(409); expect(gone.body).toMatchObject({ error: 'plots_taken', takenIds: [plots[4].id] });
+    await c.db.system(`UPDATE plots SET status = 'available' WHERE id = $1`, [plots[4].id]);
+    // Tri-Pay reads the whole form back from the client record
+    const full = await c.http.get(`/api/v1/clients/${r.body.data.id}`).set('authorization', `Bearer ${(await c.post(ADMIN, '/integrations/api-keys', { name: 'Pay reads clients', scopes: ['clients:read'] })).body.key}`);
+    expect(full.status).toBe(200);
+    expect(full.body.data).toMatchObject({ name: 'Live Form', form: { source: 'website', terms_accepted: true, extra: { designation: 'Manager' } }, profile: { gender: 'female', next_of_kin: { name: 'Kin' } }, inspection_code: code, registration: { terms_signed: true } });
+  });
+
+  it('takes the same subscription form inside Tri-OP, so it reads the same as the website one', async () => {
+    const r = await c.post(SM, '/clients', { name: 'Desk Client', phone: '08040007101', email: 'desk.client@mail.example', address: '5 Desk Road', profile: { gender: 'male', date_of_birth: '1985-02-02', occupation: 'Engineer', employer: 'Acme', next_of_kin: { name: 'Desk Kin', relationship: 'Spouse', phone: '08040007102' },
+      website_form: { signature_name: 'Desk Client', terms_accepted: true, extra: { designation: 'Lead', work_phone: '08040007103', purpose_of_purchase: 'Reselling', refund_bank: 'Zenith', refund_account_number: '1234567890', refund_account_name: 'Desk Client' } } } });
+    expect(r.status).toBe(201);
+    const p = r.body.profile;
+    expect(p.website_form).toMatchObject({ source: 'tri-op', signature_name: 'Desk Client', terms_accepted: true, extra: { purpose_of_purchase: 'Reselling' } }); expect(p.website_form.signed_on).toBeTruthy();
+    // saving one answer later keeps the rest of the form
+    const u = await c.patch(SM, '/clients/' + r.body.id, { profile: { website_form: { extra: { designation: 'Head' } } } });
+    expect(u.status).toBe(200); expect(u.body.profile.website_form.extra).toMatchObject({ designation: 'Head', refund_bank: 'Zenith' }); expect(u.body.profile.website_form.source).toBe('tri-op');
+    // a referral code that is not a realtor's is refused
+    expect((await c.patch(SM, '/clients/' + r.body.id, { profile: { referral_code: 'NOT-A-REAL-CODE' } })).status).toBe(400);
+  });
+
   it('takes the client form and the passport photo and ID, and ties them to the inspection', async () => {
     const form = { name: 'Chioma Web', phone: '08040001111', email: 'chioma.web@mail.example', address: '9 Aba Road', gender: 'female', date_of_birth: '1991-05-05', marital_status: 'Single', nationality: 'Nigerian', state_of_origin: 'Rivers', occupation: 'Nurse',
       nin: '98765432109', id_type: 'NIN', next_of_kin: { name: 'Ngozi Web', relationship: 'Mother', phone: '08040003333' }, signature_name: 'Chioma Web', terms_accepted: true, inspection_code: code1 };
