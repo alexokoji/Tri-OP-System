@@ -5,7 +5,7 @@ function rltSources() {
   const camp = camps(); const bySrc = RLT_SOURCES.map(x => ({ l: x, v: rs.filter(r => r.source === x).length, sub: rs.filter(r => r.source === x && r.level).length + ' became Associates' }));
   const adsN = sum(camp, c => c.rec); const spend = sum(camp, c => c.spend);
   const tiles = sgTiles([
-    { ic: 'target', title: 'Campaigns', value: camp.length, sub: camp.filter(c => c.end >= today()).length + ' running now' },
+    { ic: 'target', title: 'Campaigns', delta: monthDelta(camp, c => c.start), value: camp.length, sub: camp.filter(c => c.end >= today()).length + ' running now' },
     { cls: 'lime', ic: 'users', title: 'Recruits from ads', value: adsN, sub: sum(camp, c => c.assoc) + ' became Associates' },
     { ic: 'coins', title: 'Ad spend', value: moneyShort(spend), sub: 'Budget ' + moneyShort(sum(camp, c => c.budget)) },
     { cls: 'dark', ic: 'trend', title: 'Cost per recruit', value: adsN ? moneyShort(Math.round(spend / adsN)) : '—', sub: 'Spend divided by recruits' }

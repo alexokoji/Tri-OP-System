@@ -7,7 +7,7 @@ function rltPipeline() {
   const view = UI.rltView || 'board'; const src = UI.rltSrc || ''; const batch = UI.rltBatch || ''; const every = rltRows(); const rs = every.filter(r => (!src || r.source === src) && (!batch || r.batch === batch));
   const batches = uniq(DB.q('realtors').map(r => r.batch).filter(Boolean)).sort();
   const tiles = sgTiles([
-    { ic: 'share', title: 'In the pipeline', value: every.filter(r => !['Inactive', 'Exited'].includes(r.stage)).length, sub: every.length + ' registered in all' },
+    { ic: 'share', title: 'In the pipeline', delta: monthDelta(every, r => r.created), value: every.filter(r => !['Inactive', 'Exited'].includes(r.stage)).length, sub: every.length + ' registered in all' },
     { cls: 'lime', ic: 'check', title: 'Ready for induction', value: every.filter(r => r.stage === 'Ready for induction').length, sub: 'Waiting for Form C approval' },
     { ic: 'shield', title: 'Associates and Mavericks', value: every.filter(r => r.level).length, sub: every.filter(r => r.level === 'Maverick').length + ' Mavericks' },
     { cls: 'dark', ic: 'clock', title: 'Stalled', value: every.filter(rltStalled).length, sub: 'No activity for ' + DB.setting('realtorStallDays') + ' days' }

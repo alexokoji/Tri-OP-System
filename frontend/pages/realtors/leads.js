@@ -3,7 +3,7 @@ function rltLeads() {
   const rows = () => DB.q('leads').filter(l => l.realtorId).map(l => ({ ...l, realtor: rltOf(l.realtorId)?.name || '', prot: l.protectedUntil && l.protectedUntil >= today() }));
   const all = rows(); const won = all.filter(l => l.stage === 'Won').length;
   const tiles = sgTiles([
-    { ic: 'share', title: 'Realtor leads', value: all.length, sub: 'Submitted through Tri-Pay or Form A' },
+    { ic: 'share', title: 'Realtor leads', delta: monthDelta(all, l => l.created), value: all.length, sub: 'Submitted through Tri-Pay or Form A' },
     { cls: 'lime', ic: 'shield', title: 'Protected now', value: all.filter(l => l.prot).length, sub: 'Inside the ' + DB.setting('protectionDays') + '-day window' },
     { ic: 'trophy', title: 'Won', value: won, sub: pct(won, all.length) + '% of realtor leads' },
     { cls: 'dark', ic: 'users', title: 'Realtors submitting', value: uniq(all.map(l => l.realtor).filter(Boolean)).length, sub: 'With at least one lead' }

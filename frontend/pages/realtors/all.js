@@ -5,7 +5,7 @@ const rltLevelOf = r => r.level || 'Not Yet Inducted';
 function rltAll() {
   const all = DB.q('realtors'); const n = l => all.filter(r => rltLevelOf(r) === l).length;
   const tiles = sgTiles([
-    { ic: 'users', title: 'Realtors', value: all.length, sub: 'Everyone in the system' },
+    { ic: 'users', title: 'Realtors', delta: monthDelta(all, r => r.created), value: all.length, sub: 'Everyone in the system' },
     { cls: 'lime', ic: 'check', title: 'Associates', value: n('Associate'), sub: 'Inducted through TARP' },
     { ic: 'star', title: 'Mavericks', value: n('Maverick'), sub: 'Promoted in Tri-Pay' },
     { cls: 'dark', ic: 'clock', title: 'Not yet inducted', value: n('Not Yet Inducted'), sub: 'Still in entry or onboarding' }

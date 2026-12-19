@@ -17,7 +17,7 @@ PAGES.library = (parts, q) => {
   const tab = parts[0] === 'mine' ? 'mine' : 'all'; const all = DB.q('library'); const mine = all.filter(d => d.owner === SESS.uid);
   const shared = all.filter(d => d.owner !== SESS.uid);
   const tiles = sgTiles([
-    { ic: 'file', title: 'Documents', value: all.length, sub: 'You can open' },
+    { ic: 'file', title: 'Documents', delta: monthDelta(all, d => d.created), value: all.length, sub: 'You can open' },
     { cls: 'lime', ic: 'upload', title: 'My uploads', value: mine.length, sub: 'Added by you' },
     { ic: 'users', title: 'Shared with you', value: shared.length, sub: 'By colleagues' },
     { cls: 'dark', ic: 'share', title: 'Company-wide', value: all.filter(d => d.access === 'company').length, sub: 'Open to everyone' }

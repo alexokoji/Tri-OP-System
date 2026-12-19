@@ -4,7 +4,7 @@ function lndCerts() {
   const ps = DB.q('programmes').filter(p => p.status !== 'draft'); const all = DB.q('certs');
   const progRows = ps.map(p => { const n = all.filter(c => c.programmeId === p.id).length; return lrow({ ic: 'cap', tone: p.status === 'closed' ? 'dark' : 'sage', title: esc(p.name), sub: esc(p.quarter) + ' · ' + n + ' certificate' + (n === 1 ? '' : 's') + ' issued' + (p.status !== 'closed' ? ' · close the programme to issue' : ''), right: lndW() ? `<button class="btn sm primary" data-act="cert.issue" data-id="${p.id}" ${p.status !== 'closed' ? 'disabled' : ''}>Issue for completers</button>` : spill(p.status === 'closed' ? 'Closed' : 'Running', p.status === 'closed' ? 'ok' : 'warn') }); }).join('');
   return pplKpis([
-    tile({ cls: 'lime', ic: 'trophy', title: 'Certificates issued', value: all.length, sub: uniq(all.map(c => c.userId)).length + ' people certified' }),
+    tile({ cls: 'lime', ic: 'trophy', title: 'Certificates issued', delta: monthDelta(all, c => c.ts), value: all.length, sub: uniq(all.map(c => c.userId)).length + ' people certified' }),
     tile({ cls: '', ic: 'cap', title: 'Programmes closed', value: ps.filter(p => p.status === 'closed').length, unit: '/ ' + ps.length, sub: 'Certificates are issued after closing' }),
     tile({ cls: 'dark', ic: 'star', title: 'Programmes running', value: ps.filter(p => p.status !== 'closed').length, sub: 'Still open for scores' }),
   ]) + pplNote('trophy', "Certificates are issued on completion (a continuous score at or above the programme's pass mark) once the programme is closed, using the branded template with a certificate number to verify them.")

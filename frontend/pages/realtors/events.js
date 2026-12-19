@@ -5,8 +5,8 @@ function rltEvents() {
   const t = today(); const up = evs.filter(e => e.date >= t).sort(by(e => e.date + ' ' + (e.time || ''))); const past = evs.filter(e => e.date < t);
   const tiles = sgTiles([
     { ic: 'calendar', title: 'Upcoming events', value: up.length, sub: up[0] ? 'Next: ' + esc(up[0].title) : 'Nothing scheduled' },
-    { cls: 'lime', ic: 'users', title: 'Invited', value: sum(evs, e => e.invited), sub: 'Across ' + evs.length + ' events' },
-    { ic: 'check', title: 'Attended', value: sum(past, e => e.attended), sub: past.length + ' past events' },
+    { cls: 'lime', ic: 'users', title: 'Invited', delta: monthDelta(evs, e => e.date, { by: e => e.invited }), value: sum(evs, e => e.invited), sub: 'Across ' + evs.length + ' events' },
+    { ic: 'check', title: 'Attended', delta: monthDelta(past, e => e.date, { by: e => e.attended }), value: sum(past, e => e.attended), sub: past.length + ' past events' },
     { cls: 'dark', ic: 'trend', title: 'Attendance rate', value: (past.length ? pct(sum(past, e => e.attended), sum(past, e => e.invited)) : 0) + '%', sub: 'Of those invited to past events' }
   ]);
   const next = card('Up next', up.length ? up.slice(0, 5).map(e => lrow({ ic: isCbtEvent(e) ? 'cap' : e.type === 'Site tour' ? 'pin' : 'users', title: esc(e.title), sub: esc(e.time || '') + ' · ' + esc(e.type) + (e.venue ? ' · ' + esc(e.venue) : ''), time: fmtDate(e.date), right: e.invited + ' invited', act: 'evt.open', data: `data-id="${e.id}"` })).join('') : emptyState('No events scheduled. Create a session, a CBT or a site tour.', 'calendar'), { ic: 'clock', acts: rltW() ? `<button class="btn sm primary" data-act="evt.new">${icon('plus', 'sm')} New</button>` : '' });
