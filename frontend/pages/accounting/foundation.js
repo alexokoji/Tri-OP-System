@@ -14,6 +14,12 @@ function accSumColl(fy) {
   if (!COLL[k]) COLL[k] = async () => [{ id: k, ...(await API.get('/accounting/summary', { fy })) }];
   return k;
 }
+/* The year before, for the "vs last year" lines under the cards. If there is no such year the card simply shows no line. */
+function accPrevColl(fy) {
+  const k = 'accsumprev:' + fy;
+  if (!COLL[k]) COLL[k] = async () => { try { return [{ id: k, ...(await API.get('/accounting/summary', { fy: fy - 1 })) }]; } catch (e) { return [{ id: k, none: true }]; } };
+  return k;
+}
 function accChartColl(fy) {
   const k = 'acchart:' + fy;
   if (!COLL[k]) COLL[k] = async () => (await API.get('/accounting/chart', { as_of: accAsOf(fy) })).data.map(a => ({ id: a.code, ...a }));
@@ -43,14 +49,17 @@ function accCards(full) {
 }
 /* The cards for what is selected in the Type filter: all five when nothing is, otherwise only the ones about that kind of account. They are figures, not links. */
 function accTiles(S, kind) {
+  const P0 = DB.get(accPrevColl(accFy()), 'accsumprev:' + accFy()); const P = P0 && !P0.none && P0.label ? P0 : null;
+  const yrs = (S.years || []).find(y => y.fy === accFy() - 1);
+  const d = (now, prev, lower) => P && yrs ? deltaLine(now, prev, { vs: 'vs ' + P.label.replace('FY', 'FY ') + (S.as_of < S.to ? ' (full year)' : ''), lower }) : '';
   const T = {
-    assets: tile({ cls: 'lime', ic: 'building', title: 'Total assets', value: moneyShort(naira(S.assets_kobo)), sub: 'What the company owns' }),
-    liabilities: tile({ ic: 'scale', title: 'Total liabilities', value: moneyShort(naira(S.liabilities_kobo)), sub: 'What the company owes' }),
-    equity: tile({ ic: 'layers', title: 'Total equity', value: moneyShort(naira(S.equity_kobo)), sub: 'Capital, retained earnings and profit' }),
-    profit: tile({ cls: 'dark', ic: S.profit_kobo < 0 ? 'warn' : 'trend', title: 'Profit this year', value: moneyShort(naira(S.profit_kobo)), sub: 'Income less expenses, ' + esc(S.label) }),
-    cash: tile({ ic: 'wallet', title: 'Cash at bank', value: moneyShort(naira(S.cash_kobo)), sub: `<span title="${esc(`Operations ${moneyShort(naira(S.cash_operations_kobo))} · Sub-operations ${moneyShort(naira(S.cash_sub_operations_kobo || 0))} · Savings ${moneyShort(naira(S.cash_savings_kobo || 0))} · Investments ${moneyShort(naira(S.cash_investments_kobo || 0))} · Development ${moneyShort(naira(S.cash_development_kobo))} · Petty cash ${moneyShort(naira(S.cash_petty_kobo))}`)}">Ops ${moneyShort(naira(S.cash_operations_kobo))} · Dev ${moneyShort(naira(S.cash_development_kobo))}<br>All groups on the Bank tab</span>` }),
-    income: tile({ cls: 'lime', ic: 'trend', title: 'Income this year', value: moneyShort(naira(S.income_kobo || 0)), sub: esc(S.label) }),
-    expenses: tile({ cls: 'dark', ic: 'receipt', title: 'Expenses this year', value: moneyShort(naira(S.expenses_kobo || 0)), sub: esc(S.label) }),
+    assets: tile({ cls: 'lime', ic: 'building', title: 'Total assets', value: moneyShort(naira(S.assets_kobo)), sub: 'What the company owns', delta: d(S.assets_kobo, P && P.assets_kobo) }),
+    liabilities: tile({ ic: 'scale', title: 'Total liabilities', value: moneyShort(naira(S.liabilities_kobo)), sub: 'What the company owes', delta: d(S.liabilities_kobo, P && P.liabilities_kobo, true) }),
+    equity: tile({ ic: 'layers', title: 'Total equity', value: moneyShort(naira(S.equity_kobo)), sub: 'Capital, retained earnings and profit', delta: d(S.equity_kobo, P && P.equity_kobo) }),
+    profit: tile({ cls: 'dark', ic: S.profit_kobo < 0 ? 'warn' : 'trend', title: 'Profit this year', value: moneyShort(naira(S.profit_kobo)), sub: 'Income less expenses, ' + esc(S.label), delta: d(S.profit_kobo, P && P.profit_kobo) }),
+    cash: tile({ ic: 'wallet', title: 'Cash at bank', value: moneyShort(naira(S.cash_kobo)), sub: `<span title="${esc(`Operations ${moneyShort(naira(S.cash_operations_kobo))} · Sub-operations ${moneyShort(naira(S.cash_sub_operations_kobo || 0))} · Savings ${moneyShort(naira(S.cash_savings_kobo || 0))} · Investments ${moneyShort(naira(S.cash_investments_kobo || 0))} · Development ${moneyShort(naira(S.cash_development_kobo))} · Petty cash ${moneyShort(naira(S.cash_petty_kobo))}`)}">Ops ${moneyShort(naira(S.cash_operations_kobo))} · Dev ${moneyShort(naira(S.cash_development_kobo))}<br>All groups on the Bank tab</span>`, delta: d(S.cash_kobo, P && P.cash_kobo) }),
+    income: tile({ cls: 'lime', ic: 'trend', title: 'Income this year', value: moneyShort(naira(S.income_kobo || 0)), sub: esc(S.label), delta: d(S.income_kobo, P && P.income_kobo) }),
+    expenses: tile({ cls: 'dark', ic: 'receipt', title: 'Expenses this year', value: moneyShort(naira(S.expenses_kobo || 0)), sub: esc(S.label), delta: d(S.expenses_kobo, P && P.expenses_kobo, true) }),
   };
   const pick = { operations: ['cash'], sub_operations: ['cash'], development: ['cash'], savings: ['cash'], investments: ['cash'], investment: ['assets'], asset: ['assets'], liability: ['liabilities'], equity: ['equity'], income: ['income'], expense: ['expenses'] }[kind] || ['assets', 'liabilities', 'equity', 'profit', 'cash'];
   return `<div class="grid ${pick.length >= 5 ? 'g5' : pick.length === 1 ? 'g3 fx-one' : 'g4'} fx-tiles">${pick.map(k => T[k]).join('')}</div>`;

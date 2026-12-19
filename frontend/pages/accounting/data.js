@@ -121,7 +121,7 @@ COLL.assetSummary = async () => {
 };
 
 NEEDS.accounting = (parts) => {
-  const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods', accSumColl(accFy())] : [];
+  const tab = parts[0] || defaultAccTab(); const base = perm('accounting', 'view') ? ['accounts', 'journals', 'periods', accSumColl(accFy()), accPrevColl(accFy())] : [];
   const r = typeof stmtRange === 'function' && tab === 'statements' && UI.stmtGroup && SESS.groupWide ? stmtRange() : null;
   const sub = parts[1] || 'pnl';
   return base.concat(tab === 'accounts' ? [accChartColl(accFy()), 'alTaxCodes', 'accSubTypes'] : [], {
