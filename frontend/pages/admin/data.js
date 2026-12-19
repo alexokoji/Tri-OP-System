@@ -53,7 +53,7 @@ COLL.apiTokens = async () => perm('integrations', 'manage') ? (await API.list('/
 async function loadSharedSettings() {
   const s = await API.maybe('/settings/shared'); if (!s) return;
   DB.setSetting('vatRate', s.vat_rate); DB.setSetting('whtRate', s.wht_rate); DB.setSetting('secondApprovalAmount', naira(s.second_approval_amount_kobo)); DB.setSetting('followupHours', s.followup_hours);
-  DB.setSetting('commissionRates', { Associate: s.commission_rates.associate, Maverick: s.commission_rates.maverick, Referral: s.commission_rates.referral }); DB.setSetting('companyAddress', s.company_address || '');
+  DB.setSetting('commissionRates', { L1: s.commission_rates.level_1, L2: s.commission_rates.level_2, L3: s.commission_rates.level_3, Referral: s.commission_rates.referral ?? 3 }); DB.setSetting('companyAddress', s.company_address || '');
   if (s.work_start) DB.setSetting('lateTime', s.work_start);
   DB.setSetting('collectionsManagerDays', s.collections_manager_days); DB.setSetting('collectionsHodDays', s.collections_hod_days); DB.setSetting('collectionsDefaultDays', s.collections_default_days);
 }

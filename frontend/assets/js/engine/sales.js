@@ -80,7 +80,7 @@ function afterPayment(sale, pay) {
 function notifyClientMilestone(sale, what) { const cl = DB.get('clients', sale.clientId); if (cl) { sendExternal('sms', cl.phone, `Triconna: your ${what} milestone for ${sale.no} is recorded.`); DB.add('interactions', { clientId: cl.id, type: 'System', note: 'Milestone notification sent: ' + what, ts: Date.now(), by: 'system' }, { quiet: true }); } }
 function createCommissions(sale) {
   const rl = DB.get('realtors', sale.realtorId); if (!rl) return; const r = DB.setting('commissionRates');
-  const rate = rl.level === 'Maverick' ? r.Maverick : r.Associate;
+  const rate = rl.level === 'Level 3' ? r.L3 : rl.level === 'Maverick' || rl.level === 'Level 2' ? r.L2 : r.L1;
   DB.add('commissions', { saleId: sale.id, realtorId: rl.id, type: 'Sales commission', base: sale.total, rate, amount: Math.round(sale.total * rate / 100), status: 'calculated' }, { quiet: true });
   if (rl.source === 'Referral' && rl.sourceRef) { const up = DB.get('realtors', rl.sourceRef); if (up) DB.add('commissions', { saleId: sale.id, realtorId: up.id, type: 'Referral (3%)', base: sale.total, rate: r.Referral, amount: Math.round(sale.total * r.Referral / 100), status: 'calculated' }, { quiet: true }); }
   if (rl.source === 'Ads: Consultant campaign' && rl.sourceRef) { const cm = DB.get('campaigns', rl.sourceRef); if (cm) DB.add('commissions', { saleId: sale.id, realtorId: 'consultant:' + cm.id, type: 'Consultant (3%)', base: sale.total, rate: r.Referral, amount: Math.round(sale.total * r.Referral / 100), status: 'calculated' }, { quiet: true }); }

@@ -187,13 +187,13 @@ describe('Platform: documents, admin console, scheduled reports', () => {
 
   it('stores the settings that used to be fixed, and rejects bad values', async () => {
     const patch = await c.patch('admin@triconna.demo', '/admin/company/settings', {
-      second_approval_amount_kobo: 750000000, followup_hours: 24, vat_rate: 7.5, wht_rate: 10, commission_rates: { associate: 5, maverick: 7, referral: 3 }, company_address: '12 Admiralty Way, Lekki',
+      second_approval_amount_kobo: 750000000, followup_hours: 24, vat_rate: 7.5, wht_rate: 10, commission_rates: { level_1: 10, level_2: 12, level_3: 15, referral: 3 }, company_address: '12 Admiralty Way, Lekki',
     });
     expect(patch.status).toBe(200);
     const co = (await c.get('admin@triconna.demo', '/admin/company')).body;
-    expect(co.settings).toMatchObject({ second_approval_amount_kobo: 750000000, followup_hours: 24, vat_rate: 7.5, wht_rate: 10, commission_rates: { associate: 5, maverick: 7, referral: 3 } });
+    expect(co.settings).toMatchObject({ second_approval_amount_kobo: 750000000, followup_hours: 24, vat_rate: 7.5, wht_rate: 10, commission_rates: { level_1: 10, level_2: 12, level_3: 15, referral: 3 } });
     expect((await c.patch('admin@triconna.demo', '/admin/company/settings', { vat_rate: 150 })).status).toBe(400);
-    expect((await c.patch('admin@triconna.demo', '/admin/company/settings', { commission_rates: { associate: 5 } })).status).toBe(400);
+    expect((await c.patch('admin@triconna.demo', '/admin/company/settings', { commission_rates: { level_1: 10 } })).status).toBe(400);
     expect((await c.patch('sales1@triconna.demo', '/admin/company/settings', { vat_rate: 5 })).status).toBe(403);
     // every signed-in person can read the figures the screens need
     expect((await c.get('sales1@triconna.demo', '/settings/shared')).body).toMatchObject({ vat_rate: 7.5, wht_rate: 10, followup_hours: 24, second_approval_amount_kobo: 750000000, company_address: '12 Admiralty Way, Lekki' });

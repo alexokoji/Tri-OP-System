@@ -92,7 +92,7 @@ export class SharedSettingsController {
     const s = c?.settings ?? {};
     return {
       company_name: c?.name, company_address: s.company_address ?? '', second_approval_amount_kobo: s.second_approval_amount_kobo ?? 500_000_000, followup_hours: s.followup_hours ?? 48,
-      vat_rate: s.vat_rate ?? 7.5, wht_rate: s.wht_rate ?? 5, commission_rates: s.commission_rates ?? { associate: 5, maverick: 7, referral: 3 },
+      vat_rate: s.vat_rate ?? 7.5, wht_rate: s.wht_rate ?? 5, commission_rates: s.commission_rates?.level_1 != null ? { referral: 3, ...s.commission_rates } : { level_1: 10, level_2: 12, level_3: 15, referral: 3 },
       collections_manager_days: s.collections_manager_days ?? null, collections_hod_days: s.collections_hod_days ?? null, collections_default_days: s.collections_default_days ?? null,
       work_start: s.work_start ?? '08:30', reservation_days: s.reservation_days ?? 7,
     };

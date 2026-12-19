@@ -46,7 +46,8 @@ class SettingsDto extends createZodDto(z.object({
   second_approval_amount_kobo: z.number().int().min(0).max(100_000_000_000), followup_hours: z.number().int().min(1).max(720),
   collections_manager_days: z.number().int().min(1).max(365), collections_hod_days: z.number().int().min(1).max(365), collections_default_days: z.number().int().min(1).max(730),
   vat_rate: z.number().min(0).max(100), wht_rate: z.number().min(0).max(100),
-  commission_rates: z.object({ associate: z.number().min(0).max(100), maverick: z.number().min(0).max(100), referral: z.number().min(0).max(100) }),
+  /** Realtor commission by level (Level 1, 2 and 3), and the referral commission. */
+  commission_rates: z.object({ level_1: z.number().min(0).max(100), level_2: z.number().min(0).max(100), level_3: z.number().min(0).max(100), referral: z.number().min(0).max(100).optional() }),
   company_address: z.string().max(300), company_phone: z.string().max(60), company_email: z.string().max(120),
   verify_base_url: z.string().url().or(z.literal('')),
   // Plots between these sizes (inclusive, sqm) are standard; smaller are mini, larger are premium.
