@@ -266,7 +266,7 @@ svg.line path{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.4s v
 .col{border-radius:var(--r-card)}
 
 /* ---------- sign-in: photo and brand on the left, the form on the right ---------- */
-.auth,.auth *,.preloader,.preloader *{font-family:var(--font)}
+.auth,.auth *{font-family:var(--font)}
 .auth{min-height:100vh;padding:16px;gap:16px;background:var(--frame);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .auth .aside{position:relative;min-height:calc(100vh - 32px);border-radius:36px;overflow:hidden;color:#fff;display:flex;flex-direction:column;justify-content:space-between;padding:40px 44px;background:linear-gradient(160deg,rgba(0,61,32,.86) 0%,rgba(0,31,16,.76) 55%,rgba(0,20,10,.92) 100%),url(../img/login-hero.jpg) 40% center/cover no-repeat,var(--ever)}
 .auth .abrand{display:flex;align-items:center;gap:14px}
@@ -377,15 +377,6 @@ body:has(.publicpage)::before{content:"";position:fixed;inset:0;z-index:-1;point
 .publicpage h2{font-weight:500;letter-spacing:-.04em}
 @media(max-width:600px){.publicpage .card.white{padding:26px 20px;border-radius:30px}}
 
-/* ---------- preloader (first load, and sign-in to dashboard) ---------- */
-.preloader{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;background:var(--strong);color:#CFE3D6}
-.preloader[hidden]{display:none}
-.preloader.hide{opacity:0;pointer-events:none;transition:opacity .35s ease}
-.preloader .pmark{width:min(260px,62vw);animation:logopulse 1.3s ease-in-out infinite;filter:drop-shadow(0 0 24px rgba(0,0,0,.25))}
-.preloader .pmark svg,.preloader .pmark img{width:100%;height:auto;display:block}
-.preloader p{margin:0;font-size:14px;font-weight:600;letter-spacing:.01em;min-height:1.45em}
-@keyframes logopulse{0%,100%{transform:scale(.9);opacity:.7}50%{transform:scale(1.08);opacity:1}}
-@media(prefers-reduced-motion:reduce){.preloader .pmark{animation:logofade 2.4s ease-in-out infinite}.preloader.hide{transition:none}.auth .apitch,.auth .box{animation:none}@keyframes logofade{0%,100%{opacity:.55}50%{opacity:1}}}
 
 /* ---------- top bar on a phone: search, Quick create, theme toggle, bell and profile must all fit ---------- */
 @media(max-width:560px){

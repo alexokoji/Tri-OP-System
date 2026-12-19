@@ -8,7 +8,7 @@ describe('The app is served at the site address', () => {
 
   it('opens the interface at /, with its files beside it, and the API is untouched', async () => {
     const home = await c.http.get('/');
-    expect(home.status).toBe(200); expect(String(home.headers['content-type'])).toContain('text/html'); expect(home.text).toContain('id="preloader"');
+    expect(home.status).toBe(200); expect(String(home.headers['content-type'])).toContain('text/html'); expect(home.text).toContain('id="app"');
     expect(home.text).not.toContain('Tri-OP backend preview');
     expect((await c.http.get('/assets/css/app.css')).status).toBe(200);
     const sw = await c.http.get('/sw.js'); expect(sw.status).toBe(200); expect(sw.text).toContain('triop-shell');

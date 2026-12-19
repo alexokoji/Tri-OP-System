@@ -9,7 +9,8 @@ const ADM_TABS = () => admFull() ? [{ k: 'users', l: 'Users' }, { k: 'roles', l:
 
 /* ---------- page furniture shared by the admin tabs (Figma pattern: sage cards, white pill rows, round icons) ---------- */
 const ADM_TAB_IC = { users: 'users', roles: 'key', org: 'building', rules: 'shield', settings: 'settings', hrpolicy: 'users', templates: 'file', lookups: 'list', integrations: 'link', data: 'layers', chat: 'chat', audit: 'receipt' };
-function admTabs(tl, cur) { return `<nav class="tabs adm-tabs" aria-label="Sections">${tl.map(t => `<a href="#/admin/${t.k}" class="${t.k === cur ? 'on' : ''}">${icon(ADM_TAB_IC[t.k] || 'grid')}<span>${esc(t.l)}</span></a>`).join('')}</nav>`; }
+const ADM_GROUP = { users: 'Access', roles: 'Access', org: 'Organisation', rules: 'Organisation', settings: 'Organisation', hrpolicy: 'Organisation', templates: 'Content', lookups: 'Content', integrations: 'Connections', data: 'Connections', chat: 'Connections', audit: 'Records' };
+function admTabs(tl, cur) { return `<nav class="tabs adm-tabs" aria-label="Sections">${tl.map(t => `<a href="#/admin/${t.k}" data-g="${ADM_GROUP[t.k] || ''}" class="${t.k === cur ? 'on' : ''}">${icon(ADM_TAB_IC[t.k] || 'grid')}<span>${esc(t.l)}</span></a>`).join('')}</nav>`; }
 /* a short note: round icon and one paragraph, on a sage pill */
 const admNote = (ic, text, tone = '') => `<div class="adm-note ${tone}"><span class="ci">${icon(ic)}</span><p>${text}</p></div>`;
 const admKpis = (...tiles) => `<div class="adm-kpis">${tiles.join('')}</div>`;
@@ -58,8 +59,7 @@ function admMenu(tl) {
 }
 
 PAGES.admin = (parts, q) => {
-  const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : ''; let body = '';
-  if (!tab) { ADM_ROLE_EDIT = null; return admMenu(tl); }
+  const tl = ADM_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : tl[0].k; let body = '';
   if (tab !== 'roles') ADM_ROLE_EDIT = null;
   if (tab === 'users') body = admUsers(); else if (tab === 'roles') body = admRoles(); else if (tab === 'org') body = admOrg(); else if (tab === 'rules') body = admRules(); else if (tab === 'settings') body = admSettings(); else if (tab === 'hrpolicy') body = admHrPolicy(); else if (tab === 'templates') body = admTemplates(); else if (tab === 'lookups') body = admLookups(); else if (tab === 'integrations') body = admIntegrations(); else if (tab === 'data') body = admData(); else if (tab === 'chat') body = admChat(); else if (tab === 'audit') body = admAudit();
   const dark = (act, ic, l) => `<button class="btn dark" data-act="${act}">${icon(ic, 'sm')} ${l}</button>`;
@@ -69,5 +69,5 @@ PAGES.admin = (parts, q) => {
     : tab === 'settings' ? (can('admin.config') ? dark('set.save', 'check', 'Save settings') : '')
     : tab === 'integrations' ? (can('integrations') ? dark('api.token', 'plus', 'Create API token') : '')
     : '';
-  return `<div class="pg-adm pg-adm-${tab}">` + pageHead({ title: ADM_TITLE[tab] || tab, sub: esc(ADM_INFO[tab] || ''), acts }) + body + '</div>';
+  return `<div class="pg-adm pg-adm-${tab}">` + pageHead({ title: 'Admin Console', sub: esc((ADM_TITLE[tab] || tab) + ' · ' + (ADM_INFO[tab] || '')), acts }) + admTabs(tl, tab) + body + '</div>';
 };

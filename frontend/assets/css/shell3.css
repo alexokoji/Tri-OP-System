@@ -277,3 +277,11 @@ html[data-theme="dark"] .dtbl .mbar i{background:#8FEB0F}
 .dtbl small.sub{display:block;margin-top:1px}
 .app2 .dx-pair > .card{display:flex;flex-direction:column}
 .app2 .dx-pair > .card > .donut{flex:1;align-content:center}
+
+/* admin call-to-action tile: deep green like the Summary tile */
+.app2 .tile.adm-dark{background:#0B3A22!important;color:#fff!important;border-color:#0B3A22}
+.app2 .tile.adm-dark *{color:inherit}
+.app2 .tile.adm-dark .th .ci{color:#CBFFB5!important}
+.app2 .tile.adm-dark .adm-dmsg{color:#fff}
+.app2 .tile.adm-dark .small{color:rgba(255,255,255,.8)}
+html[data-theme="dark"] .app2 .tile.adm-dark{background:#1F2A24!important;border-color:#2A3530}

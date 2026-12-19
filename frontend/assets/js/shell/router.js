@@ -90,7 +90,7 @@ function placeHeader(mod) {
   if (ph) {
     let g = ''; const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) { if (NAV[j].g) { g = NAV[j].g; break; } }
     if (!g && mod === 'forms') g = 'Work';
-    if (mod === 'admin' && ROUTE.parts[1]) g = 'Admin Console';
+    if (mod === 'admin') g = 'Admin Console';
     if (!g && mod === 'dashboard') g = 'Overview';
     if (g) ph.insertAdjacentHTML('afterbegin', `<div class="pgrp">${esc(g)}</div>`);
   }

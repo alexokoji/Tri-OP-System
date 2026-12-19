@@ -218,8 +218,6 @@ html[data-theme="dark"] .hcard:hover .harr{stroke:#fff}
 /* ---------- motion ----------
    Pages and cards ease in, controls respond to hover and press, the loading screen fades in and out, and the two themes cross-fade.
    Everything here is switched off for people who ask their device for reduced motion (see the rule in figma.css that shortens all animations). */
-@keyframes preIn{from{opacity:0}to{opacity:1}}
-.preloader:not([hidden]){animation:preIn .22s ease backwards}
 #main:not(.no-anim){animation:fadein .3s ease backwards}
 .hhero{animation:rise .6s var(--ease) backwards}
 .hcard{animation:rise .5s var(--ease) backwards;animation-delay:calc(var(--i,0)*40ms + .08s)}
@@ -239,7 +237,7 @@ a,button{transition-property:background-color,color,border-color,box-shadow,tran
 .btn:hover,.iconbtn:hover{transform:translateY(-1px)}
 .tabs a.on{animation:pop .3s var(--ease) backwards}
 html.theming,html.theming *,html.theming *::before,html.theming *::after{transition:background-color .35s ease,color .35s ease,border-color .35s ease,box-shadow .35s ease,fill .35s ease,stroke .35s ease!important}
-@media(prefers-reduced-motion:reduce){.preloader:not([hidden]),#main,.hhero,.hcard,.tbl tbody tr,.lrow,.tabs a.on{animation:none!important}.btn:hover,.iconbtn:hover,.btn:active,.hcard:active{transform:none}}
+@media(prefers-reduced-motion:reduce){#main,.hhero,.hcard,.tbl tbody tr,.lrow,.tabs a.on{animation:none!important}.btn:hover,.iconbtn:hover,.btn:active,.hcard:active{transform:none}}
 
 /* ---------- sticky header ---------- */
 .topbar{position:sticky;top:0;z-index:70;margin:-12px -48px 10px;padding:12px 48px;isolation:isolate}

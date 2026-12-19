@@ -110,7 +110,7 @@ function sideHtml(mod, links, title) {
   const n = NAV.find(x => x.k === mod);
   if (!n || !links) return `<aside class="side2 hide" id="side2"></aside>`;
   return `<aside class="side2" id="side2" aria-label="${esc(n.l)} sections"><div class="s2h"><span class="s2ic">${icon(n.ic)}</span><div class="s2t"><b>${esc(title || n.l)}</b><small>${esc(company().name)}</small></div><button type="button" class="iconbtn s2x" data-act="nav.side" aria-label="Hide sections" title="Hide sections">${icon('chevr')}</button></div>
-    <nav class="s2nav"><div class="s2g">${esc(navGroup(mod) || 'Sections')}</div>${links}</nav></aside>`;
+    <nav class="s2nav">${links.startsWith('<div class="s2g">') ? '' : `<div class="s2g">${esc(navGroup(mod) || 'Sections')}</div>`}${links}</nav></aside>`;
 }
 /* Takes the module's tabs from the page, shows them in the sidebar, and (on a wide screen) hides them from the page. */
 function buildSide(mod) {
@@ -120,7 +120,8 @@ function buildSide(mod) {
   const tabs = [...document.querySelectorAll('#main .tabs, #main .seg')].find(el => { const as = [...el.querySelectorAll('a')]; return as.length >= 2 && as.every(a => re.test(a.getAttribute('href') || '')); });
   let links = '';
   if (tabs) { tabs.classList.add('side-moved'); const w = tabs.parentElement; if (w && w.classList.contains('fx-seg') && w.children.length === 1) w.classList.add('side-moved'); }
-  if (tabs) links = [...tabs.querySelectorAll('a')].map(a => { const hasIc = !!a.querySelector('svg'); const href = a.getAttribute('href') || ''; return `<a class="s2i${a.classList.contains('on') ? ' on' : ''}" href="${esc(href)}">${hasIc ? '' : `<span class="s2si">${icon(sideIcon(href, a.textContent))}</span>`}${a.innerHTML}</a>`; }).join('');
+  let lastG = '';
+  if (tabs) links = [...tabs.querySelectorAll('a')].map(a => { const g = a.dataset.g || ''; const head = g && g !== lastG ? `<div class="s2g">${esc(g)}</div>` : ''; if (g) lastG = g; const hasIc = !!a.querySelector('svg'); const href = a.getAttribute('href') || ''; return head + `<a class="s2i${a.classList.contains('on') ? ' on' : ''}" href="${esc(href)}">${hasIc ? '' : `<span class="s2si">${icon(sideIcon(href, a.textContent))}</span>`}${a.innerHTML}</a>`; }).join('');
   const n = NAV.find(x => x.k === mod);
   SIDE.cache[mod] = links ? sideHtml(mod, links) : '';
   side.outerHTML = links ? sideHtml(mod, links) : `<aside class="side2 hide" id="side2"></aside>`;
