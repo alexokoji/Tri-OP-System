@@ -16,7 +16,7 @@ function lndMine() {
     tile({ cls: '', ic: 'calendar', title: 'Upcoming sessions', value: sess.length, sub: sess[0] ? 'Next: ' + fmtDate(sess[0].date) : 'None scheduled' }),
     tile({ cls: 'lime', ic: 'clipboard', title: 'Open assignments', value: open.length, sub: asg.length - open.length + ' submitted' }),
     tile({ cls: '', ic: 'trophy', title: 'Average test score', value: att.length ? Math.round(sum(att, a => a.score) / att.length) + '%' : '—', sub: att.length + ' assessments' }),
-    tile({ cls: 'dark', ic: 'star', title: 'Certificates', value: certs.length, sub: certs.length ? 'Earned so far' : 'Complete a programme to earn one' }),
+    tile({ cls: 'dark', ic: 'star', delta: monthDelta(certs, c => c.ts), title: 'Certificates', value: certs.length, sub: certs.length ? 'Earned so far' : 'Complete a programme to earn one' }),
   ], 'four') + `<div class="pp-cols">${card('Progress against objectives', progBlocks ? `<div class="pp-progs">${progBlocks}</div>` : pplEmpty('No programmes are assigned to you yet.', 'cap'), { ic: 'target' })}
   <div class="stack">${card('My upcoming sessions', sessRows || pplEmpty('Nothing scheduled.', 'calendar'), { ic: 'calendar' })}${card('Open assignments', asgRows || pplEmpty('All submitted. Nice work.', 'check'), { ic: 'clipboard' })}${card('Completed training and scores', doneRows || pplEmpty('Nothing completed yet.', 'trophy'), { ic: 'check' })}</div></div>`;
 }

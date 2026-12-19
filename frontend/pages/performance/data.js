@@ -28,6 +28,7 @@ COLL.kpis = async () => {
 COLL.kpiVals = async () => {
   const m0 = monthKey(today()); const want = [[SESS.uid, m0]]; const onPage = ROUTE.parts[0] === 'performance';
   const sel = [UI.prfUser || SESS.uid, UI.prfMonth || m0]; if (onPage && prfKey(...sel) !== prfKey(...want[0])) want.push(sel);
+  if (onPage) { const pv = [sel[0], monthKey(addMonths(sel[1] + '-01', -1))]; if (!want.some(w => prfKey(...w) === prfKey(...pv))) want.push(pv); }   // last month's card, for the lines under the figures
   const [ov, ...cards] = await Promise.all([onPage ? API.maybe('/performance/overview', { period: sel[1] }) : null, ...want.map(([u, m]) => API.maybe('/performance/scorecard', { user_id: u, period: m }))]);
   PRF.overview = ov; PRF.cards = {}; const rows = [];
   cards.forEach((c, i) => { if (!c) return; const [u, m] = want[i]; PRF.cards[prfKey(u, m)] = c;
