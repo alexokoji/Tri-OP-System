@@ -314,3 +314,8 @@ html[data-theme="light"] .app2.side-closed .s2open{background:#003A1F}
 
 /* at the very top of the page the frame starts below a small gap, so keep the bottom controls clear of the window edge */
 @media(min-width:861px){.rail2{padding-bottom:calc(10px + var(--gap2))}.side2{padding-bottom:var(--gap2)}}
+
+/* View switcher: List (default) / Kanban / Gantt */
+.pg-work .wk-views{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.pg-work .wk-views .seg{margin:0}
+.wk-none{padding:14px 6px;text-align:center}
