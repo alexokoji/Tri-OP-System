@@ -96,7 +96,7 @@ function sideHtml(mod, links, title) {
   const n = NAV.find(x => x.k === mod);
   if (!n || !links) return `<aside class="side2 hide" id="side2"></aside>`;
   return `<aside class="side2" id="side2" aria-label="${esc(n.l)} sections"><div class="s2h"><span class="s2ic">${icon(n.ic)}</span><div class="s2t"><b>${esc(title || n.l)}</b><small>${esc(company().name)}</small></div><button type="button" class="iconbtn s2x" data-act="nav.side" aria-label="Hide sections" title="Hide sections">${icon('chevr')}</button></div>
-    <nav class="s2nav">${links}</nav></aside>`;
+    <nav class="s2nav"><div class="s2g">${esc(navGroup(mod) || 'Sections')}</div>${links}</nav></aside>`;
 }
 /* Takes the module's tabs from the page, shows them in the sidebar, and (on a wide screen) hides them from the page. */
 function buildSide(mod) {
@@ -151,3 +151,9 @@ function placeInsights() {
   let g = t.parentElement; while (g && g.parentElement !== ins.parentElement) g = g.parentElement;
   if (g && g !== ins && (ins.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING)) g.after(ins);
 }
+
+/* Ctrl+K or ⌘K jumps to the search box. */
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') { const i = document.getElementById('gsearch'); if (i) { e.preventDefault(); i.focus(); i.select(); } } });
+ACT['help'] = () => openModal({ title: 'Help', live: false, body: `<div class="stack" style="gap:10px"><p><b>Search.</b> Press ${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'} to search clients, plots, staff, invoices and tickets.</p><p><b>Create.</b> The green Create button starts a lead, task, payment, leave request or other new record from anywhere.</p><p><b>Your menu.</b> Drag the icons on the left to put your modules in your own order. Anything you drag into More stays one click away.</p><p><b>Sections.</b> The dark panel lists the sections of the module you are in. Use the arrow at its top to hide it.</p><p class="small muted">Stuck? Ask your administrator, or message the Tri-OP team.</p></div>`, foot: '<button class="btn primary" data-act="ov.close">Close</button>' });
+
+function navGroup(mod) { const i = NAV.findIndex(n => n.k === mod); for (let j = i; j >= 0; j--) if (NAV[j].g) return NAV[j].g; return mod === 'admin' ? 'Admin Console' : mod === 'dashboard' ? 'Overview' : ''; }

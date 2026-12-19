@@ -15,9 +15,26 @@ function tile({ cls = '', ic, title, value, unit = '', pc, caps, sub, href, menu
   return `<div class="tile ${cls}">${href ? `<a class="full" href="${href}" aria-label="${esc(title)}"></a>` : ''}<div class="th"><span class="ci">${icon(ic || 'grid')}</span><span>${esc(title)}</span>${pc != null ? `<span class="pc">${pc}%${ring(pc, 18)}</span>` : ''}</div><div class="big">${value}${unit ? `<small>${unit}</small>` : ''}</div>${caps ? `<div class="caps">${Array.from({ length: n }, (_, i) => `<i class="${i < on ? '' : 'off'}"></i>`).join('')}</div>` : ''}${sub ? `<div class="tsub small muted">${sub}</div>` : ''}</div>`;
 }
 function ring(p, s = 44, col = 'var(--forest)') { const r = (s - 6) / 2, c = 2 * Math.PI * r; return `<svg class="ring" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" style="transform:rotate(-90deg)"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="#E4E8E4" stroke-width="3"/><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${c * Math.min(1, p / 100)} ${c}"/></svg>`; }
+/* A proper line-and-area chart with a value axis, grid, month labels and hover points. Series a is the "target/due/total" line,
+   series b (optional) is the "achieved/collected/paid" line. Months listed in `ghost` have not happened yet (dashed, no b value). */
 function pillBars({ labels, a, b, max, cur, ghost = [], fmt = v => v, hl }) {
-  const m = max || Math.max(...a, 1) * 1.1; const ticks = 5;
-  return `<div class="pbars"><div class="gl">${Array.from({ length: ticks }, (_, i) => `<div style="position:absolute;left:0;right:0;top:${i * 20}%;border-top:1px solid #E2E6E2"></div>`).join('')}</div><div class="yax">${Array.from({ length: ticks + 1 }, (_, i) => `<span>${fmt(m * (1 - i / ticks))}</span>`).join('')}</div>${labels.map((l, i) => { const h = Math.max(a[i] / m * 100, 0); const inner = b ? Math.min(100, (b[i] || 0) / (a[i] || 1) * 100) : 0; return `<div class="pb ${ghost.includes(i) ? 'ghost' : ''} ${cur === i ? 'cur' : ''}" title="${esc(l)}: ${fmt(a[i])}${b ? ' / ' + fmt(b[i]) : ''}"><div class="col"><div class="bar" style="height:${ghost.includes(i) ? 22 : Math.max(h, 8)}%"><span class="d1"></span>${b ? `<div class="in" style="height:${inner}%"></div><span class="d2"></span>` : ''}${hl === i ? `<span class="lab">${fmt(a[i])}</span>` : ''}</div></div><div class="xl">${esc(l)}</div></div>`; }).join('')}</div>`;
+  const n = labels.length; if (!n) return emptyState('Nothing to show yet', 'trend');
+  const m = max || Math.max(...a, ...(b || []), 1) * 1.1, ticks = 4;
+  const X = i => (i + 0.5) / n * 100, Y = v => 100 - Math.min(Math.max(v / m, 0), 1) * 100;
+  const live = idx => idx.filter(k => !ghost.includes(k));
+  const path = (vals, idx) => { const P = idx.map(k => [X(k), Y(vals[k] || 0)]); if (!P.length) return ''; let d = `M${P[0][0].toFixed(2)} ${P[0][1].toFixed(2)}`;
+    for (let k = 1; k < P.length; k++) { const [x0, y0] = P[k - 1], [x1, y1] = P[k], cx = (x0 + x1) / 2; d += ` C${cx.toFixed(2)} ${y0.toFixed(2)} ${cx.toFixed(2)} ${y1.toFixed(2)} ${x1.toFixed(2)} ${y1.toFixed(2)}`; } return [d, P]; };
+  const all = labels.map((_, k) => k), past = live(all);
+  const gid = 'lc' + Math.random().toString(36).slice(2, 7);
+  const [da, Pa] = path(a, all) || ['', []]; const [db, Pb] = b ? (path(b, past) || ['', []]) : ['', []];
+  const fill = (d, P, id) => P.length ? `<path d="${d} L${P[P.length - 1][0].toFixed(2)} 100 L${P[0][0].toFixed(2)} 100 Z" fill="url(#${id})"/>` : '';
+  const grid = Array.from({ length: ticks + 1 }, (_, i) => `<line x1="0" x2="100" y1="${i * 100 / ticks}" y2="${i * 100 / ticks}" class="lc-g"/>`).join('');
+  const aLive = b ? '' : `<path d="${da}" class="lc-l lc-main" vector-effect="non-scaling-stroke"/>`;
+  const svg = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"><defs><linearGradient id="${gid}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9DB2A4" stop-opacity=".28"/><stop offset="1" stop-color="#9DB2A4" stop-opacity="0"/></linearGradient><linearGradient id="${gid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#008C38" stop-opacity=".38"/><stop offset="1" stop-color="#008C38" stop-opacity="0"/></linearGradient></defs>${grid}${b ? fill(da, Pa, gid + 'a') + `<path d="${da}" class="lc-l lc-a" vector-effect="non-scaling-stroke"/>` : fill(da, Pa, gid + 'b')}${aLive}${b ? fill(db, Pb, gid + 'b') + `<path d="${db}" class="lc-l lc-main" vector-effect="non-scaling-stroke"/>` : ''}</svg>`;
+  const dots = all.map(k => { const isG = ghost.includes(k); const v = b && !isG ? b[k] : a[k]; const hi = (hl === k || cur === k) && !isG;
+    return `<span class="lc-d ${isG ? 'ghost' : ''} ${hi ? 'cur' : ''} ${b && !isG ? 'm' : ''}" style="left:${X(k)}%;top:${Y(v || 0)}%" title="${esc(labels[k])}: ${fmt(a[k])}${b && !isG ? ' / ' + fmt(b[k] || 0) : ''}">${hl === k && !isG ? `<em>${fmt(v || 0)}</em>` : ''}</span>`; }).join('');
+  const yax = Array.from({ length: ticks + 1 }, (_, i) => `<span style="top:${i * 100 / ticks}%">${fmt(m * (1 - i / ticks))}</span>`).join('');
+  return `<div class="lch"><div class="lc-y">${yax}</div><div class="lc-p">${svg}${dots}</div><div class="lc-x">${labels.map(l => `<span>${esc(l)}</span>`).join('')}</div></div>`;
 }
 function hbars(items, fmt = v => v) { const m = Math.max(...items.map(i => i.v), 1); return `<div class="hb">${items.map(i => `<div><div class="l"><span>${esc(i.l)}</span><span>${fmt(i.v)}</span></div><div class="prog ${i.warn ? 'warn' : ''}"><i style="width:${i.v / m * 100}%"></i></div></div>`).join('')}</div>`; }
 function lineChart(pts, { h = 150, fmt = v => v, color = 'var(--forest)', labels = [] } = {}) {
