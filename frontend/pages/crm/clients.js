@@ -5,7 +5,7 @@ function crmClients() {
   const rows = () => DB.q('clients').map(clientRow);
   const all = rows(); const od = all.filter(c => c.overdue).length, withBal = all.filter(c => c.bal > 0).length;
   const tiles = sgTiles([
-    { ic: 'users', title: 'Clients', value: all.length, sub: all.filter(c => c.nSales).length + ' with a purchase' },
+    { ic: 'users', title: 'Clients', value: all.length, delta: monthDelta(DB.q('clients'), c => c.created), sub: all.filter(c => c.nSales).length + ' with a purchase' },
     { cls: 'lime', ic: 'coins', title: 'Total paid', value: moneyShort(sum(all, c => c.paid)), sub: 'Across live sales' },
     { cls: 'dark', ic: 'warn', title: 'Overdue', value: od, sub: od ? 'Clients with a late instalment' : 'Nobody is late' },
     { cls: 'tea', ic: 'scale', title: 'Balance outstanding', value: moneyShort(sum(all, c => c.bal)), sub: withBal + ' clients still paying' }

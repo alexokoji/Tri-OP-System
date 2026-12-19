@@ -6,9 +6,9 @@ function cxTickets() {
   const prios = ['Urgent', 'High', 'Medium', 'Low'].map(p => ({ l: p, v: open.filter(t => t.priority === p).length, warn: p === 'Urgent' || p === 'High' }));
   const cats = uniq(open.map(t => t.category)).map(c => ({ l: c, v: open.filter(t => t.category === c).length })).sort(by(x => x.v, -1));
   const tiles = sgTiles([
-    { ic: 'headset', title: 'Open tickets', value: open.length, sub: open.filter(t => t.priority === 'Urgent').length + ' urgent' },
+    { ic: 'headset', title: 'Open tickets', value: open.length, delta: monthDelta(all, t => t.created, { lower: true }), sub: open.filter(t => t.priority === 'Urgent').length + ' urgent' },
     { cls: 'lime', ic: 'clock', title: 'Due within 4 hours', value: soon, sub: 'Before they breach their SLA' },
-    { ic: 'check', title: 'Resolved', value: all.length - open.length, sub: 'Resolved or closed' },
+    { ic: 'check', title: 'Resolved', value: all.length - open.length, delta: monthDelta(all.filter(t => t.resolvedAt), t => t.resolvedAt), sub: 'Resolved or closed' },
     { cls: 'dark', ic: 'warn', title: 'Breached SLA', value: open.filter(t => t.breached).length, sub: all.filter(t => t.escalated).length + ' escalated' }
   ]);
   const split = `<div class="grid g2" style="margin-bottom:16px">${card('Open by priority', sgRows(prios, { empty: 'No open tickets.', ic: 'check' }), { ic: 'flag' })}${card('Open by category', sgRows(cats, { empty: 'No open tickets.', ic: 'check' }), { ic: 'layers' })}</div>`;

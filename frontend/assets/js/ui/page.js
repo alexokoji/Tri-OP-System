@@ -18,7 +18,7 @@ function tile({ cls = '', ic, title, value, unit = '', pc, caps, sub, href, menu
 function deltaLine(now, prev, { vs = 'vs last month', lower = false } = {}) {
   now = Number(now) || 0; prev = Number(prev) || 0;
   if (!prev && !now) return `<div class="delta flat"><i>–</i>No change ${esc(vs)}</div>`;
-  if (!prev) return `<div class="delta ${lower ? 'bad' : 'good'}"><i>▲</i>New, none ${esc(vs.replace(/^vs /, ''))}</div>`;
+  if (!prev) return `<div class="delta ${lower ? 'bad' : 'good'}"><i>▲</i>New, none ${/^vs [A-Z]/.test(vs) ? 'in ' : ''}${esc(vs.replace(/^vs /, ''))}</div>`;
   const p = Math.round((now - prev) / prev * 100);
   if (!p) return `<div class="delta flat"><i>–</i>No change ${esc(vs)}</div>`;
   const up = p > 0, good = up !== lower, txt = Math.abs(p) > 999 ? '999%+' : Math.abs(p) + '%';

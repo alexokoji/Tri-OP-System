@@ -26,10 +26,10 @@ function cxClients() {
   const all = rows(); const noKin = all.filter(c => !c.kinName).length, noNin = all.filter(c => !c.nin).length;
   const by_ = k => all.filter(c => c.payStatus === k).length; const quiet = all.filter(c => c.quiet).length;
   const tiles = sgTiles([
-    { cls: 'lime', ic: 'users', title: 'Clients', value: all.length, sub: all.filter(c => c.nSales).length + ' with a purchase' },
+    { cls: 'lime', ic: 'users', title: 'Clients', value: all.length, delta: monthDelta(DB.q('clients'), c => c.created), sub: all.filter(c => c.nSales).length + ' with a purchase' },
     { ic: 'coins', title: 'Active installment', value: by_('active_installment'), sub: by_('completed') + ' completed · ' + by_('defaulting') + ' defaulting' },
     { ic: 'phone', title: 'Due a check-in', value: quiet, sub: 'Not spoken to for ' + cxs().checkin_months + ' months (' + cxs().checkin_months_hni + ' for HNI)' },
-    { cls: 'dark', ic: 'headset', title: 'Open tickets', value: sum(all, c => c.openTk), sub: all.filter(c => c.openTk).length + ' clients waiting for us' }
+    { cls: 'dark', ic: 'headset', title: 'Open tickets', value: sum(all, c => c.openTk), delta: monthDelta(DB.q('tickets'), t => t.created, { lower: true }), sub: all.filter(c => c.openTk).length + ' clients waiting for us' }
   ]);
   const seg = sgFilter('cxclients', 'pay', Object.entries(CX_PAY).map(([k, v]) => [k, v[0], by_(k)]), 'All clients');
   return tiles + sgBar(seg) + table({ id: 'cxclients', title: 'Clients', rows, ph: 'Search by name, phone, email or NIN', sort: { k: 'name', dir: 1 }, onRow: c => go('cx/client/' + c.id),

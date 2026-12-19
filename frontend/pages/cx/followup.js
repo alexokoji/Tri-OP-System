@@ -47,10 +47,10 @@ function cxReports() {
   const m = r.trend[r.trend.length - 1], prev = r.trend[r.trend.length - 2] || {};
   const delta = (a, b, inv) => b == null || a == null ? '' : (a === b ? 'same as last month' : (a > b ? '+' : '') + (Math.round((a - b) * 10) / 10) + ' on last month');
   const tiles = sgTiles([
-    { cls: 'lime', ic: 'headset', title: 'Tickets', value: m.tickets, sub: delta(m.tickets, prev.tickets) },
-    { ic: 'warn', title: 'Complaints', value: m.complaints, sub: delta(m.complaints, prev.complaints) },
-    { ic: 'smile', title: 'NPS', value: m.nps == null ? '—' : m.nps, sub: m.nps_n + ' answers · CSAT ' + (m.csat == null ? '—' : m.csat) },
-    { cls: 'dark', ic: 'coins', title: 'Collected in Tri-Pay', value: moneyShort(m.collected_kobo / 100), sub: m.payments + ' confirmed payments' }
+    { cls: 'lime', ic: 'headset', title: 'Tickets', value: m.tickets, delta: prev.tickets != null ? deltaLine(m.tickets, prev.tickets, { lower: true, vs: 'vs ' + monthLabel(prev.month) }) : '', sub: 'Raised in the month' },
+    { ic: 'warn', title: 'Complaints', value: m.complaints, delta: prev.complaints != null ? deltaLine(m.complaints, prev.complaints, { lower: true, vs: 'vs ' + monthLabel(prev.month) }) : '', sub: 'Raised in the month' },
+    { ic: 'smile', title: 'NPS', value: m.nps == null ? '—' : m.nps, delta: m.nps != null && prev.nps != null ? deltaLine(m.nps, prev.nps, { vs: 'vs ' + monthLabel(prev.month) }) : '', sub: m.nps_n + ' answers · CSAT ' + (m.csat == null ? '—' : m.csat) },
+    { cls: 'dark', ic: 'coins', title: 'Collected in Tri-Pay', value: moneyShort(m.collected_kobo / 100), delta: prev.collected_kobo != null ? deltaLine(m.collected_kobo, prev.collected_kobo, { vs: 'vs ' + monthLabel(prev.month) }) : '', sub: m.payments + ' confirmed payments' }
   ]);
   const months = [];
   const d0 = new Date(); for (let i = 0; i < 12; i++) { const d = new Date(d0.getFullYear(), d0.getMonth() - i, 1); months.push([d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })]); }

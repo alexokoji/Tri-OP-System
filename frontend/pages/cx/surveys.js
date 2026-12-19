@@ -10,9 +10,15 @@ function cxSurveys() {
   const promoters = nps.filter(s => s.score >= 9).length, detr = nps.filter(s => s.score <= 6).length;
   const notes = DB.q('surveys').filter(i => i.kind === 'Notice').sort(by(i => i.ts, -1)).slice(0, 10);
   const rs = (DB.q('cxrevstats')[0]) || { left_yes: 0, conversion_pct: 0, target_pct: 30 };
+  /* This month's score against last month's (the scores themselves, not how many people answered). */
+  const inMo = (list, k) => list.filter(f => f.at && monthKey(isoDate(new Date(f.at))) === k);
+  const k0 = monthKey(today()), k1 = monthKey(addMonths(today(), -1));
+  const avg = l => l.length ? sum(l, f => f.score) / l.length : null; const npsOf = l => l.length ? Math.round((l.filter(f => f.score >= 9).length - l.filter(f => f.score <= 6).length) / l.length * 100) : null;
+  const cmp = (a, b) => a == null ? '' : b == null ? deltaLine(1, 0) : deltaLine(Math.round(a * 10) / 10, Math.round(b * 10) / 10);
+  const mAvg = l => cmp(avg(inMo(l, k0)), avg(inMo(l, k1))); const mNps = l => { const a = npsOf(inMo(l, k0)), b = npsOf(inMo(l, k1)); return a == null ? '' : b == null ? deltaLine(1, 0) : deltaLine(a + 100, b + 100); };
   const tiles = sgTiles([
-    { ic: 'star', title: 'Average CSAT', value: csat.length ? (sum(csat, t => t.score) / csat.length).toFixed(1) : '—', unit: '/ 5', sub: csat.length + ' responses' },
-    { cls: 'lime', ic: 'smile', title: 'NPS', value: nps.length ? Math.round((promoters - detr) / nps.length * 100) : '—', sub: nps.length + ' responses' },
+    { ic: 'star', title: 'Average CSAT', value: csat.length ? (sum(csat, t => t.score) / csat.length).toFixed(1) : '—', unit: '/ 5', delta: mAvg(csat), sub: csat.length + ' responses' },
+    { cls: 'lime', ic: 'smile', title: 'NPS', value: nps.length ? Math.round((promoters - detr) / nps.length * 100) : '—', delta: mNps(nps), sub: nps.length + ' responses' },
     { ic: 'trophy', title: 'Reviews left', value: rs.left_yes, sub: rs.conversion_pct + '% of clients · target ' + rs.target_pct + '%' },
     { cls: 'dark', ic: 'mail', title: 'Milestone notices sent', value: notes.length, sub: 'Allocation, full payment, document ready' }
   ]);

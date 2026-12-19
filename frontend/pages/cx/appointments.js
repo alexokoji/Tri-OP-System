@@ -25,7 +25,7 @@ function cxAppointments() {
     { cls: 'lime', ic: 'calendar', title: 'Today', value: live.filter(a => a.date === t).length, sub: upNext.find(a => a.date === t) ? 'Next at ' + esc(upNext.find(a => a.date === t).time) : 'Nothing today' },
     { ic: 'clock', title: 'Next 7 days', value: live.filter(a => a.date >= t && a.date <= wk).length, sub: live.filter(a => a.date >= t && a.date <= wk && a.status === 'scheduled').length + ' not yet confirmed' },
     { ic: 'check', title: 'Held this month', value: all.filter(a => a.status === 'completed' && a.date.slice(0, 7) === monthStart).length, delta: deltaLine(all.filter(a => a.status === 'completed' && a.date.slice(0, 7) === monthStart).length, all.filter(a => a.status === 'completed' && a.date.slice(0, 7) === monthKey(addMonths(today(), -1))).length), sub: 'Outcome recorded' },
-    { cls: 'dark', ic: 'x', title: 'Cancelled or missed', value: all.filter(a => ['cancelled', 'no_show'].includes(a.status)).length, sub: all.filter(a => a.status === 'no_show').length + ' did not come' }
+    { cls: 'dark', ic: 'x', title: 'Cancelled or missed', value: all.filter(a => ['cancelled', 'no_show'].includes(a.status)).length, delta: monthDelta(all.filter(a => ['cancelled', 'no_show'].includes(a.status)), a => a.date, { lower: true }), sub: all.filter(a => a.status === 'no_show').length + ' did not come' }
   ]);
   const seg = sgFilter('appts', 'st', ['Booked', 'Confirmed', 'Held', 'Cancelled', 'No-show'].map(k => [k, k, all.filter(a => a.stLabel === k).length]), 'All appointments');
   const ev = all.filter(a => a.status !== 'cancelled').map(a => ({ d: a.date, t: a.time + ' ' + a.who, cls: apptLive(a) ? (a.status === 'confirmed' ? '' : 'w') : 'i', act: 'appt.open', id: a.id }));
