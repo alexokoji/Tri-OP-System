@@ -285,3 +285,22 @@ html[data-theme="dark"] .dtbl .mbar i{background:#8FEB0F}
 .app2 .tile.adm-dark .adm-dmsg{color:#fff}
 .app2 .tile.adm-dark .small{color:rgba(255,255,255,.8)}
 html[data-theme="dark"] .app2 .tile.adm-dark{background:#1F2A24!important;border-color:#2A3530}
+
+/* ---------- light mode: the icon bar is Ever Green, the sections sidebar Deep Forest (no white side panels) ---------- */
+html[data-theme="light"] .rail2{background:#001F10;color:rgba(255,255,255,.74);border-right:0}
+html[data-theme="light"] .r2i:hover{background:rgba(255,255,255,.09);color:#fff}
+html[data-theme="light"] .r2i.on{color:#fff}
+html[data-theme="light"] .r2i.on .r2ic,html[data-theme="light"] .r2i.on:hover .r2ic{background:#CBFFB5;color:#001F10}
+html[data-theme="light"] .r2b{border-color:#001F10}
+html[data-theme="light"] .r2more{border-top-color:rgba(255,255,255,.12)}
+html[data-theme="light"] .r2foot .iconbtn{background:rgba(255,255,255,.1);color:#fff}
+html[data-theme="light"] .r2foot .iconbtn:hover{background:rgba(255,255,255,.18)}
+html[data-theme="light"] .r2pop{background:#0A2D1A;color:#fff;border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 44px rgba(0,0,0,.35)}
+html[data-theme="light"] .r2pop .r2ic{background:rgba(255,255,255,.08);color:#fff}
+html[data-theme="light"] .r2pop .r2i:hover{background:rgba(255,255,255,.09)}
+html[data-theme="light"] .r2all{color:rgba(255,255,255,.75);border-top-color:rgba(255,255,255,.12)}
+html[data-theme="light"] .r2all:hover{color:#fff}
+html[data-theme="light"] .r2morebtn.drop-over{background:rgba(255,255,255,.12)}
+html[data-theme="light"] .side2{background:#003A1F}
+html[data-theme="light"] .app2.side-closed .s2open{background:#003A1F}
+@media(max-width:860px){html[data-theme="light"] .rail2{background:#001F10;border-top:0}}
