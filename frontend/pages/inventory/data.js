@@ -69,7 +69,7 @@ COLL.titles = async () => (await API.list('/title-documents')).map(t => ({
 }));
 
 NEEDS.inventory = (parts) => {
-  const tab = parts[0] || 'estates'; const base = ['estates', 'plots', 'reservations'];
+  const tab = parts[0] || 'estates'; const base = ['estates', 'plots', 'reservations'].concat(perm('crm', 'view') ? ['sales'] : []);
   if (tab === 'titles') return base.concat(['titles']);
   if (tab === 'inspections') return base.concat(['inspections', 'leads', 'clients']);
   return base;

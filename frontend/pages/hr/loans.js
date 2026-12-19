@@ -23,7 +23,7 @@ function hrLoans() {
   const owing = mine.filter(l => ['repaying', 'disbursed'].includes(l.status)).reduce((n, l) => n + l.outstanding, 0);
   const wait = DB.q('loans').filter(l => ['approved', 'confirmed'].includes(l.status)).length, running = DB.q('loans').filter(l => l.status === 'repaying'), late = running.filter(l => l.overdueCount);
   const kpis = pplKpis(all ? [
-    tile({ cls: 'lime', ic: 'coins', title: 'Loans being repaid', value: running.length, sub: money(running.reduce((n, l) => n + l.outstanding, 0)) + ' outstanding' }),
+    tile({ cls: 'lime', ic: 'coins', title: 'Loans being repaid', value: running.length, delta: monthDelta(DB.q('loans'), l => l.submitted), sub: money(running.reduce((n, l) => n + l.outstanding, 0)) + ' outstanding' }),
     tile({ ic: 'clock', title: 'In review or waiting for payout', value: DB.q('loans').filter(l => ['in_review', 'returned'].includes(l.status)).length + wait, sub: wait ? wait + ' approved, waiting for Finance' : 'Nothing waiting for payout' }),
     tile({ cls: 'dark', ic: 'warn', title: 'Overdue repayments', value: late.length, sub: late.length ? money(late.reduce((n, l) => n + l.overdue, 0)) + ' overdue' : 'Nobody is behind' })
   ] : [

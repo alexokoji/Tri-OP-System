@@ -24,6 +24,12 @@ function deltaLine(now, prev, { vs = 'vs last month', lower = false } = {}) {
   const up = p > 0, good = up !== lower, txt = Math.abs(p) > 999 ? '999%+' : Math.abs(p) + '%';
   return `<div class="delta ${good ? 'good' : 'bad'}"><i>${up ? '▲' : '▼'}</i>${up ? '+' : '−'}${txt} ${esc(vs)}</div>`;
 }
+/* "How many were added this month, against last month": list of things, f gives each one's date (text or milliseconds). */
+function monthDelta(list, f, { lower = false } = {}) {
+  const k = x => { const v = f(x); return v ? monthKey(typeof v === 'number' ? isoDate(new Date(v)) : v) : ''; };
+  const m0 = monthKey(today()), m1 = monthKey(addMonths(today(), -1));
+  return deltaLine(list.filter(x => k(x) === m0).length, list.filter(x => k(x) === m1).length, { lower });
+}
 function ring(p, s = 44, col = 'var(--forest)') { const r = (s - 6) / 2, c = 2 * Math.PI * r; return `<svg class="ring" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}" style="transform:rotate(-90deg)"><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="#E4E8E4" stroke-width="3"/><circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${c * Math.min(1, p / 100)} ${c}"/></svg>`; }
 /* A proper line-and-area chart with a value axis, grid, month labels and hover points. Series a is the "target/due/total" line,
    series b (optional) is the "achieved/collected/paid" line. Months listed in `ghost` have not happened yet (dashed, no b value). */

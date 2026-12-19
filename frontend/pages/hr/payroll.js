@@ -3,13 +3,14 @@
 const PAY_STATUS = { draft: ['Draft', 'warn'], pending_approval: ['Waiting for approval', 'info'], approved: ['Approved', 'ok'] };
 function hrPayroll() {
   const month = UI.payMonth || monthKey(today()); const pin = PAYIN[month]; if (!pin && perm('hr', 'payroll')) loadPayroll(month).then(() => render());
+  const pm = monthKey(addMonths(month + '-01', -1)); const pprev = PAYIN[pm]; if (!pprev && perm('hr', 'payroll')) loadPayroll(pm).then(() => render());
   const d = (pin && pin.d) || null; const status = d ? d.status : 'draft'; const run = (d && d.run) || {}; const w = hrW() && perm('hr', 'payroll');
   const byNo = Object.fromEntries(DB.q('employees').map(e => [e.no, e]));
   const rows = () => ((PAYIN[month] && PAYIN[month].rows) || []).map(r => { const e = byNo[r.employee_no] || {}; const lv = DB.q('leaves').filter(l => l.empId === e.id && l.status === 'approved' && monthKey(l.from) === month); return { ...e, id: e.id, no: r.employee_no, name: r.name, dept: r.department || '', grade: e.grade || '', salary: naira(r.base_salary_kobo), present: r.days_present, late: r.late_count, leaveDays: sum(lv, l => l.days), unpaid: r.unpaid_leave_days, allowance: naira(r.allowances_kobo), deduction: naira(r.deductions_kobo) }; });
   const r0 = rows(); const [stLabel, stTone] = PAY_STATUS[status] || PAY_STATUS.draft;
   const tiles = pplKpis([
     tile({ cls: 'lime', ic: 'users', title: 'Staff in this payroll', value: r0.length, sub: monthLabel(month) }),
-    tile({ cls: '', ic: 'wallet', title: 'Total for the month', value: moneyShort(naira(d ? d.total_kobo : 0)), sub: moneyShort(sum(r0, r => r.salary)) + ' base + ' + moneyShort(sum(r0, r => r.allowance)) + ' allowances − ' + moneyShort(sum(r0, r => r.deduction)) }),
+    tile({ cls: '', ic: 'wallet', title: 'Total for the month', value: moneyShort(naira(d ? d.total_kobo : 0)), delta: d && pprev && pprev.d && pprev.d.total_kobo ? deltaLine(d.total_kobo, pprev.d.total_kobo, { lower: true, vs: 'vs ' + monthLabel(pm) }) : '', sub: moneyShort(sum(r0, r => r.salary)) + ' base + ' + moneyShort(sum(r0, r => r.allowance)) + ' allowances − ' + moneyShort(sum(r0, r => r.deduction)) }),
     tile({ cls: 'dark', ic: 'shield', title: 'Status', value: status === 'pending_approval' ? 'Pending' : stLabel, sub: status === 'approved' ? 'Approved ' + fmtDate(day(run.approved_at)) + (run.export_count ? ' · exported ' + run.export_count + '×' : '') : status === 'pending_approval' ? 'Finance review, then Executive' : 'Editable' }),
   ]);
   const banner = status === 'approved' ? pplNote('check', 'This payroll is <b>approved</b>. The export below is exactly what was approved. To change anything, reopen it: it must then be approved again before it can be exported.')

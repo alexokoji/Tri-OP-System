@@ -7,10 +7,10 @@ function invEstates() {
   const ests = DB.q('estates'); const pc = Stat.plots(); const soldN = pc.allocated + pc.paid + pc.documented;
   const unsold = sum(DB.q('plots').filter(p => p.status === 'available'), p => p.price);
   const tiles = sgTiles([
-    { ic: 'estate', title: 'Estates', value: ests.length, sub: DB.q('plots').length + ' plots in total' },
+    { ic: 'estate', title: 'Estates', value: ests.length, delta: monthDelta(ests, e => e.created), sub: DB.q('plots').length + ' plots in total' },
     { cls: 'lime', ic: 'check', title: 'Available plots', value: pc.available, sub: moneyShort(unsold) + ' of unsold value' },
     { ic: 'clock', title: 'Reserved', value: pc.reserved, sub: 'Released after ' + DB.setting('reservationDays') + ' days without a deposit' },
-    { cls: 'dark', ic: 'shield', title: 'Sold', value: soldN, sub: pc.documented + ' with documents issued' }
+    { cls: 'dark', ic: 'shield', title: 'Sold', value: soldN, delta: deltaLine(Stat.sales(monthKey(today())).length, Stat.sales(monthKey(addMonths(today(), -1))).length), sub: pc.documented + ' with documents issued' }
   ]);
   const cards = ests.map(e => {
     const s = estateStats(e); const other = s.total - s.avail - s.c.reserved - s.sold;

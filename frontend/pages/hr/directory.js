@@ -3,13 +3,13 @@
 const EMP_TONE = { Active: 'ok', 'On leave': 'info', Exiting: 'warn', Exited: 'mute', Removed: 'bad' };
 function hrDirectory() {
   const all = DB.q('employees'); const t = today(); const act = all.filter(e => e.status === 'Active').length;
-  const away = DB.q('leaves').filter(l => l.status === 'approved' && l.from <= t && l.to >= t).length;
+  const monthEnd0 = addDays(monthKey(today()) + '-01', -1); const away = DB.q('leaves').filter(l => l.status === 'approved' && l.from <= t && l.to >= t).length;
   const lists = all.filter(e => e.checklist && (e.checklist.onboarding_total || e.checklist.offboarding_total)).length;
   const cnt = s => all.filter(e => e.status === s).length; const sts = uniq(all.map(e => e.status)); const cur = UI.empStatus || '';
   const gone = DB.q('empRemoved'); const goneN = gone.length;
   const rows = () => (UI.empStatus === 'Removed' ? gone : all.filter(e => !UI.empStatus || e.status === UI.empStatus)).map(e => ({ ...e, mgr: userName(e.manager) }));
   return hrUnlinkedCard() + pplKpis([
-    tile({ cls: 'lime', ic: 'users', title: 'Active staff', value: act, unit: all.length > act ? '/ ' + all.length + ' on record' : 'on record', caps: { v: act, max: all.length || 1 } }),
+    tile({ cls: 'lime', ic: 'users', title: 'Active staff', value: act, unit: all.length > act ? '/ ' + all.length + ' on record' : 'on record', caps: { v: act, max: all.length || 1 }, delta: deltaLine(act, all.filter(e => e.status === 'Active' && !(e.start && e.start > monthEnd0)).length) }),
     tile({ cls: '', ic: 'calendar', title: 'Away today', value: away, sub: away ? 'On approved leave' : 'Everyone is in' }),
     tile({ cls: 'dark', ic: 'clipboard', title: 'Checklists open', value: lists, sub: 'Onboarding and offboarding in progress', href: '#/hr/onboarding' }),
   ]) + `<div class="pp-bar">${pplChips('emps', '', [['', 'All', all.length]].concat(sts.map(s => [s, s, cnt(s)])).concat(goneN ? [['Removed', 'Removed Staff', goneN]] : []), cur, 'empStatus')}</div>`

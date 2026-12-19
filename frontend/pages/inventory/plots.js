@@ -6,10 +6,10 @@ function invPlots() {
   const rows = () => DB.q('plots').map(p => ({ ...p, estName: estateOf(p.estate)?.name || p.estateName || '' }));
   const all = DB.q('plots'); const pc = Stat.plots();
   const tiles = sgTiles([
-    { ic: 'grid', title: 'All plots', value: all.length, sub: DB.q('estates').length + ' estates' },
+    { ic: 'grid', title: 'All plots', value: all.length, delta: monthDelta(all, p => p.created), sub: DB.q('estates').length + ' estates' },
     { cls: 'lime', ic: 'check', title: 'Available', value: pc.available, sub: moneyShort(sum(all.filter(p => p.status === 'available'), p => p.price)) + ' to sell' },
     { ic: 'clock', title: 'Reserved', value: pc.reserved, sub: 'Held for a lead or client' },
-    { cls: 'dark', ic: 'shield', title: 'Sold', value: pc.allocated + pc.paid + pc.documented, sub: pc.paid + pc.documented + ' fully paid' }
+    { cls: 'dark', ic: 'shield', title: 'Sold', value: pc.allocated + pc.paid + pc.documented, delta: deltaLine(Stat.sales(monthKey(today())).length, Stat.sales(monthKey(addMonths(today(), -1))).length), sub: pc.paid + pc.documented + ' fully paid' }
   ]);
   const seg = sgFilter('plots', 'status', PLOT_STATUSES.map(st => [st, PLOT_LABEL[st], pc[st] || 0]).filter(r => r[2]), 'All plots');
   const nMini = all.filter(p => p.sizeClass === 'mini').length, nPrem = all.filter(p => p.sizeClass === 'premium').length;

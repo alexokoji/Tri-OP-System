@@ -6,10 +6,10 @@ function invInspections() {
   const ev = DB.q('inspections').filter(i => i.status !== 'Cancelled').map(i => ({ d: i.date, t: (i.time || '') + ' ' + (i.clientName || ''), cls: i.status === 'Completed' ? '' : 'w', act: 'insp.open', id: i.id }));
   const t = today(); const all = DB.q('inspections'); const sch = all.filter(i => i.status === 'Scheduled'); const next = sch.filter(i => i.date >= t).sort(by(i => i.date + ' ' + (i.time || ''))).slice(0, 5);
   const tiles = sgTiles([
-    { ic: 'inspect', title: 'Upcoming', value: sch.filter(i => i.date >= t).length, sub: next[0] ? 'Next: ' + fmtDate(next[0].date) + ' ' + esc(next[0].time || '') : 'Nothing booked' },
+    { ic: 'inspect', title: 'Upcoming', value: sch.filter(i => i.date >= t).length, delta: monthDelta(all, i => i.created), sub: next[0] ? 'Next: ' + fmtDate(next[0].date) + ' ' + esc(next[0].time || '') : 'Nothing booked' },
     { cls: 'lime', ic: 'calendar', title: 'Today', value: sch.filter(i => i.date === t).length, sub: 'Site visits to run today' },
-    { ic: 'check', title: 'Completed', value: all.filter(i => i.status === 'Completed').length, sub: 'Outcome recorded' },
-    { cls: 'dark', ic: 'x', title: 'Cancelled', value: all.filter(i => i.status === 'Cancelled').length, sub: 'With a reason on file' }
+    { ic: 'check', title: 'Completed', value: all.filter(i => i.status === 'Completed').length, delta: monthDelta(all.filter(i => i.status === 'Completed'), i => i.date), sub: 'Outcome recorded' },
+    { cls: 'dark', ic: 'x', title: 'Cancelled', value: all.filter(i => i.status === 'Cancelled').length, delta: monthDelta(all.filter(i => i.status === 'Cancelled'), i => i.date, { lower: true }), sub: 'With a reason on file' }
   ]);
   const seg = sgFilter('insp', 'status', ['Scheduled', 'Completed', 'Cancelled'].map(k => [k, k, all.filter(i => i.status === k).length]), 'All inspections');
   const upNext = card('Up next', next.length ? next.map(i => lrow({ av: i.clientName || 'Visitor', title: esc(i.clientName || 'Client or lead'), sub: esc(estateOf(i.estateId)?.name || '') + ' · ' + esc(userName(i.officer)), time: fmtDate(i.date) + ' ' + (i.time || ''), act: 'insp.open', data: `data-id="${i.id}"` })).join('') : emptyState('No inspections booked. Book one from a lead or a client.', 'inspect'), { ic: 'clock', acts: inspW() ? `<button class="btn sm primary" data-act="insp.new">${icon('plus', 'sm')} Book</button>` : '' });

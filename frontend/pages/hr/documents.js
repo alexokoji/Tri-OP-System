@@ -5,7 +5,7 @@ function hrVault() {
   const rows = () => DB.q('vault').filter(v => !v.restricted || hrSens()).map(v => ({ ...v, emp: DB.get('employees', v.empId)?.name || '', exp: v.expiry && v.expiry <= addDays(today(), 30) }));
   const expiring = all.filter(v => v.expiry && v.expiry <= soon).length;
   return pplKpis([
-    tile({ cls: 'lime', ic: 'file', title: 'Documents', value: all.length, sub: uniq(all.map(v => v.empId)).length + ' people have documents on file' }),
+    tile({ cls: 'lime', ic: 'file', title: 'Documents', value: all.length, delta: monthDelta(all, v => v.added), sub: uniq(all.map(v => v.empId)).length + ' people have documents on file' }),
     tile({ cls: 'dark', ic: 'clock', title: 'Expiring in 30 days', value: expiring, sub: expiring ? 'Renew these soon' : 'Nothing is about to expire' }),
     tile({ cls: '', ic: 'lock', title: 'Restricted', value: all.filter(v => v.restricted).length, sub: 'Visible only to HR and executives' }),
   ]) + pplNote('lock', 'Restricted documents (contracts, ID) are visible only to HR and executives. Documents with an expiry date raise an alert 30 days before.')

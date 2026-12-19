@@ -26,6 +26,9 @@ function hrAttendance() {
   const who = staff.map(e => ({ e, s: st(e), a: todayA[e.userId] }));
   const n = k => who.filter(x => x.s === k).length; const present = n('on') + n('late');
   const rate = staff.length ? pct(present, staff.length) : 0;
+  const prevT = DB.q('attendance').filter(a => a.date < t && ids.includes(a.userId)).map(a => a.date).sort().pop();
+  const prevIn = prevT ? staff.filter(e => DB.q('attendance').some(a => a.date === prevT && a.userId === e.userId)).length : 0;
+  const dayD = prevT ? deltaLine(present, prevIn, { vs: 'vs prev. day' }) : '';
   const depts = uniq(who.map(x => x.e.dept || 'No department')).sort();
   const deptRows = depts.map(d => { const g = who.filter(x => (x.e.dept || 'No department') === d); const c = k => g.filter(x => x.s === k).length; return `<div class="pp-dept"><div class="hd"><b>${esc(d)}</b><span>${c('on') + c('late')} of ${g.length} in</span></div>${pplSplit([{ v: c('on'), c: 'on', l: 'On time' }, { v: c('late'), c: 'late', l: 'Late' }, { v: c('leave'), c: 'leave', l: 'On leave' }, { v: c('off'), c: 'off', l: 'Absent' }], g.length)}<div class="small muted">${c('on')} on time · ${c('late')} late · ${c('leave')} on leave · ${c('off')} ${isToday ? 'not in yet' : 'absent'}</div></div>`; }).join('');
   const order = { late: 0, off: 1, leave: 2, on: 3, rest: 4 };
@@ -35,7 +38,7 @@ function hrAttendance() {
   const todayCards = staff.length ? `<div class="pp-cols">${card('Attendance by department', `<div style="margin-bottom:12px">${pplLegend([['on', 'On time', n('on')], ['late', 'Late', n('late')], ['leave', 'On leave', n('leave')], ['off', 'Not in', n('off')]])}</div><div class="pp-depts">${deptRows}</div>`, { ic: 'building' })}${card(isToday ? 'Who is in today' : 'Who was in on ' + dayL, list.slice(0, 9).map(line).join('') + (list.length > 9 ? `<p class="small muted" style="margin:10px 0 0 8px">and ${list.length - 9} more, see the report below</p>` : ''), { ic: 'users' })}</div>` : '';
   return pplKpis([
     pplClock(),
-    tile({ cls: 'lime', ic: 'trend', title: 'Attendance rate', value: rate + '%', caps: { v: present, max: staff.length || 1 }, sub: staff.length ? present + ' of ' + staff.length + ' in ' + (isToday ? 'today' : 'on ' + dayL) : 'No staff in view' }),
+    tile({ cls: 'lime', ic: 'trend', title: 'Attendance rate', value: rate + '%', caps: { v: present, max: staff.length || 1 }, delta: dayD, sub: staff.length ? present + ' of ' + staff.length + ' in ' + (isToday ? 'today' : 'on ' + dayL) : 'No staff in view' }),
     tile({ cls: '', ic: 'check', title: 'Clocked in ' + dayL, value: present, unit: '/ ' + staff.length, sub: n('late') + ' late (resumption ' + DB.setting('lateTime') + ')' }),
     tile({ cls: '', ic: 'calendar', title: 'On leave', value: n('leave'), sub: n('off') + (isToday ? ' not clocked in yet' : ' absent on ' + dayL) }),
     tile({ cls: 'dark', ic: 'warn', title: 'Corrections', value: corr.length, sub: 'Waiting for line manager approval' }),
