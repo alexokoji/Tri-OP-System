@@ -413,6 +413,12 @@ export class LoansService implements OnModuleInit {
       set_terms: hr && ['in_review', 'approved', 'confirmed'].includes(l.status), confirm: fin && l.status === 'approved', disburse: fin && l.status === 'confirmed', acknowledge: own && l.status === 'disbursed',
       record_payment: fin && l.status === 'repaying', resubmit: own && l.status === 'returned', cancel: (own || hr) && ['in_review', 'returned', 'approved', 'confirmed'].includes(l.status),
     };
-    return { ...l, ...this.shape(l, req, installments), approval: req ? { id: req.id, status: req.status, current_step: req.current_step, steps: req.steps } : null, trail, installments, payments, can, settings };
+    let payout_account: { bank_name: string; account_number: string; account_name: string } | null = null;
+    if (own || hr || fin || this.privileged(user)) {
+      const sr = await this.db.one<any>(`SELECT ciphertext FROM employee_sensitive WHERE employee_id = $1`, [l.employee_id]);
+      const b = sr ? decryptJson<Sensitive>(sr.ciphertext) : {};
+      payout_account = { bank_name: b.bank_name ?? '', account_number: b.account_number ?? '', account_name: b.account_name ?? '' };
+    }
+    return { ...l, ...this.shape(l, req, installments), payout_account, approval: req ? { id: req.id, status: req.status, current_step: req.current_step, steps: req.steps } : null, trail, installments, payments, can, settings };
   }
 }

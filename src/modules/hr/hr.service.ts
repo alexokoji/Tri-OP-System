@@ -23,7 +23,7 @@ export interface EmployeeInput {
 }
 /** The parts of an employee's profile that HR keeps adding to. Lists are replaced as a whole by what is sent; each item keeps an id. */
 export type EmployeeProfile = Record<string, any>;
-export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; tax_id?: string; pension_pin?: string; medical?: Record<string, string> }
+export interface Sensitive { salary_kobo?: number; id_type?: string; id_number?: string; bank_name?: string; account_number?: string; account_name?: string; tax_id?: string; pension_pin?: string; medical?: Record<string, string> }
 
 /** The short code for each employment type inside a staff ID (TR-SLS-FSTA-012). */
 export const STAFF_TYPE_CODES: Record<string, string> = { full_time: 'FSTA', hybrid: 'HSTA', consultant: 'CONST', contract: 'CONST', intern: 'INTN', remote: 'RMTE', part_time: 'PSTA' };
@@ -260,6 +260,47 @@ export class HrService implements OnModuleInit {
     await this.db.query(`UPDATE employees SET profile = $2 WHERE id = $1`, [employeeId, JSON.stringify(rest)]);
     await this.audit.record({ action: 'employee.photo_removed', entity: 'employee', entityId: employeeId, meta: { by: actor.email } });
     return { removed: !!photo_file_id };
+  }
+
+  // ───────── Self-service: the signed-in employee's own profile, picture and payout account ─────────
+
+  /** The details staff may change themselves. Anything that affects pay, role or reporting stays with HR. */
+  async updateMyDetails(userId: string, patch: { phone?: string; alt_phone?: string; personal_email?: string; address?: string; marital_status?: string; about?: string; emergency_contact?: { name?: string; phone?: string; relationship?: string } }) {
+    const e: any = await this.requireEmployee(userId);
+    const { alt_phone, marital_status, about, ...cols } = patch;
+    const extra: Record<string, any> = {};
+    if (alt_phone !== undefined) extra.alt_phone = alt_phone;
+    if (marital_status !== undefined) extra.marital_status = marital_status;
+    if (about !== undefined) extra.about = about;
+    const sets: string[] = []; const p: any[] = [e.id];
+    for (const [k, v] of Object.entries(cols)) {
+      if (v === undefined) continue;
+      p.push(k === 'emergency_contact' ? JSON.stringify(v) : (v === '' ? null : v));
+      sets.push(`${k} = $${p.length}`);
+    }
+    if (Object.keys(extra).length) { p.push(JSON.stringify({ ...(e.profile ?? {}), ...extra })); sets.push(`profile = $${p.length}`); }
+    if (!sets.length) throw new BadRequestException('Nothing to update');
+    const after: any = await this.db.one(`UPDATE employees SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    if (patch.phone !== undefined) await this.db.query(`UPDATE users SET phone = $2 WHERE id = $1`, [userId, patch.phone || null]);
+    await this.audit.record({ action: 'employee.self_updated', entity: 'employee', entityId: e.id, meta: { fields: [...Object.keys(cols), ...Object.keys(extra)], by: userId } });
+    return after;
+  }
+
+  async setMyPhoto(actor: AuthUser, ref: string) { const e: any = await this.requireEmployee(actor.id); return this.setPhoto(e.id, ref, actor); }
+  async removeMyPhoto(actor: AuthUser) { const e: any = await this.requireEmployee(actor.id); return this.removePhoto(e.id, actor); }
+
+  /** The bank account a person gave for loan payouts and salary. Only the bank fields of the protected record are ever returned here. */
+  async payoutAccount(employeeId: string, actor?: AuthUser, viewer: 'self' | 'staff' = 'self') {
+    const row = await this.db.one(`SELECT ciphertext FROM employee_sensitive WHERE employee_id = $1`, [employeeId]);
+    const s = row ? decryptJson<Sensitive>(row.ciphertext) : {};
+    if (viewer === 'staff' && actor) await this.audit.record({ action: 'employee.bank_viewed', entity: 'employee', entityId: employeeId, meta: { by: actor.email } });
+    return { employee_id: employeeId, bank_name: s.bank_name ?? '', account_number: s.account_number ?? '', account_name: s.account_name ?? '' };
+  }
+
+  async setMyAccount(actor: AuthUser, d: { bank_name: string; account_number: string; account_name: string }) {
+    const e: any = await this.requireEmployee(actor.id);
+    await this.setSensitive(e.id, { bank_name: d.bank_name, account_number: d.account_number, account_name: d.account_name }, actor);
+    return this.payoutAccount(e.id);
   }
 
   // ───────── Protected data: salary, ID, bank (encrypted; HR and executives only) ─────────

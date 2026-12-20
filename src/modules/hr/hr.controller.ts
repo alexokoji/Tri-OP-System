@@ -47,8 +47,17 @@ class EmployeeDto extends createZodDto(z.object({ ...employeeShape, start_date: 
 class EmployeePatchDto extends createZodDto(z.object({ ...employeeShape, start_date: date, employee_no: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9][A-Za-z0-9\-\/ ]*$/, 'Letters, numbers, dashes and slashes only') }).partial()) {}
 class SensitiveDto extends createZodDto(z.object({
   salary_kobo: z.number().int().min(0).optional(), id_type: z.string().optional(), id_number: z.string().optional(), bank_name: z.string().optional(),
-  account_number: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(), medical: medicalShape.optional(),
+  account_number: z.string().optional(), account_name: z.string().optional(), tax_id: z.string().optional(), pension_pin: z.string().optional(), medical: medicalShape.optional(),
 }).refine((o) => Object.keys(o).length > 0, 'Nothing to update')) {}
+const txtOpt = (n: number) => z.string().trim().max(n).optional();
+class SelfDetailsDto extends createZodDto(z.object({
+  phone: z.string().trim().regex(/^[0-9+()\-\s]{6,30}$/, 'Enter a valid phone number').optional().or(z.literal('')), alt_phone: txtOpt(30), personal_email: z.string().trim().email().optional().or(z.literal('')),
+  address: txtOpt(300), marital_status: txtOpt(30), about: txtOpt(600),
+  emergency_contact: z.object({ name: txtOpt(120), phone: txtOpt(30), relationship: txtOpt(60) }).optional(),
+}).refine((o) => Object.keys(o).length > 0, 'Nothing to update')) {}
+class SelfAccountDto extends createZodDto(z.object({
+  bank_name: z.string().trim().min(2).max(120), account_number: z.string().trim().regex(/^\d{10}$/, 'The account number must be 10 digits'), account_name: z.string().trim().min(2).max(160),
+})) {}
 class RemovalDto extends createZodDto(z.object({ reason: z.string().trim().min(5).max(500) })) {}
 class DisciplinaryDto extends createZodDto(z.object({ kind: z.enum(['query', 'warning', 'final_warning', 'suspension', 'other']), occurred_on: date, summary: z.string().min(5) })) {}
 class DocumentDto extends createZodDto(z.object({
@@ -127,6 +136,30 @@ export class HrController {
     const e = await this.hr.requireEmployee(u.id);
     const year = new Date().getUTCFullYear();
     return { ...e, leave_balance: await this.leave.balance(e.id, year), documents: (await this.db.rows(`SELECT id, doc_type, title, expires_on FROM employee_documents WHERE deleted_at IS NULL AND employee_id = $1`, [e.id])) };
+  }
+
+  /** Staff change their own non-critical details: phone, personal email, address, next of kin. */
+  @Patch('me')
+  async updateMe(@Body() dto: SelfDetailsDto, @CurrentUser() u: AuthUser) { return this.hr.updateMyDetails(u.id, dto as any); }
+
+  @Put('me/photo')
+  setMyPhoto(@Body() dto: PhotoDto, @CurrentUser() u: AuthUser) { return this.hr.setMyPhoto(u, dto.file_ref); }
+
+  @Delete('me/photo')
+  removeMyPhoto(@CurrentUser() u: AuthUser) { return this.hr.removeMyPhoto(u); }
+
+  /** The staff member's own payout account (for loans and salary). */
+  @Get('me/account')
+  async myAccount(@CurrentUser() u: AuthUser) { const e = await this.hr.requireEmployee(u.id); return this.hr.payoutAccount(e.id); }
+
+  @Put('me/account')
+  setMyAccount(@Body() dto: SelfAccountDto, @CurrentUser() u: AuthUser) { return this.hr.setMyAccount(u, dto as any); }
+
+  /** HR and Finance read a person's payout account when they need to pay them. */
+  @Get('employees/:id/payout-account')
+  async payout(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    if (!(this.policy.can(u, 'hr', 'view_sensitive') || this.policy.can(u, 'hr', 'edit') || this.policy.can(u, 'finance', 'confirm'))) throw new ForbiddenException('You cannot view payout accounts');
+    return this.hr.payoutAccount(id, u, 'staff');
   }
 
   @Get('org-chart')

@@ -54,7 +54,7 @@ async function loadEmployeeDetail(id) {
   }
   if (hrSens() && d) {
     const [s, disc] = await Promise.all([API.maybe('/hr/employees/' + id + '/sensitive'), API.list('/hr/employees/' + id + '/disciplinary')]);
-    if (s) { Object.assign(x, { salary: naira(s.salary_kobo), nin: s.id_number || '', bank: s.bank_name || '', account: s.account_number || '', medical: s.medical || {}, sensLoaded: true }); EMP_MED_KEYS.forEach(k => { x['m_' + k] = (s.medical || {})[k] || ''; }); }
+    if (s) { Object.assign(x, { salary: naira(s.salary_kobo), nin: s.id_number || '', bank: s.bank_name || '', account: s.account_number || '', accountName: s.account_name || '', medical: s.medical || {}, sensLoaded: true }); EMP_MED_KEYS.forEach(k => { x['m_' + k] = (s.medical || {})[k] || ''; }); }
     x.disciplinary = disc.map(r => ({ date: day(r.occurred_on), note: r.summary, by: r.issued_by, kind: r.kind }));
   }
   const uid = (empRec(id) || {}).userId;

@@ -106,13 +106,14 @@ function approvalCount() { return SHELLC.approvals; }
 function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const cos = DB.q('companies');
+  if (typeof loadMyPic === 'function') loadMyPic();
   return `<div class="app2${SIDE.cache[mod] ? ' has-side' : ''}${SIDE.cache[mod] && SIDE.closed ? ' side-closed' : ''}">${railHtml(mod)}${SIDE.cache[mod] || '<aside class="side2 hide" id="side2"></aside>'}<button type="button" class="s2open" data-act="nav.side.open" aria-label="Show sections" title="Show sections">${icon('menu')}</button>
   <main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar">${['dashboard', 'home'].includes(mod) && ROUTE.parts.length < 2 ? '' : `<button class="backbtn" data-act="back" aria-label="Back to the previous page">${icon('chevl')}<span>Back</span></button>`}${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}${icon('chevd', 'sm')}</span>`}
   <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search Tri-OP…" autocomplete="off" aria-label="Global search"><kbd class="kbd">${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')}<span class="qlbl"> Create</span>${icon('chevd', 'sm')}</button>`}
   <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${SHELLC.unread ? '<span class="dot"></span>' : ''}</button>
   <button class="iconbtn" data-act="help" aria-label="Help" title="Help">${icon('help')}</button>
-  <button class="usrbtn" data-act="profile" aria-label="Profile" title="${esc(u.name)}">${avatar(u.name)}<i class="on-dot"></i>${icon('chevd', 'sm')}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
+  <button class="usrbtn" data-act="profile" aria-label="Profile" title="${esc(u.name)}">${photoAvatar(u.name, MYPIC.id)}<i class="on-dot"></i>${icon('chevd', 'sm')}<span class="wt"><b>${esc(u.name)}</b><small>${esc(u.email || u.roleLabel)}</small></span></button></div>${content}</main></div>`;
 }
 function renderBadge() { if (SESS.uid && me()) render(); }
 
