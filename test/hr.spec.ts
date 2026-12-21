@@ -133,13 +133,14 @@ describe('HR and administration', () => {
     const mon = nth(Y, 3, 1), req = (who: string, start: Date, end: Date, extra: object = {}) =>
       c.post(who, '/hr/leave/requests', { leave_type: 'annual', start_date: iso(start), end_date: iso(end), ...extra });
 
-    let seededUsed = 0;
+    let seededUsed = 0, seededPending1 = 0;
     it('shows balances from the leave types', async () => {
       const b = (await c.get('sales2@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances;
       // The seeded approved leave can fall in this year when the suite runs near the year end, so compare against what is seeded
       const annual = b.find((x: any) => x.key === 'annual'); seededUsed = annual.used;
       expect(annual).toMatchObject({ entitlement: 20, pending: 0, remaining: 20 - seededUsed });
       expect(b.find((x: any) => x.key === 'unpaid').remaining).toBeNull();
+      seededPending1 = (await c.get('sales1@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual').pending;   // the seeded request for sales1 can also fall in this year
     });
 
     it('counts working days only, excluding weekends and public holidays', async () => {
@@ -176,7 +177,7 @@ describe('HR and administration', () => {
       // The manager goes on leave and delegates
       await c.post(MGR, '/approvals/delegations', { delegate_id: await userId('hod.sales@triconna.demo'), from_date: iso(plus(new Date(), -1)), to_date: iso(plus(new Date(), 5)) });
       expect((await c.post('hod.sales@triconna.demo', `/approvals/${id}/approve`, {})).status).toBe(201);
-      expect((await c.get('sales1@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual')).toMatchObject({ used: 3, remaining: 17 });
+      expect((await c.get('sales1@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual')).toMatchObject({ used: 3, remaining: 17 - seededPending1 });
       expect((await c.get(HR, '/notifications')).body.data.some((n: any) => n.type === 'leave.approved')).toBe(true);
       expect((await c.post('sales1@triconna.demo', `/hr/leave/requests/${r.body.id}/cancel`)).status).toBe(201);   // future approved leave can be cancelled
       expect((await c.get('sales1@triconna.demo', `/hr/leave/balance?year=${Y}`)).body.balances.find((x: any) => x.key === 'annual').used).toBe(0);

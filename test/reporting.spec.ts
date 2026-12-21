@@ -222,7 +222,9 @@ describe('Departmental reporting', () => {
       expect(s.status).toBe('submitted');
       const mgr = await c.get(CXL, `/reports/submissions/${s.id}`);
       expect(mgr.body.reviewer_id).toBeTruthy();
-      expect(mgr.body.late).toBe(true);      // seeded after the deadline had passed
+      // seeded after the deadline had passed, except on a Monday, when last week's deadline (that night) is still to come
+      expect(mgr.body.due_at).toBeTruthy(); expect(mgr.body.first_submitted_at ?? mgr.body.submitted_at).toBeTruthy();
+      expect(mgr.body.late).toBe(new Date(mgr.body.due_at).getTime() < new Date(mgr.body.first_submitted_at ?? mgr.body.submitted_at).getTime());
     });
   });
 
@@ -274,7 +276,9 @@ describe('Departmental reporting', () => {
 
     it('records late submissions against the person', async () => {
       const row = (await c.get(FIN, '/reports/mine')).body.data.find((r: any) => r.period_key === lastWeek && r.template_key === 'weekly_department');
-      expect(row.overdue).toBe(true);
+      await c.db.system(`UPDATE report_submissions SET due_at = now() - interval '1 day' WHERE id = $1`, [row.id]);     // last week's deadline is still ahead on a Monday
+      const row2 = (await c.get(FIN, '/reports/mine')).body.data.find((r: any) => r.id === row.id);
+      expect(row2.overdue).toBe(true);
       const done = await c.post(FIN, `/reports/submissions/${row.id}/submit`, { content: complete() });
       expect(done.body.late).toBe(true);
       const reg = (await c.get(COO, '/reports/register?status=submitted')).body;
