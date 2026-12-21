@@ -75,9 +75,37 @@ export class FinanceService implements OnModuleInit {
   // ───────── Tri-Pay payment state ─────────
 
   private async saleByRef(ref: string) {
-    const s = await this.db.one(`SELECT * FROM sales WHERE sale_no = $1 OR tripay_ref = $1`, [ref]);
-    if (!s) throw new NotFoundException(`Unknown sale reference ${ref}`);
-    return s;
+    const rows = await this.db.rows(`SELECT * FROM sales WHERE sale_no = $1 OR tripay_ref = $1 ORDER BY (sale_no = $1) DESC, sale_no LIMIT 2`, [ref]);
+    if (!rows.length) throw new NotFoundException(`Unknown sale reference ${ref}`);
+    if (rows.length > 1 && rows[0].sale_no !== ref) throw new ConflictException(`${ref} covers several sales. Send it as purchase_ref to split a payment across them, or use one sale number.`);
+    return rows[0];
+  }
+
+  /**
+   * One Tri-Pay payment for a whole purchase (several plots, one combined schedule). It is shared across the purchase's sales in proportion to what each
+   * still owes, so the plots move together. Each part is recorded as its own payment, `<payment_id>:<sale_no>`, so a retried event changes nothing.
+   */
+  async confirmPurchasePayment(p: { payment_id: string; purchase_ref: string; amount_kobo: number; paid_on?: string; receipt_ref?: string | null; confirmed_at?: string }) {
+    const sales = await this.db.rows(`SELECT id, sale_no, price_kobo, paid_kobo FROM sales WHERE tripay_ref = $1 AND status = 'active' ORDER BY sale_no`, [p.purchase_ref]);
+    if (!sales.length) throw new NotFoundException(`No open sales for purchase_ref ${p.purchase_ref}`);
+    if (!Number.isInteger(p.amount_kobo) || p.amount_kobo <= 0) throw new BadRequestException('amount_kobo must be a positive whole number');
+    const owed = sales.map((s: any) => Number(s.price_kobo) - Number(s.paid_kobo));
+    const total = owed.reduce((a: number, b: number) => a + b, 0);
+    const again = await this.db.one(`SELECT 1 FROM client_payments WHERE external_ref LIKE $1`, [`${p.payment_id}:%`]);
+    if (!again && p.amount_kobo > total) throw new UnprocessableEntityException(`Payment of ${p.amount_kobo} exceeds the outstanding balance of ${total} for this purchase`);
+    const share = owed.map((o: number) => Math.floor((p.amount_kobo * o) / total));
+    let left = p.amount_kobo - share.reduce((a: number, b: number) => a + b, 0);
+    for (let i = 0; left > 0; i = (i + 1) % sales.length) if (share[i] < owed[i]) { share[i]++; left--; }
+    const parts: any[] = [];
+    for (const [i, s] of sales.entries()) {
+      if (!share[i]) continue;
+      const ref = `${p.payment_id}:${s.sale_no}`;
+      let pay = await this.db.one(`SELECT id FROM client_payments WHERE external_ref = $1`, [ref]);
+      if (!pay) pay = await this.recordPending({ payment_id: ref, sale_ref: s.sale_no, amount_kobo: share[i], paid_on: p.paid_on });
+      await this.confirmPayment(pay.id, { receipt_ref: p.receipt_ref, confirmed_at: p.confirmed_at });
+      parts.push({ sale_ref: s.sale_no, amount_kobo: share[i] });
+    }
+    return { purchase_ref: p.purchase_ref, payment_id: p.payment_id, split: parts };
   }
 
   async publishPlan(p: { sale_ref: string; installments: { due_date: string; amount_kobo: number }[]; tripay_ref?: string }) {

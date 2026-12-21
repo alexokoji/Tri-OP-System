@@ -213,6 +213,17 @@ describe('What the website and Tri-Pay send in', () => {
     const sales = (await c.http.get(`/api/v1/sales?client_id=${clientId}`).set('authorization', `Bearer ${payKey}`)).body.data;
     expect(sales).toHaveLength(2); expect(sales[0]).toMatchObject({ tripay_ref: 'TP-ORDER-77', status: 'active' });
     expect((await c.get(PM, `/plots/${plots[0].id}`)).body.status).toBe('allocated');
+    // one Tri-Pay payment for the whole purchase is shared across both sales, and a retry changes nothing
+    expect(r.body.data.external_ref).toBe('TP-ORDER-77');
+    const amt = 1_000_000_00;
+    const ev = { payment_id: 'TP-PAY-ORDER-77-1', purchase_ref: 'TP-ORDER-77', amount_kobo: amt };
+    expect((await c.webhook('payment.confirmed', ev, 'evt-order-77-1')).body.status).toBe('processed');
+    expect((await c.webhook('payment.confirmed', ev, 'evt-order-77-1')).body.status).toBe('duplicate');
+    expect((await c.webhook('payment.confirmed', ev, 'evt-order-77-1b')).status).toBe(200);          // sent again under a new event id: still counted once
+    const paid = (await c.http.get(`/api/v1/sales?client_id=${clientId}`).set('authorization', `Bearer ${payKey}`)).body.data.map((x: any) => Number(x.paid_kobo));
+    expect(paid.reduce((a: number, b: number) => a + b, 0)).toBe(amt); expect(paid.every((n: number) => n > 0)).toBe(true);
+    expect((await c.webhook('payment.confirmed', { ...ev, payment_id: 'TP-PAY-ORDER-77-2', amount_kobo: 900_000_000_00 })).status).toBe(422);
+    expect((await c.webhook('payment.confirmed', { ...ev, payment_id: 'TP-PAY-X', purchase_ref: 'NOPE' })).status).toBe(404);
     // the plots are gone from the available list, and the code now shows the purchases
     expect((await lookup(code1)).body.data.history.purchases).toHaveLength(2);
     expect((await buy({ inspection_code: code1, plots: [{ plot_id: plots[0].id }] })).status).toBe(409);           // a plot cannot be sold twice
@@ -221,6 +232,17 @@ describe('What the website and Tri-Pay send in', () => {
     expect((await buy({ inspection_code: code1, plots: [{ plot_id: plots[3].id }, { plot_id: plots[0].id }] })).status).toBe(409);
     expect((await c.http.get('/api/v1/sales').set('authorization', `Bearer ${payKey}`)).body.data.length).toBe(before);
     expect((await post(siteKey, '/purchases', body)).status).toBe(403);                                            // the website cannot make purchases
+    // plans come from Tri-Pay: 1 payment today plus 11 monthly ones, and the deposit is worked out from the plan (deposit_kobo is ignored)
+    expect((await c.webhook('plan.template.synced', { estate_ref: estate.code, plans: [
+      { plan_ref: 'TP-OUTRIGHT', name: 'Outright', months: 0, deposit_pct: 0, uplift_pct: 0 }, { plan_ref: 'TP-12M', name: '12 months', months: 11, deposit_pct: 8.33, uplift_pct: 10 }] })).status).toBe(200);
+    expect((await c.http.get(`/api/v1/estates/${estate.id}`).set('authorization', `Bearer ${payKey}`)).body.data.plans.map((x: any) => x.plan_ref)).toEqual(expect.arrayContaining(['TP-OUTRIGHT', 'TP-12M']));
+    const inst = await buy({ inspection_code: code1, plots: [{ plot_id: plots[4].id, plan_ref: 'TP-12M' }], deposit_kobo: 1, external_ref: 'TP-ORDER-78' });
+    expect(inst.status).toBe(201);
+    const is = inst.body.data.sales[0];
+    expect(is.installments).toHaveLength(12); expect(is.installments[0].seq).toBe(1); expect(is.deposit_kobo).toBe(is.installments[0].amount_kobo); expect(is.deposit_kobo).toBeGreaterThan(1);
+    expect(is.installments.reduce((a: number, r: any) => a + r.amount_kobo, 0)).toBe(is.price_kobo);
+    const out = await buy({ inspection_code: code1, plots: [{ plot_id: plots[6].id, plan_ref: 'TP-OUTRIGHT' }] });
+    expect(out.status).toBe(201); expect(out.body.data.sales[0]).toMatchObject({ deposit_kobo: 0, plan_name: 'Outright' }); expect(out.body.data.sales[0].installments).toHaveLength(1);
   });
 });
 

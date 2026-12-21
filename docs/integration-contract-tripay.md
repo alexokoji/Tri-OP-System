@@ -24,7 +24,7 @@ Requests older than 5 minutes are rejected. Body:
 |---|---|---|
 | `plan.published` | `sale_ref`, `installments[{due_date, amount_kobo}]`, `tripay_ref?` | Stores the schedule. Must total the sale price. Cannot replace a plan that already has payments. |
 | `payment.pending` | `payment_id`, `sale_ref`, `amount_kobo`, `proof_url?`, `paid_on?` | Shows "pending" to Finance; notifies finance officers. Not counted as paid. |
-| `payment.confirmed` | `payment_id`, `sale_ref`, `amount_kobo`, `receipt_ref?`, `confirmed_at?` | Marks paid, allocates first-in-first-out to installments, updates the sale, moves the plot to *fully paid* when the balance reaches zero, **posts the journal**. Safe to send twice. Rejected with 422 if it exceeds the balance. |
+| `payment.confirmed` | `payment_id`, `sale_ref` **or** `purchase_ref` (your purchase `external_ref`, for a payment that covers several plots: shared across its sales in proportion to what each owes), `amount_kobo`, `receipt_ref?`, `confirmed_at?` | Marks paid, allocates first-in-first-out to installments, updates the sale, moves the plot to *fully paid* when the balance reaches zero, **posts the journal**. Safe to send twice. Rejected with 422 if it exceeds the balance. |
 | `payment.rejected` | `payment_id`, `reason?` | Marks rejected (a confirmed payment cannot be rejected: 409). |
 | `deposit.confirmed` | `reservation_id` | Stops the reservation from expiring. |
 | `commission.calculated` | `commission_id`, `sale_ref?`, `realtor_ref`, `amount_kobo` | Records the schedule line. |

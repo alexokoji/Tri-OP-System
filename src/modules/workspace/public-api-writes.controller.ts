@@ -263,7 +263,7 @@ export class PublicApiWritesController {
         const installments = await this.db.rows(`SELECT seq, due_date, amount_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [sale.id]);
         out.push({ sale_id: sale.id, sale_no: sale.sale_no, plot_id: pl.plot_id, price_kobo: Number(sale.price_kobo), deposit_kobo: Number(sale.deposit_kobo), plan_name: sale.plan_name, installments });
       }
-      return { data: { client_id: clientId, inspection_code: code, sales: out } };
+      return { data: { client_id: clientId, inspection_code: code, external_ref: dto.external_ref ?? null, sales: out } };
     }, this.idem(ik));
   }
 }

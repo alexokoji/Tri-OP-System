@@ -45,6 +45,7 @@ export class TriPayIngestService {
       case 'plan.published': return this.finance.publishPlan(d);
       case 'payment.pending': return this.finance.recordPending(d);
       case 'payment.confirmed': {
+        if (d.purchase_ref && !d.sale_ref) return this.finance.confirmPurchasePayment(d);   // one payment for a whole purchase: shared across its sales
         let pay = await this.db.one(`SELECT id FROM client_payments WHERE external_ref = $1`, [d.payment_id]);
         if (!pay) pay = await this.finance.recordPending({ payment_id: d.payment_id, sale_ref: d.sale_ref, amount_kobo: d.amount_kobo, paid_on: d.paid_on });
         return this.finance.confirmPayment(pay.id, { receipt_ref: d.receipt_ref, confirmed_at: d.confirmed_at });
