@@ -441,3 +441,8 @@ svg.line{width:100%;height:150px}
 .mk.available{background:var(--tea);border-color:var(--forest);color:var(--ever)}.mk.reserved{background:var(--warn-bg);border-color:var(--harvest)}.mk.allocated{background:var(--strong);color:#fff}.mk.paid{background:var(--forest);color:#fff}.mk.documented{background:var(--lawn);color:#fff}.mk.withheld{background:var(--fill)}.mk.revoked{background:var(--surface);color:var(--err)}
 
 .fx-seg{max-width:100%;overflow-x:auto;scrollbar-width:thin}
+
+.selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:10px 12px;border-radius:14px;background:var(--tea);border:1px solid var(--forest)}
+.selbar .sp{flex:1}
+.plotgrid .plot.picked{outline:3px solid var(--forest);outline-offset:1px;transform:scale(.96);position:relative}
+.plotgrid .plot.picked::after{content:"\2713";position:absolute;top:3px;right:6px;font-weight:700;color:var(--forest)}

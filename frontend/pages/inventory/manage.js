@@ -159,3 +159,39 @@ ACT['ttype.manage'] = async () => {
 const saveTypes = (types, ok) => apiAct(() => API.put('/title-types', { types }), { ok }).then(r => { if (r) { closeOverlay(); setTimeout(ACT['ttype.manage'], 60); } });
 ACT['ttype.add'] = async () => { const cur = (await API.get('/title-types')).data; askText('Add document type', 'Name', n => { if (cur.some(t => t.toLowerCase() === n.trim().toLowerCase())) { toast('That type is already on the list.', 'warn'); return; } saveTypes(cur.concat(n.trim()), 'Document type added'); }, { t: 'text', submit: 'Add' }); };
 ACT['ttype.del'] = async el => { const cur = (await API.get('/title-types')).data; const t = cur[+el.dataset.i]; if (t === undefined) return; confirmDlg('Remove <b>' + esc(t) + '</b> from the list? Estates and plots already set to it keep it.', () => saveTypes(cur.filter((_, i) => i !== +el.dataset.i), 'Document type removed'), { title: 'Remove document type', yes: 'Remove', danger: true }); };
+
+/* ---- Several plots at once: pick them on the estate's plot map, then delete or edit them together ---- */
+const pickedPlots = () => [...(UI.plotSel || [])].map(id => DB.get('plots', id)).filter(Boolean);
+ACT['plot.bulkdel'] = el => {
+  const eid = el.dataset.estate; const ps = pickedPlots(); if (!ps.length) return toast('Select the plots first.', 'warn');
+  const used = ps.filter(p => p.status !== 'available'); const free = ps.length - used.length;
+  confirmDlg(`Delete <b>${ps.length}</b> plot${ps.length === 1 ? '' : 's'}? ${used.length ? `<b>${used.length}</b> of them ${used.length === 1 ? 'is' : 'are'} reserved, sold or withheld and will be kept: only a plot that was never reserved, sold, titled or inspected can be deleted. ` : ''}This cannot be undone.`,
+    () => {
+      apiAct(() => API.post('/estates/' + eid + '/plots/remove', { plot_ids: ps.map(p => p.id) }), {
+        reload: reloadInv, ok: r => r.deleted + ' plot' + (r.deleted === 1 ? '' : 's') + ' deleted' + (r.kept && r.kept.length ? '. ' + r.kept.length + ' kept (' + r.kept.slice(0, 5).map(k => k.plot_number).join(', ') + (r.kept.length > 5 ? '…' : '') + ') because they have sales, reservations, titles, inspections or history.' : '') })
+        .then(r => { if (r) { UI.plotSel = new Set(); render(); } });
+    }, { title: 'Delete plots', yes: 'Delete ' + ps.length + ' plot' + (ps.length === 1 ? '' : 's'), danger: true });
+};
+ACT['plot.bulkedit'] = async el => {
+  const eid = el.dataset.estate; const ps = pickedPlots(); if (!ps.length) return toast('Select the plots first.', 'warn'); const ttypes = await titleTypeList();
+  const sold = ps.filter(p => ['allocated', 'paid', 'documented'].includes(p.status)).length;
+  openForm({ title: 'Edit ' + ps.length + ' plot' + (ps.length === 1 ? '' : 's'), submit: 'Apply to selected',
+    fields: [{ n: 'note', t: 'html', html: `<p class="small muted">Fill in only what should change. Blank fields are left as they are.${sold ? ` ${sold} of the selected plots ${sold === 1 ? 'is' : 'are'} sold, so ${sold === 1 ? 'its' : 'their'} price and size stay fixed.` : ''}</p>` },
+      { n: 'block_id', l: 'Block', t: 'select', blank: 'Leave as is', o: plotBlockOpts(eid), half: true }, { n: 'title_type', l: 'Title type', t: 'select', blank: 'Leave as is', o: ttypes, half: true },
+      { n: 'size_sqm', l: 'Size (sqm)', t: 'number', min: 1, half: true }, { n: 'price', l: 'Price (₦)', t: 'money', min: 0, half: true }],
+    onSubmit: v => {
+      const body = {}; if (v.block_id) body.block_id = v.block_id; if (v.title_type) body.title_type = v.title_type;
+      const price = v.price !== '' && v.price != null, size = +v.size_sqm > 0;
+      if (!Object.keys(body).length && !price && !size) { toast('Fill in at least one thing to change.', 'warn'); return false; }
+      apiAct(async () => {
+        let done = 0; const failed = [];
+        for (const p of ps) {
+          const b = { ...body }; if (!['allocated', 'paid', 'documented'].includes(p.status)) { if (price) b.price_kobo = kobo(v.price); if (size) b.size_sqm = +v.size_sqm; }
+          if (!Object.keys(b).length) { failed.push(plotLabel(p)); continue; }
+          try { await API.patch('/plots/' + p.id, b); done++; } catch (e) { failed.push(plotLabel(p)); }
+        }
+        return { done, failed };
+      }, { reload: reloadInv, ok: r => r.done + ' plot' + (r.done === 1 ? '' : 's') + ' updated' + (r.failed.length ? '. ' + r.failed.length + ' could not be changed (' + r.failed.slice(0, 3).join(', ') + (r.failed.length > 3 ? '…' : '') + ').' : '') })
+        .then(r => { if (r) { UI.plotSel = new Set(); render(); } });
+    } });
+};

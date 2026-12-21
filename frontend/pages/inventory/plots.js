@@ -28,6 +28,7 @@ async function openPlot(id) {
     if (p.status === 'withheld' && w) act.push(`<button class="btn" data-act="plot.release" data-id="${p.id}">Release to available</button>`);
     if (p.status === 'revoked' && w) act.push(`<button class="btn" data-act="plot.release" data-id="${p.id}">Return to available</button>`);
     if (w) act.push(`<button class="btn" data-act="plot.edit" data-id="${p.id}">${icon('edit', 'sm')} Edit Plot</button>`);
+    if (!w) act.push(`<span class="small muted">You can view this plot. Editing and deleting plots needs the Inventory edit permission: ask an administrator if you need it.</span>`);
     if (perm('inventory', 'delete')) act.push(`<button class="btn" data-act="plot.delete" data-id="${p.id}">${icon('trash', 'sm')} Delete</button>`);
     if (p.docs && can('inv.docs')) act.push(`<button class="btn" data-act="title.edit" data-id="${p.id}">Title documents</button>`);
     if (sale && ['reserved', 'allocated', 'paid', 'documented'].includes(p.status)) { act.push(`<button class="btn" data-act="doc.sale" data-id="${sale.id}" data-type="offer">Offer letter</button>`); if (p.status !== 'reserved') act.push(`<button class="btn" data-act="doc.sale" data-id="${sale.id}" data-type="allocation">Allocation letter</button>`); }
