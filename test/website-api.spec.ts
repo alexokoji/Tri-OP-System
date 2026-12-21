@@ -115,6 +115,10 @@ describe('What the website and Tri-Pay send in', () => {
     expect(ex).toMatchObject({ plots_quantity: 2, currency: 'NGN', referred: 'no', plot_1_id: expect.any(String), plot_1_number: expect.any(String), plot_1_price_kobo: expect.any(Number), plot_2_price_kobo: expect.any(Number) });
     expect(ex.plots_total_kobo).toBe(ex.plot_1_price_kobo + ex.plot_2_price_kobo); expect(ex.referral_code).toBeUndefined();
     expect((await lookup(code1)).body.data.chosen_plots.map((x: any) => x.price_kobo).sort()).toEqual([ex.plot_1_price_kobo, ex.plot_2_price_kobo].sort());
+    // a valid realtor referral code comes back as a referral object that names the realtor Tri-Pay knows
+    expect((await post(siteKey, '/clients', { ...form, referral_code: 'TARP100' })).status).toBe(201);
+    expect((await lookup(code1)).body.data.referral).toMatchObject({ code: 'TARP100', realtor_id: expect.any(String), tripay_realtor_ref: 'TP-RLT-100', realtor_name: expect.any(String) });
+    expect((await lookup(code1)).body.data.client_id).toBe(clientId);
     // sending the form again updates the same client
     const upd = await post(siteKey, '/clients', { ...form, occupation: 'Doctor' });
     expect(upd.body.data).toMatchObject({ id: clientId, created: false });

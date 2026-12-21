@@ -31,7 +31,7 @@ Requests older than 5 minutes are rejected. Body:
 | `commission.approved` | as above, plus `approved_by?` | Posts the commission payable once. |
 | `realtor.registered` | `tripay_realtor_ref`, `name`, `phone`, `email?`, `referral_code?` (their own code), `referred_by_code?` | A realtor signed up in Tri-Pay (or an account was made for them). Tri-OP records them for onboarding (session, CBTs, documents, Form C). They are **not** an Associate yet: their code is not valid on client forms until Form C is approved here. Safe to repeat. |
 | `associate.created` | `realtor_ref` (the Tri-OP realtor id we sent) or `tripay_realtor_ref`, plus `referral_code` | Realtor becomes an Associate; the referral code becomes valid on Form A. Safe to repeat. |
-| `realtor.stage_changed` | `tripay_realtor_ref`, `stage` (`inducted`, `maverick`, `inactive`, `exited`) | Mirrors level changes made in Tri-Pay. |
+| `realtor.stage_changed` | `tripay_realtor_ref`, `stage?` (`inducted`, `maverick`, `inactive`, `exited`), `level?` (1, 2 or 3); at least one | Mirrors stage and performance-level changes made in Tri-Pay. |
 | `ticket.created` | `ticket_ref`, `subject`, `description?`, `category?`, `sale_ref?`, `client_phone?`, `client_email?`, `client_name?` | Opens a CX ticket linked to the client, sale and plot. Safe to repeat. |
 | `realtor.lead_submitted` | `name`, `phone?`, `email?`, `realtor_ref`, `campaign?`, `property_interest?` | Creates a CRM lead attributed to the realtor, with a protection window (default 30 days) against conflicting claims. |
 

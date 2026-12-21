@@ -193,7 +193,7 @@ export class PublicApiController {
       const p: any[] = []; const w = ['TRUE'];
       if (q.stage) { p.push(q.stage); w.push(`stage = $${p.length}`); }
       if (q.level === 'associate') w.push(`(stage = 'inducted' OR (stage = 'inactive' AND stage_before_inactive = 'inducted'))`); else if (q.level === 'maverick') w.push(`(stage = 'maverick' OR (stage = 'inactive' AND stage_before_inactive = 'maverick'))`);
-      const rows = await this.db.rows(`SELECT id, name, phone, email, stage, referral_code, tripay_realtor_ref, upline_id, created_at FROM realtors WHERE ${w.join(' AND ')} ORDER BY name LIMIT ${limit} OFFSET ${offset}`, p);
+      const rows = await this.db.rows(`SELECT id, name, phone, email, stage, tripay_level, referral_code, tripay_realtor_ref, upline_id, created_at FROM realtors WHERE ${w.join(' AND ')} ORDER BY name LIMIT ${limit} OFFSET ${offset}`, p);
       return { data: rows, page: Number(q.page) || 1, has_more: rows.length === limit };
     });
   }

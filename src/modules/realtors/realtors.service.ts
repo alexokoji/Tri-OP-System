@@ -258,14 +258,23 @@ export class RealtorsService implements OnModuleInit {
     return r;
   }
 
-  /** Level changes made in Tri-Pay (Associate to Maverick, inactive, exited). */
-  async onTriPayStage(d: { tripay_realtor_ref: string; stage: string }) {
-    if (!['inducted', 'maverick', 'inactive', 'exited'].includes(d.stage)) throw new BadRequestException(`Unsupported stage ${d.stage}`);
+  /** Changes made in Tri-Pay: the stage (inducted, maverick, inactive, exited) and/or the performance level (1, 2 or 3) it works out from sales. */
+  async onTriPayStage(d: { tripay_realtor_ref: string; stage?: string; level?: number | string }) {
+    if (d.stage === undefined && d.level === undefined) throw new BadRequestException('Send a stage, a level, or both');
+    if (d.stage !== undefined && !['inducted', 'maverick', 'inactive', 'exited'].includes(d.stage)) throw new BadRequestException(`Unsupported stage ${d.stage}`);
+    const level = d.level === undefined || d.level === null ? null : Number(d.level);
+    if (d.level !== undefined && d.level !== null && !(Number.isInteger(level) && level! >= 1 && level! <= 3)) throw new BadRequestException('level must be 1, 2 or 3');
     const r = await this.db.one(`SELECT * FROM realtors WHERE tripay_realtor_ref = $1 FOR UPDATE`, [d.tripay_realtor_ref]);
     if (!r) throw new NotFoundException(`Unknown Tri-Pay realtor ${d.tripay_realtor_ref}`);
-    if (d.stage === 'inactive' && r.stage !== 'inactive') await this.db.query(`UPDATE realtors SET stage_before_inactive = $2 WHERE id = $1`, [r.id, r.stage]);
-    await this.move(r, d.stage, 'Changed in Tri-Pay', null);
-    return { id: r.id, stage: d.stage };
+    if (level !== null && level !== r.tripay_level) {
+      await this.db.query(`UPDATE realtors SET tripay_level = $2, last_activity_at = now() WHERE id = $1`, [r.id, level]);
+      await this.audit.record({ action: 'realtor.level_changed', entity: 'realtor', entityId: r.id, before: { level: r.tripay_level }, after: { level }, meta: { source: 'tri-pay' } });
+    }
+    if (d.stage !== undefined) {
+      if (d.stage === 'inactive' && r.stage !== 'inactive') await this.db.query(`UPDATE realtors SET stage_before_inactive = $2 WHERE id = $1`, [r.id, r.stage]);
+      await this.move(r, d.stage, 'Changed in Tri-Pay', null);
+    }
+    return { id: r.id, stage: d.stage ?? r.stage, level: level ?? r.tripay_level ?? null };
   }
 
   // ───────── Source correction (obvious errors only: Operations Director approves, logged, Consultant notified) ─────────

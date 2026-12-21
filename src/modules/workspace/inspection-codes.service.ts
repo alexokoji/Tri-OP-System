@@ -51,6 +51,7 @@ export class InspectionCodesService {
       this.catalog.plotsByIds([...new Set([...(i.interest_plot_ids ?? []), ...(i.plot_id ? [i.plot_id] : [])])]),
     ]);
 
+    const refRealtor: any = p.referral?.realtor_id ? await this.db.one(`SELECT tripay_realtor_ref FROM realtors WHERE id = $1`, [p.referral.realtor_id]) : null;
     const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
     const inspected = i.status === 'completed';
     return { data: {
@@ -61,7 +62,7 @@ export class InspectionCodesService {
         ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email, address: client.address,
             profile: { title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null } }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
-      referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, realtor_name: p.referral.name ?? null } : null,
+      referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, tripay_realtor_ref: refRealtor?.tripay_realtor_ref ?? null, realtor_name: p.referral.name ?? null } : null,
       form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: p.website_form.extra ?? null } : null,
       registration: checklist,
       estate,

@@ -166,6 +166,16 @@ describe('Realtor network (TARP)', () => {
       expect((await c.webhook('realtor.stage_changed', { tripay_realtor_ref: a.ref, stage: 'bogus' })).status).toBe(400);
     });
 
+    it('records the performance level (1 to 3) Tri-Pay sends, with or without a stage change', async () => {
+      const a = await makeAssociate();
+      expect((await c.webhook('realtor.stage_changed', { tripay_realtor_ref: a.ref, level: 2 })).status).toBe(200);
+      expect((await c.get(TARP, `/realtors/${a.id}`)).body).toMatchObject({ stage: 'inducted', tripay_level: 2 });
+      expect((await c.webhook('realtor.stage_changed', { tripay_realtor_ref: a.ref, stage: 'maverick', level: 3 })).status).toBe(200);
+      expect((await c.get(TARP, `/realtors/${a.id}`)).body).toMatchObject({ stage: 'maverick', tripay_level: 3 });
+      expect((await c.webhook('realtor.stage_changed', { tripay_realtor_ref: a.ref, level: 4 })).status).toBe(400);
+      expect((await c.webhook('realtor.stage_changed', { tripay_realtor_ref: a.ref })).status).toBe(400);
+    });
+
     it('inactive and exited are side states, and reactivation restores the previous stage', async () => {
       const r = await register();
       await c.post(TARP, `/realtors/${r.id}/checklist/form_b`, {});
