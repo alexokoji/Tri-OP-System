@@ -231,6 +231,14 @@ ACT['mail.tpl.new'] = () => mailTplForm(null);
 ACT['mail.tpl.del'] = el => { const t = DB.get('mailTemplates', el.dataset.id); if (!t) return; confirmDlg(`Delete the template <b>${esc(t.name)}</b>?`, () => { closeAllOverlays(); apiAct(() => API.del('/mail/templates/' + t.id), { reload: ['mailTemplates'], ok: 'Template deleted' }); }, { yes: 'Delete', danger: true }); };
 
 /* ---------- set-up: the mail server and the mailboxes ---------- */
+/* Servers of the common mail providers, filled in when one is chosen. Zoho depends on the address you sign in at (mail.zoho.com, .eu, .in ...). */
+const MAIL_PRESETS = [['', 'Choose your mail provider (optional)'], ['zoho', 'Zoho Mail, business (mail.zoho.com)'], ['zoho_eu', 'Zoho Mail, business (mail.zoho.eu)'], ['zoho_in', 'Zoho Mail, business (mail.zoho.in)'], ['zoho_au', 'Zoho Mail, business (mail.zoho.com.au)'], ['zoho_jp', 'Zoho Mail, business (mail.zoho.jp)'], ['zoho_free', 'Zoho Mail, free plan (mail.zoho.com)'], ['google', 'Gmail or Google Workspace'], ['m365', 'Microsoft 365 or Outlook']];
+const mailPreset = (smtp, imap) => ({ sh: smtp, sp: 465, ss: true, ih: imap, ip: 993, is: true });
+const MAIL_FILL = {
+  zoho: mailPreset('smtppro.zoho.com', 'imappro.zoho.com'), zoho_eu: mailPreset('smtppro.zoho.eu', 'imappro.zoho.eu'), zoho_in: mailPreset('smtppro.zoho.in', 'imappro.zoho.in'), zoho_au: mailPreset('smtppro.zoho.com.au', 'imappro.zoho.com.au'), zoho_jp: mailPreset('smtppro.zoho.jp', 'imappro.zoho.jp'),
+  zoho_free: mailPreset('smtp.zoho.com', 'imap.zoho.com'), google: mailPreset('smtp.gmail.com', 'imap.gmail.com'), m365: { sh: 'smtp.office365.com', sp: 587, ss: false, ih: 'outlook.office365.com', ip: 993, is: true },
+};
+const MAIL_ZOHO_HINT = 'Zoho: in the Zoho Mail settings, switch on IMAP access for each address. If an address uses two-step verification, create an app password in your Zoho account (Security, App Passwords) and use that as the mailbox password.';
 function mailSetupView() {
   const sv = mailSrv();
   const smtp = sv && sv.smtp || {}, imap = sv && sv.imap || {};
@@ -249,7 +257,8 @@ function mailSetupView() {
 ACT['mail.server'] = () => {
   const sv = mailSrv(); const smtp = sv.smtp || {}, imap = sv.imap || {};
   openForm({ title: 'Company mail server', wide: true, submit: 'Save', vals: { sh: smtp.host || '', sp: smtp.port || 465, ss: smtp.host ? !!smtp.secure : true, ih: imap.host || '', ip: imap.port || 993, is: imap.host ? imap.secure !== false : true },
-    fields: [{ n: 'x1', t: 'html', html: `<div class="alert info">${icon('help', 'sm')}<span>Use the names your hosting gives for the triconna.com mail. Usually: server <b>mail.triconna.com</b>, outgoing port <b>465</b> with secure on (or 587 with it off), incoming port <b>993</b> with secure on. Each email address has its own password, added under Mailboxes.</span></div>` },
+    fields: [{ n: 'x1', t: 'html', html: `<div class="alert info">${icon('help', 'sm')}<span>Use the names your hosting gives for the triconna.com mail. Choose your provider below and the names fill in (Zoho, Google, Microsoft), or type the names your host gave you (for hosting mail, usually <b>mail.triconna.com</b>, outgoing port 465 and incoming port 993, both with secure on). Each email address has its own password, added under Mailboxes.</span></div>` },
+      { n: 'preset', l: 'Mail provider', t: 'select', o: MAIL_PRESETS.slice(1), blank: MAIL_PRESETS[0][1], fill: MAIL_FILL, hint: MAIL_ZOHO_HINT },
       { n: 'sep1', t: 'sep', l: 'Outgoing (SMTP)' }, { n: 'sh', l: 'Server name', req: true, ph: 'mail.triconna.com', hint: 'Only the name, without http://', half: true }, { n: 'sp', l: 'Port', t: 'number', req: true, half: true }, { n: 'ss', l: 'Secure connection (SSL)', t: 'check' },
       { n: 'sep2', t: 'sep', l: 'Incoming (IMAP)' }, { n: 'ih', l: 'Server name', req: true, ph: 'mail.triconna.com', half: true }, { n: 'ip', l: 'Port', t: 'number', req: true, half: true }, { n: 'is', l: 'Secure connection (SSL)', t: 'check' }],
     onSubmit: v => { apiAct(() => API.put('/mail/server', { smtp: { host: v.sh.trim(), port: +v.sp, secure: !!v.ss }, imap: { host: v.ih.trim(), port: +v.ip, secure: !!v.is } }), { reload: ['mailServer'], ok: 'Mail server saved' }); } });
@@ -266,6 +275,7 @@ function mailBoxForm(id) {
       { n: 'signature', l: 'Signature added to every email', t: 'textarea' },
       { n: 'send', l: 'People who can read and send', t: 'multi', o: people }, { n: 'read', l: 'People who can only read', t: 'multi', o: people },
       { n: 'own', l: 'This mailbox uses a different mail server', t: 'check', reform: true },
+      { n: 'preset', l: 'Mail provider', t: 'select', o: MAIL_PRESETS.slice(1), blank: MAIL_PRESETS[0][1], fill: MAIL_FILL, show: v => v.own },
       { n: 'sh', l: 'Outgoing server', show: v => v.own, half: true }, { n: 'sp', l: 'Port', t: 'number', show: v => v.own, half: true }, { n: 'ss', l: 'Secure connection (SSL)', t: 'check', show: v => v.own },
       { n: 'ih', l: 'Incoming server', show: v => v.own, half: true }, { n: 'ip', l: 'Port', t: 'number', show: v => v.own, half: true }, { n: 'is', l: 'Secure connection (SSL)', t: 'check', show: v => v.own },
       ...(b ? [{ n: 'active', l: 'In use', t: 'check' }] : [])],

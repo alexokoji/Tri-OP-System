@@ -54,8 +54,8 @@ describe('Mail: company mailboxes inside Tri-OP', () => {
     mail.memory.imap.deliver('sales@triconna.com', mime({ from: 'Ada Client <ada@example.com>', to: 'sales@triconna.com', subject: 'Question about Achievers Estate', text: 'Is plot 14 still available?', id: 'a1@example.com' }));
     mail.memory.imap.deliver('sales@triconna.com', mime({ from: 'bola@example.com', to: 'sales@triconna.com', subject: 'Hello', text: 'Please call me', id: 'b1@example.com' }), true);
     const s1 = await c.post(S1, `/mail/mailboxes/${boxId}/sync`);
-    expect(s1.body).toEqual({ new: 2 });
-    expect((await c.post(S1, `/mail/mailboxes/${boxId}/sync`)).body).toEqual({ new: 0 });                    // nothing is fetched twice
+    expect(s1.body).toMatchObject({ new: 2 });
+    expect((await c.post(S1, `/mail/mailboxes/${boxId}/sync`)).body).toMatchObject({ new: 0 });                    // nothing is fetched twice
     expect((await c.post(HR, `/mail/mailboxes/${boxId}/sync`)).status).toBe(404);
     const list = (await c.get(S1, `/mail/messages?mailbox_id=${boxId}&folder=inbox`)).body.data;
     expect(list).toHaveLength(2);
@@ -93,6 +93,23 @@ describe('Mail: company mailboxes inside Tri-OP', () => {
     mail.memory.imap.deliver('sales@triconna.com', mime({ from: 'ada@example.com', to: 'sales@triconna.com', subject: 'Re: Question about Achievers Estate', text: 'Great, thanks', id: 'a2@example.com', inReplyTo: 'a1@example.com' }));
     await c.post(S1, `/mail/mailboxes/${boxId}/sync`);
     expect((await c.get(S1, `/mail/messages/${sent[0].id}`)).body.thread).toHaveLength(2);
+  });
+
+  it('also reads the Sent folder on the server, so mail sent from the provider\'s own apps shows here, without doubling what was sent from Tri-OP', async () => {
+    // sent from Zoho's own app
+    mail.memory.imap.deliver('sales@triconna.com', mime({ from: 'Triconna Sales <sales@triconna.com>', to: 'dayo@example.com', subject: 'Sent from Zoho', text: 'Typed in the Zoho app', id: 'zs1@triconna.com' }), true, 'sent');
+    // the copy the server keeps of a message that was sent from Tri-OP (same Message-ID as ours)
+    const mine = (await c.get(S1, `/mail/messages?mailbox_id=${boxId}&folder=sent`)).body.data[0];
+    const full = (await c.get(S1, `/mail/messages/${mine.id}`)).body;
+    const before = (await c.get(S1, `/mail/messages?mailbox_id=${boxId}&folder=sent`)).body.data.length;
+    const mid = (await c.db.system(`SELECT message_id FROM mail_messages WHERE id = $1`, [full.id])).rows[0] as any;
+    mail.memory.imap.deliver('sales@triconna.com', mime({ from: 'sales@triconna.com', to: 'ada@example.com', subject: full.subject, text: 'copy', id: String(mid.message_id).replace(/^<|>$/g, '') }), true, 'sent');
+    const r = await c.post(S1, `/mail/mailboxes/${boxId}/sync`);
+    expect(r.body).toMatchObject({ sent: 1 });
+    const sent = (await c.get(S1, `/mail/messages?mailbox_id=${boxId}&folder=sent`)).body.data;
+    expect(sent.length).toBe(before + 1);                                                                       // one new, the copy of ours was not added again
+    expect(sent.find((m: any) => m.subject === 'Sent from Zoho')).toMatchObject({ direction: 'out', status: 'sent', is_read: true });
+    expect((await c.post(S1, `/mail/mailboxes/${boxId}/sync`)).body).toMatchObject({ new: 0, sent: 0 });
   });
 
   it('keeps what was written as a draft when the mail server refuses it, and can save and send drafts', async () => {

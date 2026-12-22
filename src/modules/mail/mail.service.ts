@@ -14,6 +14,7 @@ import { IdleImap, ImapConfig, ImapDriver, MemoryImap, plainMailError, RealImap 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const SYNC_EVERY_MS = 2 * 60_000;
+const FIRST_SYNC = 200;                                   // the first time, the most recent 200 messages of each folder
 export type Addr = { name?: string; email: string };
 type Server = { smtp: { host: string; port: number; secure: boolean }; imap: { host: string; port: number; secure: boolean } };
 
@@ -220,50 +221,65 @@ export class MailService {
     return list.filter((a: any) => a?.address).map((a: any) => ({ ...(a.name ? { name: String(a.name) } : {}), email: String(a.address).toLowerCase() }));
   }
 
-  /** Fetches new mail for one mailbox and stores it. The person's own "Refresh" and the background timer both come here. */
-  async sync(id: string, limit = 100): Promise<{ new: number; error?: string }> {
+  /** Reads one folder of the mailbox on the server (its inbox, or its Sent folder) and stores what is new. Returns how many messages were added. */
+  private async pullFolder(mb: any, c: { imap: any; user: string; pass: string }, which: 'inbox' | 'sent', limit: number): Promise<number> {
+    const [uidCol, valCol] = which === 'inbox' ? ['last_uid', 'uid_validity'] : ['sent_last_uid', 'sent_uid_validity'];
+    const lastUid = Number(mb[uidCol] ?? 0), valid = mb[valCol] == null ? null : Number(mb[valCol]);
+    const r = await this.imap.fetchNew({ ...c.imap, user: c.user, pass: c.pass }, { lastUid, uidValidity: valid }, lastUid === 0 ? FIRST_SYNC : limit, which);
+    if (which === 'sent' && !r.uidValidity) return 0;                                        // the server has no Sent folder we can find
+    const { simpleParser } = require('mailparser');
+    const sent = which === 'sent';
+    let last = valid != null && r.uidValidity !== valid ? 0 : lastUid, n = 0;
+    for (const m of r.mails) {
+      try {
+        const p = await simpleParser(m.source);
+        const messageId: string | null = p.messageId ?? null;
+        if (sent && messageId && await this.db.one(`SELECT 1 FROM mail_messages WHERE mailbox_id = $1 AND message_id = $2 AND folder = 'sent'`, [mb.id, messageId])) { last = Math.max(last, m.uid); continue; }   // already kept when sent from here
+        const from = this.addrs(p.from)[0];
+        const text = String(p.text ?? '').slice(0, 200_000);
+        let html: string | null = p.html ? String(p.html).slice(0, 500_000) : null;
+        const files: any[] = [];
+        for (const a of p.attachments ?? []) {
+          if (a.cid && html && a.size <= 1_000_000 && /^image\//.test(a.contentType)) { html = html.split(`cid:${a.cid}`).join(`data:${a.contentType};base64,${a.content.toString('base64')}`); continue; }
+          const name = String(a.filename || 'attachment').slice(0, 200);
+          if (a.size > MAX_ATTACHMENT_BYTES) { files.push({ name, type: a.contentType, size: a.size, too_large: true }); continue; }
+          const key = `mail/${this.db.companyId}/${mb.id}/${randomUUID()}`;
+          await this.storage.provider.put(key, a.content, a.contentType || 'application/octet-stream');
+          files.push({ name, type: a.contentType || 'application/octet-stream', size: a.size, key });
+        }
+        const refs: string[] = Array.isArray(p.references) ? p.references : p.references ? [String(p.references)] : [];
+        const thread = refs[0] || p.inReplyTo || messageId || null;
+        const ins = await this.db.one(
+          `INSERT INTO mail_messages (company_id, mailbox_id, folder, direction, message_id, in_reply_to, thread_key, imap_uid, from_name, from_addr, to_addrs, cc_addrs, subject, body_text, body_html, snippet, attachments, is_read, status, message_date)
+           VALUES ($1,$2,$18,$19,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$20,$17) ON CONFLICT DO NOTHING RETURNING id`,
+          [this.db.companyId, mb.id, messageId, p.inReplyTo ?? null, thread, m.uid, from?.name ?? null, from?.email ?? null, JSON.stringify(this.addrs(p.to)), JSON.stringify(this.addrs(p.cc)),
+            String(p.subject ?? '').slice(0, 500), text, html, snippetOf(text || String(p.html ?? '').replace(/<[^>]+>/g, ' ')), JSON.stringify(files), sent ? true : m.seen,
+            (p.date instanceof Date && !isNaN(+p.date) ? p.date : new Date()).toISOString(), which, sent ? 'out' : 'in', sent ? 'sent' : 'received']);
+        if (ins) n++;
+      } catch (e: any) { this.log.warn(`Could not read message ${m.uid} of ${mb.address}: ${e?.message}`); }
+      last = Math.max(last, m.uid);
+    }
+    await this.db.query(`UPDATE mailboxes SET ${uidCol} = $2, ${valCol} = $3 WHERE id = $1`, [mb.id, last, r.uidValidity || null]);
+    return n;
+  }
+
+  /** Fetches new mail for one mailbox (inbox and Sent folder) and stores it. The person's own "Check for new mail" and the background timer both come here. */
+  async sync(id: string, limit = 100): Promise<{ new: number; sent?: number; error?: string }> {
     const mb: any = await this.db.one(`SELECT * FROM mailboxes WHERE id = $1`, [id]);
     if (!mb) throw new NotFoundException('Mailbox not found');
     const c = await this.connection(mb);
-    let n = 0;
+    let n = 0, sentN = 0;
     try {
       if (!c.pass) throw new Error('No password saved for this mailbox');
       if (!c.imap.host && cfg.emailDriver !== 'memory' && cfg.emailDriver !== 'log') throw new Error('The incoming mail server is not set up yet');
-      const r = await this.imap.fetchNew({ ...c.imap, user: c.user, pass: c.pass }, { lastUid: Number(mb.last_uid), uidValidity: mb.uid_validity == null ? null : Number(mb.uid_validity) }, limit);
-      const { simpleParser } = require('mailparser');
-      let last = r.uidValidity !== Number(mb.uid_validity ?? r.uidValidity) ? 0 : Number(mb.last_uid);
-      for (const m of r.mails) {
-        try {
-          const p = await simpleParser(m.source);
-          const from = this.addrs(p.from)[0];
-          const text = String(p.text ?? '').slice(0, 200_000);
-          let html: string | null = p.html ? String(p.html).slice(0, 500_000) : null;
-          const files: any[] = [];
-          for (const a of p.attachments ?? []) {
-            if (a.cid && html && a.size <= 1_000_000 && /^image\//.test(a.contentType)) { html = html.split(`cid:${a.cid}`).join(`data:${a.contentType};base64,${a.content.toString('base64')}`); continue; }
-            const name = String(a.filename || 'attachment').slice(0, 200);
-            if (a.size > MAX_ATTACHMENT_BYTES) { files.push({ name, type: a.contentType, size: a.size, too_large: true }); continue; }
-            const key = `mail/${this.db.companyId}/${id}/${randomUUID()}`;
-            await this.storage.provider.put(key, a.content, a.contentType || 'application/octet-stream');
-            files.push({ name, type: a.contentType || 'application/octet-stream', size: a.size, key });
-          }
-          const refs: string[] = Array.isArray(p.references) ? p.references : p.references ? [String(p.references)] : [];
-          const thread = refs[0] || p.inReplyTo || p.messageId || null;
-          const ins = await this.db.one(
-            `INSERT INTO mail_messages (company_id, mailbox_id, folder, direction, message_id, in_reply_to, thread_key, imap_uid, from_name, from_addr, to_addrs, cc_addrs, subject, body_text, body_html, snippet, attachments, is_read, status, message_date)
-             VALUES ($1,$2,'inbox','in',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'received',$17) ON CONFLICT DO NOTHING RETURNING id`,
-            [this.db.companyId, id, p.messageId ?? null, p.inReplyTo ?? null, thread, m.uid, from?.name ?? null, from?.email ?? null, JSON.stringify(this.addrs(p.to)), JSON.stringify(this.addrs(p.cc)),
-              String(p.subject ?? '').slice(0, 500), text, html, snippetOf(text || String(p.html ?? '').replace(/<[^>]+>/g, ' ')), JSON.stringify(files), m.seen, (p.date instanceof Date && !isNaN(+p.date) ? p.date : new Date()).toISOString()]);
-          if (ins) n++;
-        } catch (e: any) { this.log.warn(`Could not read message ${m.uid} of ${mb.address}: ${e?.message}`); }
-        last = Math.max(last, m.uid);
-      }
-      await this.db.query(`UPDATE mailboxes SET last_uid = $2, uid_validity = $3, last_sync_at = now(), sync_error = NULL WHERE id = $1`, [id, last, r.uidValidity]);
+      n = await this.pullFolder(mb, c, 'inbox', limit);
+      try { sentN = await this.pullFolder(mb, c, 'sent', limit); } catch (e: any) { this.log.warn(`Sent folder of ${mb.address} not read: ${e?.message}`); }   // the inbox still counts as synced
+      await this.db.query(`UPDATE mailboxes SET last_sync_at = now(), sync_error = NULL WHERE id = $1`, [id]);
       if (n) {
         const members = await this.db.rows(`SELECT user_id FROM mailbox_members WHERE mailbox_id = $1`, [id]);
         await this.notifications.notify(members.map((x: any) => x.user_id), { type: 'mail.received', title: `${n} new ${n === 1 ? 'email' : 'emails'} in ${mb.address}`, link: { mailbox_id: id } });
       }
-      return { new: n };
+      return { new: n, sent: sentN };
     } catch (e: any) {
       const error = plainMailError(e);
       await this.db.query(`UPDATE mailboxes SET last_sync_at = now(), sync_error = $2 WHERE id = $1`, [id, error]);
