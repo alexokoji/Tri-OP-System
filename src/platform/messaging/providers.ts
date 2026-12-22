@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { cfg } from '../../config';
 
-export interface EmailMessage { from: string; to: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer; contentType: string }[] }
+export interface EmailMessage { from: string; to: string; cc?: string; bcc?: string; inReplyTo?: string; references?: string; replyTo?: string; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer; contentType: string }[] }
 export interface SmsMessage { to: string; text: string; senderId: string }
 export interface SendResult { id: string }
 
@@ -68,7 +68,7 @@ export class SmtpEmail implements EmailProvider {
   }
   async send(m: EmailMessage) {
     try {
-      const info = await (await this.t()).sendMail({ from: m.from, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) });
+      const info = await (await this.t()).sendMail({ from: m.from, to: m.to, cc: m.cc, bcc: m.bcc, inReplyTo: m.inReplyTo, references: m.references, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments?.map((a) => ({ filename: a.filename, content: a.content, contentType: a.contentType })) });
       return { id: String(info.messageId) };
     } catch (e: any) {
       if (e?.responseCode >= 500 && e.responseCode < 600) throw new PermanentSendError(`The mail server refused the message (${e.responseCode}): ${e.response ?? e.message}`);

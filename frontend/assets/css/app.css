@@ -446,3 +446,47 @@ svg.line{width:100%;height:150px}
 .selbar .sp{flex:1}
 .plotgrid .plot.picked{outline:3px solid var(--forest);outline-offset:1px;transform:scale(.96);position:relative}
 .plotgrid .plot.picked::after{content:"\2713";position:absolute;top:3px;right:6px;font-weight:700;color:var(--forest)}
+
+/* Mail */
+.mailapp{display:grid;grid-template-columns:230px minmax(280px,380px) minmax(0,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);height:calc(100vh - 280px);min-height:520px;overflow:hidden}
+.mailapp .mfold{background:var(--honey);border-right:1px solid var(--line);padding:12px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.mailapp .mbx{display:flex;flex-direction:column;padding:4px 8px 8px;line-height:1.3}.mailapp .mbx b{font-size:14px}.mailapp .mbx span{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.mailapp .mfold nav{display:flex;flex-direction:column;gap:2px}
+.mailapp .mf{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:12px;color:var(--ink);font-size:13.5px;text-decoration:none}
+.mailapp .mf:hover{background:var(--fill)}.mailapp .mf.on{background:var(--tea);color:var(--forest);font-weight:600}
+.mailapp .mf span{flex:1}.mailapp .mn{background:var(--forest);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;font-weight:600}.mailapp .mn.dim{background:var(--fill-2);color:var(--ink)}
+.mailapp .mrefresh{margin-top:8px;justify-content:center}.mailapp .mtime{font-size:12px;padding:0 4px}
+.mailapp .mwarn,.mrh .mwarn{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:var(--bad-bg,#fdecea);color:var(--bad,#b3261e);font-size:12.5px;line-height:1.4;margin:6px 0}
+.mailapp .mwarn span{min-width:0;overflow-wrap:anywhere}
+.mailapp .mlist{border-right:1px solid var(--line);display:flex;flex-direction:column;min-width:0;min-height:0}
+.mailapp .msearch{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mailapp .msearch input[type=search]{flex:1;min-width:140px}.mailapp .msearch .chk{font-size:12.5px;display:flex;gap:6px;align-items:center;white-space:nowrap}
+.mailapp .mitems{overflow:auto;flex:1}
+.mailapp .mi{padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.mailapp .mi:hover{background:var(--surface-2)}.mailapp .mi.on{background:var(--tea)}
+.mailapp .mi1,.mailapp .mi2{display:flex;align-items:center;gap:8px;min-width:0}
+.mailapp .mwho,.mailapp .msub{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mailapp .mwho{font-size:13.5px}.mailapp .msub{font-size:13px;color:var(--ink)}
+.mailapp .mdate{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.mailapp .mi3{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mailapp .mi.unread .mwho,.mailapp .mi.unread .msub{font-weight:700}.mailapp .mi.unread{box-shadow:inset 3px 0 0 var(--forest)}
+.mailapp .mstar{color:#d9a400;display:inline-flex}
+.mailapp .mread{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto}
+.mailapp .mrh{padding:16px 18px 10px;border-bottom:1px solid var(--line)}
+.mailapp .mrh h2{font-size:18px;margin:0 0 8px;overflow-wrap:anywhere}
+.mailapp .mmeta{display:flex;flex-direction:column;gap:2px;font-size:13px;margin-bottom:10px;overflow-wrap:anywhere}.mailapp .mmeta b{display:inline-block;min-width:44px;color:var(--muted);font-weight:500}
+.mailapp .mact{gap:8px;margin-top:4px}.mailapp .mattach{margin-top:10px}.mailapp .mdl{text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+.mailapp .mrb{flex:1;min-height:260px;display:flex;flex-direction:column}
+.mailapp .mbody{border:0;width:100%;flex:1;min-height:320px;background:#fff}
+.mailapp .mtext{white-space:pre-wrap;overflow-wrap:anywhere;padding:16px 18px;font-size:14px;line-height:1.55}
+.mailapp .mnote{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);font-size:12.5px}.mailapp .mnote span{flex:1}
+.mailapp .mthread{border-top:1px solid var(--line);padding:10px 18px 16px;display:flex;flex-direction:column;gap:4px}
+.mailapp .mthread a{display:flex;gap:10px;font-size:13px;color:var(--ink);text-decoration:none;padding:6px 8px;border-radius:8px}.mailapp .mthread a:hover{background:var(--surface-2)}
+.mailapp .mthread a span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mailapp .mback{display:none;margin-bottom:8px}
+.mc .mrow{display:flex;align-items:center;gap:10px;margin-bottom:8px}.mc .mrow label{width:64px;font-size:13px;color:var(--muted);flex:none}.mc .mrow input,.mc .mrow select{flex:1;min-width:0}
+.mc textarea{width:100%;min-height:260px;resize:vertical;font:inherit;line-height:1.5}
+.mc .mfiles{margin-top:10px;gap:8px}.mc .mfiles a{margin-left:4px;text-decoration:none}
+.mtest{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;margin-bottom:8px;background:var(--surface-2)}.mtest.ok{color:var(--forest)}.mtest.bad{color:var(--bad,#b3261e);background:var(--bad-bg,#fdecea)}.mtest span{min-width:0;overflow-wrap:anywhere}
+@media (max-width:1100px){.mailapp{grid-template-columns:210px minmax(0,1fr)}.mailapp .mread{display:none}.mailapp.has-sel .mlist{display:none}.mailapp.has-sel .mread{display:flex;grid-column:2}.mailapp .mback{display:inline-flex}}
+@media (max-width:700px){.mailapp{grid-template-columns:minmax(0,1fr);height:auto;min-height:0}.mailapp .mfold{border-right:0;border-bottom:1px solid var(--line)}.mailapp .mfold nav{flex-direction:row;flex-wrap:wrap}.mailapp .mlist{border-right:0;max-height:70vh}.mailapp.has-sel .mfold{display:none}.mailapp.has-sel .mread{grid-column:1}.mc .mrow{flex-direction:column;align-items:stretch;gap:2px}.mc .mrow label{width:auto}}

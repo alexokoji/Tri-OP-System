@@ -82,15 +82,16 @@ import * as extPeople from './ext/people';
 import * as extGrowth from './ext/growth';
 import * as extChannels from './ext/channels';
 import * as extWorkspace from './ext/workspace';
+import * as extMail from './ext/mail';
 
 @Module({
   controllers: [
-    ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extChannels.controllers, ...extWorkspace.controllers,
+    ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extChannels.controllers, ...extWorkspace.controllers, ...extMail.controllers,
     PreviewController, PublicController, DirectoryController, UiController, AuthController, AdminController, UserPurgeController, AuditController, ApprovalsController, NotificationsController,
     InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, EmploymentController, LoansController, CxController, CxRelationshipController, TriPayController,
   ],
   providers: [
-    ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers,
+    ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extChannels.providers, ...extWorkspace.providers, ...extMail.providers,
     DbService, ReceivablesService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
     ApprovalsService, ProvisioningService, UserPurgeService, JobsService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, LoansService, AttendanceService, PayrollService, TriPayIngestService, TriPaySettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },
