@@ -67,6 +67,10 @@ export class TriPayController {
   @ApiBearerAuth() @Post('tripay/settings/test-referral') @Can('admin', 'manage_settings') @HttpCode(200)
   testReferral(@Body() dto: TriPayTestDto) { return this.referrals.check(dto.code); }
 
+  /** Checks the address, the API key and whether Tri-Pay is up, without changing anything. */
+  @ApiBearerAuth() @Post('tripay/settings/test') @Can('admin', 'manage_settings') @HttpCode(200)
+  testConnection() { return this.settings.test(); }
+
   @ApiBearerAuth() @Get('outbox')
   async outbox(@CurrentUser() u: AuthUser) {
     this.allow(u, 'view', 'view');

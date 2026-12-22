@@ -111,7 +111,7 @@ function admTriPayCard() {
     ['Tri-Pay API key', t.has_api_key ? 'Saved (hidden)' : t.source.api_key === 'server' ? 'Set on the server' : '<span class="muted">Not set</span>'],
     ['Events received from Tri-Pay', t.events_received ? t.events_received + ' · last ' + esc(fmtDT(Date.parse(t.last_event_at))) : '<span class="muted">None yet</span>']];
   const body = `<p class="muted" style="margin-bottom:10px">Everything Tri-Pay needs to talk to Tri-OP, and Tri-OP to Tri-Pay, is kept here. Keys are stored scrambled and never shown again. Realtors who sign up in Tri-Pay arrive in Realtors for onboarding; they cannot earn until their onboarding is approved here.</p>` + kv(rows);
-  return `<div class="adm-gap">${card('Tri-Pay connection', body, { ic: 'link', acts: `<button class="btn sm primary" data-act="tp.edit">${icon('edit', 'sm')} Change</button><button class="btn sm" data-act="tp.secret">${icon('refresh', 'sm')} New webhook secret</button><button class="btn sm" data-act="tp.test">${icon('check', 'sm')} Test a referral code</button>` })}</div>`;
+  return `<div class="adm-gap">${card('Tri-Pay connection', body, { ic: 'link', acts: `<button class="btn sm primary" data-act="tp.edit">${icon('edit', 'sm')} Change</button><button class="btn sm" data-act="tp.secret">${icon('refresh', 'sm')} New webhook secret</button><button class="btn sm" data-act="tp.conn">${icon('check', 'sm')} Test connection</button><button class="btn sm" data-act="tp.test">${icon('check', 'sm')} Test a referral code</button>` })}</div>`;
 }
 const dash0 = () => '<span class="muted">—</span>';
 COLL.tripayCfg = async () => perm('admin', 'manage_settings') ? await API.maybe('/integrations/tripay/settings') : null;
@@ -120,9 +120,9 @@ ACT['tp.edit'] = () => {
   const t = DB.d.tripayCfg; if (!t) return;
   openForm({ title: 'Tri-Pay connection', wide: true, submit: 'Save', vals: { base_url: t.base_url, referral_url: t.referral_url, checkout_url: t.checkout_url, api_key: '' },
     fields: [
-      { n: 'referral_url', l: 'Referral check address', ph: 'https://…', hint: 'Tri-OP asks this address whether a realtor\'s referral code is real: GET <address>?realtor-ref-code=CODE, answered { "is-valid": true }. Leave empty to use Tri-OP\'s own list of inducted realtors.' },
-      { n: 'checkout_url', l: 'Checkout address', ph: 'https://…', hint: 'Where "Continue to payment" sends the client. Tri-OP adds ?id=<subscription id>.' },
-      { n: 'base_url', l: 'Tri-Pay address (for events Tri-OP sends)', ph: 'https://…', hint: 'Tri-OP sends its events (new sales, inductions, payments confirmed) to <address>/v1/events. Empty keeps events waiting.' },
+      { n: 'base_url', l: 'Tri-Pay address (for events Tri-OP sends)', ph: 'https://…', hint: 'Tri-OP sends its events (new sales, inductions, payments confirmed) to the address followed by /v1/events. Empty keeps events waiting.' },
+      { n: 'referral_url', l: 'Referral check address', ph: 'https://…', hint: 'Tri-OP asks this address whether a realtor\'s referral code is real: GET the address followed by ?realtor-ref-code=CODE, answered { "is-valid": true }. Filled in for you from the Tri-Pay address. Without one, Tri-OP uses its own list of inducted realtors.' },
+      { n: 'checkout_url', l: 'Checkout address', ph: 'https://…', hint: 'Where "Continue to payment" sends the client. Tri-OP adds ?id= and the subscription id. Filled in for you from the Tri-Pay address.' },
       { n: 'api_key', l: t.has_api_key ? 'Tri-Pay API key (leave empty to keep the saved one)' : 'Tri-Pay API key', t: 'password', hint: 'Sent to Tri-Pay with each call. Stored scrambled and never shown again.' }],
     onSubmit: v => { apiAct(() => API.put('/integrations/tripay/settings', { base_url: (v.base_url || '').trim(), referral_url: (v.referral_url || '').trim(), checkout_url: (v.checkout_url || '').trim(), ...(v.api_key ? { api_key: v.api_key.trim() } : {}) }), { reload: ['tripayCfg'], ok: 'Saved. Use Test a referral code to check it.', render: true }); } });
 };
@@ -131,5 +131,11 @@ ACT['tp.secret'] = () => confirmDlg('Make a new webhook secret? The old one stop
     if (r && r.new_webhook_secret) openModal({ title: 'Copy the webhook secret now', live: false, body: `<p>This is shown only once. Give it to the Tri-Pay developer; they use it to sign every event they send to Tri-OP.</p><div class="codebox" style="word-break:break-all">${esc(r.new_webhook_secret)}</div>`, foot: `<button class="btn" data-act="ov.close">Close</button><button class="btn primary" data-act="tp.copy" data-v="${esc(r.new_webhook_secret)}">Copy secret</button>` });
   });
 }, { yes: 'Make a new secret', danger: true });
+ACT['tp.conn'] = () => apiAct(() => API.post('/integrations/tripay/settings/test', {}), { render: false }).then(r => {
+  if (!r) return;
+  const row = (ok, txt) => `<div class="mtest ${ok ? 'ok' : 'bad'}">${icon(ok ? 'check' : 'x', 'sm')}<span>${txt}</span></div>`;
+  openModal({ title: 'Tri-Pay connection', live: false, body: row(r.address, r.address ? 'Tri-Pay address is set.' : 'Tri-Pay address is not set: Tri-OP cannot send events yet.') + row(r.has_api_key, r.has_api_key ? 'API key is saved.' : 'No API key saved: Tri-Pay will refuse Tri-OP\'s calls.') + row(r.has_secret, r.has_secret ? 'Webhook secret is saved.' : 'No webhook secret yet: make one and give it to the Tri-Pay developer.') + row(r.referral.ok, esc(r.referral.message)) +
+    row(!r.events_failed, r.events_failed ? r.events_failed + ' event(s) to Tri-Pay failed' + (r.last_failure ? ': ' + esc(r.last_failure) : '') + '.' : r.events_waiting ? r.events_waiting + ' event(s) are waiting to be sent.' : 'No events are waiting or failed.'), foot: '<button class="btn" data-act="ov.close">Close</button>' });
+});
 ACT['tp.test'] = () => openForm({ title: 'Test a referral code', submit: 'Check', fields: [{ n: 'code', l: 'Referral code', req: true, ph: 'A realtor\'s code', hint: 'Shows whether Tri-Pay (or Tri-OP\'s own list) accepts it. This is the same check the website form makes.' }],
   onSubmit: v => { apiAct(() => API.post('/integrations/tripay/settings/test-referral', { code: v.code.trim() }), { render: false }).then(r => { if (r) openModal({ title: 'Referral code ' + esc(r.code), live: false, body: `<p>${r.valid ? spill('Recognised', 'ok') : spill('Not recognised', 'bad')}</p><p class="small muted" style="margin-top:8px">Checked with ${r.checked_with === 'tri-pay' ? 'Tri-Pay directly' : 'Tri-OP\'s own list of inducted realtors (Tri-Pay\'s referral check address is not set, or could not be reached)'}.</p>`, foot: '<button class="btn" data-act="ov.close">Close</button>' }); }); } });

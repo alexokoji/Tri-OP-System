@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { boot, Ctx } from './helpers';
 
 const ADMIN = 'admin@triconna.demo', TARP = 'tarp.admin@triconna.demo';
@@ -26,6 +27,24 @@ describe('The Tri-Pay connection and realtors who sign up in Tri-Pay', () => {
     expect(cleared.body).toMatchObject({ referral_url: '', has_api_key: false });
     // only people who manage settings may see it
     expect((await c.get(TARP, '/integrations/tripay/settings')).status).toBe(403);
+  });
+
+  it('fills in the referral check and checkout addresses from the one Tri-Pay address, and tests the connection in plain words', async () => {
+    let mode: 'ok' | 'key' | 'down' = 'ok'; const seen: any[] = [];
+    const srv = createServer((req, res) => { seen.push({ url: req.url, auth: req.headers.authorization }); res.setHeader('content-type', 'application/json');
+      if (mode === 'key') { res.statusCode = 401; return res.end('{"is-valid":false}'); } if (mode === 'down') { res.statusCode = 503; return res.end('{"is-valid":false}'); } res.end('{"is-valid":false}'); });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${(srv.address() as any).port}`;
+    try {
+      const saved = await c.put(ADMIN, '/integrations/tripay/settings', { base_url: base + '/', referral_url: '', checkout_url: '', api_key: 'tp_key_for_test_1234' });
+      expect(saved.body).toMatchObject({ base_url: base, referral_url: base + '/api/realtor-referral', checkout_url: base + '/checkout' });
+      let t = (await c.post(ADMIN, '/integrations/tripay/settings/test')).body;
+      expect(t.referral).toMatchObject({ ok: true }); expect(t.has_api_key).toBe(true);
+      expect(seen[0]).toMatchObject({ auth: 'Bearer tp_key_for_test_1234' }); expect(seen[0].url).toContain('/api/realtor-referral?realtor-ref-code=');
+      mode = 'key'; t = (await c.post(ADMIN, '/integrations/tripay/settings/test')).body; expect(t.referral.ok).toBe(false); expect(t.referral.message).toContain('refused the API key');
+      mode = 'down'; t = (await c.post(ADMIN, '/integrations/tripay/settings/test')).body; expect(t.referral.message).toContain('not available');
+      expect(JSON.stringify(t)).not.toContain('tp_key_for_test_1234');
+      expect((await c.post(TARP, '/integrations/tripay/settings/test')).status).toBe(403);
+    } finally { srv.close(); await c.delete(ADMIN, '/integrations/tripay/settings'); }
   });
 
   it('records a realtor who signed up in Tri-Pay for onboarding here, and does not let them earn until Form C is approved', async () => {

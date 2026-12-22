@@ -37,6 +37,12 @@ Requests older than 5 minutes are rejected. Body:
 
 ## Tri-OP → Tri-Pay (transactional outbox, retried with backoff)
 
+Calls Tri-OP makes to Tri-Pay (confirmed by the Tri-Pay developer, production):
+* Every call carries `Authorization: Bearer <Tri-Pay API key>`.
+* Referral check: `GET {base}/api/realtor-referral?realtor-ref-code=CODE` answers `200 {"is-valid": true|false}`; `401` and `503` also carry `{"is-valid": false}` and mean "key refused" / "Tri-Pay unavailable", never "invalid code". A `false` with `200` stops the subscription until the code is corrected or removed.
+* Checkout: after the subscription is saved the customer is sent to `{base}/checkout?id=<subscription UUID>` (browser redirect, no header). Tri-Pay then reads the subscription from Tri-OP.
+* Events: `POST {base}/v1/events` (below). `204` = processed or already processed, `400` invalid, `401` bad key/signature/timestamp, `409` realtor could not be matched (the realtor must have registered in Tri-Pay first, and `tripay_realtor_ref` is the id Tri-Pay gave in `realtor.registered`), `503` retry later. The Admin console's "Test connection" checks the address, the key and Tri-Pay's availability.
+
 Delivered to `POST {TRIPAY_BASE_URL}/v1/events` with headers `idempotency-key`, `x-triop-timestamp`, `x-triop-signature` (same HMAC scheme) and body `{ "topic": "...", "payload": { } }`.
 
 | `topic` | `payload` |

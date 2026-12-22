@@ -19,7 +19,10 @@ export class HttpTriPayClient implements DownstreamClient {
       headers: { 'content-type': 'application/json', 'idempotency-key': key, 'x-triop-timestamp': ts, 'x-triop-signature': sig, ...(cfg.tripayApiKey ? { authorization: `Bearer ${cfg.tripayApiKey}` } : {}) },
       body,
     });
-    if (!res.ok) throw new Error(`Tri-Pay responded ${res.status}`);
+    if (!res.ok) {
+      const why: Record<number, string> = { 400: 'Tri-Pay rejected the message as invalid', 401: 'Tri-Pay refused the API key, signature or time (check the API key and the webhook secret)', 409: 'Tri-Pay could not match the realtor (they must be registered in Tri-Pay first)', 503: 'Tri-Pay is not available right now' };
+      throw new Error(`Tri-Pay responded ${res.status}: ${why[res.status] ?? 'unexpected answer'}`);
+    }
   }
 }
 
