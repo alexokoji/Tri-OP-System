@@ -24,10 +24,9 @@ describe('Realtor network (TARP)', () => {
   const makeAssociate = async (extra: object = {}) => {
     const r = await register(extra);
     await complete(r.id);
-    const ind = await c.post(TARP, `/realtors/${r.id}/induct`);      // created in Tri-OP: inducted at once, with a referral code made here
-    expect(ind.body).toMatchObject({ inducted: true, referral_code: expect.stringMatching(/^[A-Z]{2}\d{6}$/) });
-    const ref = `TP-R-${++seq}`, code = ind.body.referral_code as string;
-    await c.webhook('associate.created', { realtor_ref: r.id, tripay_realtor_ref: ref, referral_code: code });     // Tri-Pay records the same code and its own ID
+    await c.post(TARP, `/realtors/${r.id}/induct`);
+    const ref = `TP-R-${++seq}`, code = `CODE${seq}${Math.floor(Math.random() * 90 + 10)}`;
+    await c.webhook('associate.created', { realtor_ref: r.id, tripay_realtor_ref: ref, referral_code: code });
     return { id: r.id, ref, code };
   };
 
@@ -156,22 +155,6 @@ describe('Realtor network (TARP)', () => {
       const down = await c.post(TARP, '/realtors', { name: 'Downline One', phone: phone(), referral_code: a.code.toLowerCase() });
       expect(down.body.source).toBe('referral');
       expect((await c.get(TARP, `/realtors/${a.id}`)).body.direct_recruits.map((x: any) => x.name)).toContain('Downline One');
-    });
-
-    it('a realtor created in Tri-OP is inducted at once; one who signed up in Tri-Pay still waits for Tri-Pay to create the Associate account', async () => {
-      const own = await register(); await complete(own.id);
-      const ind = await c.post(TARP, `/realtors/${own.id}/induct`);
-      expect(ind.body).toMatchObject({ inducted: true });
-      expect((await c.get(TARP, `/realtors/${own.id}`)).body).toMatchObject({ stage: 'inducted', referral_code: ind.body.referral_code });
-      expect((await c.post(TARP, '/realtors', { name: 'Code Works', phone: phone(), referral_code: ind.body.referral_code })).body.source).toBe('referral');     // the code is valid on forms straight away
-      // signed up in Tri-Pay
-      const ph = phone();
-      expect((await c.webhook('realtor.registered', { tripay_realtor_ref: `TP-SIGN-${++seq}`, name: 'Tri-Pay Signup', phone: ph, email: 'tp@example.com' })).status).toBe(200);
-      const tp = (await c.get(TARP, '/realtors?page_size=200')).body.data.find((x: any) => x.phone === ph || x.phone_norm === ph || String(x.phone).endsWith(ph.slice(-9)));
-      expect(tp).toBeTruthy(); await complete(tp.id);
-      const wait = await c.post(TARP, `/realtors/${tp.id}/induct`);
-      expect(wait.body).toMatchObject({ induction_requested: true }); expect(wait.body.inducted).toBeUndefined();
-      expect((await c.get(TARP, `/realtors/${tp.id}`)).body.stage).not.toBe('inducted');
     });
 
     it('follows level changes made in Tri-Pay, and filters by tab', async () => {

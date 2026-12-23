@@ -156,7 +156,7 @@ Sent the moment a realtor is **created in Tri-OP** (walk-in, website form, refer
 
 ## 3.2 `realtor.inducted` (channel B)
 
-Sent when the realtor has finished onboarding and Triconna approves Form C. For a realtor **created in Tri-OP** this is a notice: Tri-OP has already inducted them and made their referral code (`referral_code`, `created_in: "tri-op"`, `inducted: true`). Create the Associate account with **that code** and, if you like, answer with `associate.created` (if the code you send differs, Tri-OP keeps its own and only links your ID). For a realtor created in Tri-Pay there is no `referral_code`: you create the account and the code, then answer with `associate.created`.
+Sent when the realtor has finished onboarding and Triconna approves Form C. You create the Associate account and referral code, then answer with `associate.created`.
 
 ```
 POST <your address>/v1/events
@@ -171,7 +171,6 @@ Authorization: Bearer <your API key>
 { "topic": "realtor.inducted",
   "payload": { "realtor_ref": "0f6c…", "tripay_realtor_ref": "TP-88", "name": "Ada Obi", "phone": "+2348012345678", "email": "ada@mail.com",
                "source": "referral", "upline_ref": "TP-12", "upline_referral_code": "TARP100",
-               "referral_code": "AO482915", "created_in": "tri-op", "inducted": true,
                "referral_earner": { "type": "realtor", "realtor_ref": "7a1b…" } } }
 ```
 

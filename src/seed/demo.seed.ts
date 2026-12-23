@@ -304,7 +304,6 @@ export async function seedDemo(app: INestApplication) {
     const complete = realtorIds.filter((_, i) => i % 6 === 5).slice(0, 3);
     for (const [k, id] of complete.entries()) {
       await rs.induct(id, userIdOf(tarp));
-      await db.query(`UPDATE realtors SET referral_code = $2 WHERE id = $1`, [id, `TARP${100 + k}`]);        // a memorable demo code in place of the generated one
       await rs.onAssociateCreated({ realtor_ref: id, tripay_realtor_ref: `TP-RLT-${100 + k}`, referral_code: `TARP${100 + k}` });
     }
     // A referral from the first Associate

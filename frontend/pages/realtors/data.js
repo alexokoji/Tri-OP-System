@@ -28,7 +28,7 @@ COLL.realtors = async () => (await API.all('/realtors')).map(r => {
     id: r.id, name: r.name, phone: r.phone || '', email: r.email || '', stage: ready ? 'Ready for induction' : RLT_STAGE_IN[r.stage] || capWords(r.stage), apiStage: r.stage,
     source: RLT_SRC_IN[r.source] || capWords(r.source), sourceRef: r.source_realtor_id || r.source_campaign_id || r.source_staff_id || '', earnerType: r.referral_earner_type,
     upline: r.upline_id || '', batch: r.onboarding_batch || '', code: r.referral_code || '', level: rltLevel(r), heard: r.how_heard || '', address: r.home_address || '', checklist, apiItems: r.items || {},
-    created: ms(r.created_at), lastActivity: ms(r.last_activity_at), inductedAt: ms(r.inducted_at), inductionRequested: !!r.induction_requested_at, createdIn: r.created_in || '',
+    created: ms(r.created_at), lastActivity: ms(r.last_activity_at), inductedAt: ms(r.inducted_at), inductionRequested: !!r.induction_requested_at,
     tripayRef: r.tripay_realtor_ref || '', registeredBy: r.created_by || '', locked: true, ...(RLT_DETAIL[r.id] || {}),
   };
 });

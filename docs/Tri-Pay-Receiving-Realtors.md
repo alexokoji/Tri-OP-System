@@ -14,14 +14,14 @@ Everything uses the connection that is already set up: your address, your API ke
 2. Tri-Pay creates the realtor in its own system (not an Associate yet, no referral code yet) and gives them a Tri-Pay ID (`tripay_realtor_ref`).
 3. Tri-Pay tells Tri-OP that ID, either in the answer to step 1 or by sending Tri-OP its own `realtor.registered` message straight afterwards (section 4).
 4. Triconna onboards the realtor in Tri-OP: physical session, three CBTs, documents, Form C.
-5. When Form C is approved, **Tri-OP inducts the realtor at once and makes the referral code itself** (nothing waits for Tri-Pay). The code works on the website and on client forms straight away.
-6. Tri-OP sends `realtor.inducted` with **the same Tri-Pay ID** and **the referral code it made** (section 5). Tri-Pay creates the Associate account **with that code** and may answer with `associate.created` (section 6) so the two systems are linked.
+5. When Form C is approved, Tri-OP sends `realtor.inducted` with **the same Tri-Pay ID** (section 5). Tri-Pay creates the Associate account and referral code.
+6. Tri-Pay sends `associate.created` with the referral code (section 6). Tri-OP marks the realtor Inducted and the referral code works on the website and on client forms.
 7. From then on, level changes, going inactive or exiting are sent from Tri-Pay with `realtor.stage_changed` (section 7).
 
 **B. A realtor is created in Tri-Pay** (they sign up there)
 
 1. Tri-Pay sends Tri-OP `realtor.registered` (Tri-OP's section 2.2 in the Integration Reference). Tri-OP records them and starts onboarding.
-2. From step 4 above onwards the onboarding is the same, **but here Tri-Pay creates the Associate account and the code**: when Form C is approved Tri-OP sends `realtor.inducted`, Tri-Pay creates the account and sends `associate.created` with the code, and only then is the realtor Inducted in Tri-OP.
+2. From step 4 above onwards the flow is identical.
 
 Tri-OP never sends a realtor back to Tri-Pay that came from Tri-Pay, so nobody is created twice.
 
@@ -107,13 +107,12 @@ Tri-OP finds the realtor by `realtor_ref` (or by the phone number) and links the
 
 ## 5. Tri-OP → Tri-Pay: `realtor.inducted`
 
-Sent when onboarding is finished and Form C is approved. Same headers as section 2; `idempotency-key` is `realtor.inducted:<realtor_ref>`. For a realtor **created in Tri-OP** it is a notice: Tri-OP has already inducted them and made the code (`created_in` is `"tri-op"`, `inducted` is `true`, `referral_code` is set). Create the Associate account with **that exact code**. For a realtor created in Tri-Pay there is no `referral_code`: you create the account and the code.
+Sent when onboarding is finished and Form C is approved. Same headers as section 2; `idempotency-key` is `realtor.inducted:<realtor_ref>`.
 
 ```json
 { "topic": "realtor.inducted",
   "payload": { "realtor_ref": "0f6c…", "tripay_realtor_ref": "TP-88", "name": "Ada Obi", "phone": "+2348012345678",
                "email": "ada@mail.com", "source": "referral", "upline_ref": "TP-12", "upline_referral_code": "TARP100",
-               "referral_code": "AO482915", "created_in": "tri-op", "inducted": true,
                "referral_earner": { "type": "associate", "realtor_ref": "7a1b…" } } }
 ```
 
@@ -149,6 +148,6 @@ In Tri-OP: Admin Console → Integrations → Tri-Pay connection → **Send real
 
 - [ ] Accept `POST /v1/events` with `topic` and `payload`; verify the signature and the time.
 - [ ] On `realtor.registered`: create a pending realtor (or link an existing one by phone), keep `realtor_ref`, answer `200 {"tripay_realtor_ref": "…"}` or send Tri-OP the confirming event.
-- [ ] On `realtor.inducted`: find the realtor by `tripay_realtor_ref`. If `referral_code` is present (a realtor created in Tri-OP), create the Associate account **with that code**; if not (a realtor created in Tri-Pay), create the account and the code. Then send `associate.created`.
+- [ ] On `realtor.inducted`: find the realtor by `tripay_realtor_ref`, create the Associate account and referral code, send `associate.created`.
 - [ ] Send `realtor.stage_changed` for level, inactive and exited.
 - [ ] Ignore a repeated `idempotency-key`; answer `2xx` quickly and do heavy work afterwards.

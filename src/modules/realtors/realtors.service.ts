@@ -242,38 +242,11 @@ export class RealtorsService implements OnModuleInit {
 
   // ───────── Induction (Form C → Tri-Pay creates the Associate account and referral code) ─────────
 
-  /** A referral code like Tri-Pay's own: the person's initials and six digits (DE893029). Never repeats. */
-  async newReferralCode(name: string): Promise<string> {
-    const initials = (name.normalize('NFD').replace(/[^A-Za-z ]/g, '').trim().split(/\s+/).filter(Boolean).map((w) => w[0]).join('').toUpperCase() + 'XX').slice(0, 2);
-    for (let i = 0; i < 30; i++) {
-      const code = initials + String(Math.floor(Math.random() * 900000) + 100000);
-      if (!(await this.db.one(`SELECT 1 FROM realtors WHERE referral_code = $1`, [code]))) return code;
-    }
-    throw new ConflictException('Could not make a referral code. Try again.');
-  }
-
   async induct(realtorId: string, actorId: string) {
     const r = await this.db.one(`SELECT * FROM realtors WHERE id = $1 FOR UPDATE`, [realtorId]);
     if (!r) throw new NotFoundException('Realtor not found');
     if (r.induction_requested_at) throw new ConflictException('Induction has already been requested');
     if (r.stage !== 'ready_for_induction') throw new UnprocessableEntityException('The onboarding checklist must be complete before Form C can be approved');
-    // A realtor created in Tri-OP is inducted here at once: nothing waits for Tri-Pay. Tri-OP makes the referral code and tells Tri-Pay, which only has to record it.
-    // A realtor who signed up in Tri-Pay still goes through Tri-Pay creating the Associate account, as before.
-    if ((r.application as any)?.created_in !== 'tri-pay') {
-      const upline0 = r.upline_id ? await this.db.one(`SELECT tripay_realtor_ref, referral_code FROM realtors WHERE id = $1`, [r.upline_id]) : null;
-      const code = r.referral_code ?? await this.newReferralCode(r.name);
-      await this.db.query(`UPDATE realtors SET induction_requested_at = now(), inducted_at = coalesce(inducted_at, now()), referral_code = $2, last_activity_at = now() WHERE id = $1`, [realtorId, code]);
-      await this.move(r, 'inducted', 'Form C approved in Tri-OP', actorId);
-      await this.outbox.enqueue('realtor.inducted', {
-        realtor_ref: r.id, tripay_realtor_ref: r.tripay_realtor_ref ?? null, name: r.name, phone: r.phone_norm, email: r.email, source: r.source,
-        referral_code: code, created_in: 'tri-op', inducted: true,
-        upline_ref: upline0?.tripay_realtor_ref ?? null, upline_referral_code: upline0?.referral_code ?? null,
-        referral_earner: { type: r.referral_earner_type, realtor_ref: r.referral_earner_realtor_id },
-      }, `realtor.inducted:${r.id}`);
-      await this.audit.record({ action: 'realtor.inducted', entity: 'realtor', entityId: r.id, meta: { form_c_approved_by: actorId, referral_code: code, created_in: 'tri-op' } });
-      await this.notifications.notifyRole('tarp_admin', { type: 'realtor.inducted', title: `${r.name} is now an Associate`, body: `Referral code ${code}`, link: { realtor_id: r.id } });
-      return { id: r.id, induction_requested: true, inducted: true, referral_code: code };
-    }
     const upline = r.upline_id ? await this.db.one(`SELECT tripay_realtor_ref, referral_code FROM realtors WHERE id = $1`, [r.upline_id]) : null;
     await this.db.query(`UPDATE realtors SET induction_requested_at = now(), last_activity_at = now() WHERE id = $1`, [realtorId]);
     await this.outbox.enqueue('realtor.inducted', {
@@ -323,16 +296,7 @@ export class RealtorsService implements OnModuleInit {
       // Tri-Pay made the account before Tri-OP finished onboarding: keep the link and the code, but wait for Form C
       return this.onTriPayRegistered({ tripay_realtor_ref: d.tripay_realtor_ref, referral_code: d.referral_code });
     }
-    if (['inducted', 'maverick'].includes(r.stage) && r.referral_code === d.referral_code.toUpperCase()) {
-      if (!r.tripay_realtor_ref) await this.db.query(`UPDATE realtors SET tripay_realtor_ref = $2, last_activity_at = now() WHERE id = $1`, [r.id, d.tripay_realtor_ref]);
-      return r;
-    }
-    if (['inducted', 'maverick'].includes(r.stage) && r.referral_code && r.referral_code !== d.referral_code.toUpperCase()) {
-      // inducted in Tri-OP with its own code: Tri-Pay's account is linked, but the code on client forms stays the one Tri-OP issued
-      await this.db.query(`UPDATE realtors SET tripay_realtor_ref = coalesce(tripay_realtor_ref, $2), last_activity_at = now() WHERE id = $1`, [r.id, d.tripay_realtor_ref]);
-      await this.audit.record({ action: 'realtor.code_differs', entity: 'realtor', entityId: r.id, meta: { tripay_code: d.referral_code.toUpperCase(), kept: r.referral_code } });
-      return r;
-    }
+    if (['inducted', 'maverick'].includes(r.stage) && r.referral_code === d.referral_code.toUpperCase()) return r;
     await this.db.query(`UPDATE realtors SET tripay_realtor_ref = $2, referral_code = $3, inducted_at = coalesce(inducted_at, now()) WHERE id = $1`,
       [r.id, d.tripay_realtor_ref, d.referral_code.toUpperCase()]);
     await this.move(r, 'inducted', 'Associate account created in Tri-Pay', null);

@@ -98,7 +98,7 @@ export class RealtorsController {
     const rows = await this.db.rows(
       `SELECT r.id, r.name, r.phone, r.email, r.stage, r.source, r.onboarding_batch, r.referral_code, r.created_at, r.last_activity_at,
               r.upline_id, r.source_realtor_id, r.source_campaign_id, r.source_staff_id, r.referral_earner_type, r.how_heard, r.created_by, r.home_address,
-              r.stage_before_inactive, r.induction_requested_at, r.inducted_at, r.tripay_realtor_ref, r.application->>'created_in' AS created_in,
+              r.stage_before_inactive, r.induction_requested_at, r.inducted_at, r.tripay_realtor_ref,
               up.name AS upline_name, c.name AS campaign_name,
               (SELECT count(*)::int FROM onboarding_items i WHERE i.realtor_id = r.id AND i.done_on IS NOT NULL) AS items_done,
               (SELECT coalesce(json_object_agg(i.item_key, i.done_on), '{}'::json) FROM onboarding_items i WHERE i.realtor_id = r.id) AS items
