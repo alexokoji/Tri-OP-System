@@ -208,3 +208,38 @@ describe('The inspection comes first', () => {
     expect(third.inspection_code).not.toBe(second.inspection_code);
   });
 });
+
+describe('A purchase record is not a visit', () => {
+  it('does not count a record Tri-OP made for a purchase as an inspection, and does not complete one by itself', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const lead = (await c.post(ADMIN, '/leads', { name: 'Fake Done', phone: '08055550071' })).body;
+      const client = (await c.post(ADMIN, '/clients', { name: 'Fake Done', phone: '08055550071' })).body;
+      // what the earlier version left behind: a "completed" record made by Tri-OP for a purchase, never a real visit
+      await c.db.system(`INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, scheduled_date, status, result, outcome, inspection_code, source) SELECT company_id, $1, $2, $3, current_date, 'completed', 'interested', 'Subscription form completed in Tri-OP, sent to Tri-Pay for payment', 'INS-FAKE-0001', 'staff' FROM leads WHERE id = $1`, [lead.id, client.id, estate.id]);
+      const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+      expect(r.body).toMatchObject({ inspection_required: true });
+      const typed = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id], inspection_code: 'INS-FAKE-0001' });
+      expect(typed.status).toBe(422); expect(JSON.stringify(typed.body)).toContain('made for a purchase');
+    } finally { await c.app.close(); }
+  });
+});
+
+describe('The same person on another record', () => {
+  it('accepts the code of an inspection booked on another record with the same phone number', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const booked = await inspectedLead(c, 'Same Person', '08055550081', estate.id);              // the visit sits on this lead
+      const code = ((await c.db.system(`SELECT inspection_code FROM site_inspections WHERE lead_id = $1`, [booked.id])).rows[0] as any).inspection_code;
+      const other = (await c.post(ADMIN, '/clients', { name: 'Same Person', phone: '08055550081' })).body;   // a different record, same phone, not linked
+      const r = await c.post(ADMIN, '/sales/checkout', { client_id: other.id, estate_id: estate.id, plot_ids: [plots[0].id], inspection_code: code });
+      expect(r.status).toBe(201); expect(r.body).toMatchObject({ connected: true, inspection_code: code });
+      const again = await c.post(ADMIN, '/sales/checkout', { client_id: other.id, estate_id: estate.id, plot_ids: [plots[1].id] });
+      expect(again.body).toMatchObject({ connected: true });   // and with no code at all: they have inspected this estate
+    } finally { await c.app.close(); }
+  });
+});

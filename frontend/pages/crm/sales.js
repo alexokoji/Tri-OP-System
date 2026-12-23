@@ -49,7 +49,7 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
     { n: 'plotIds', l: 'Plot(s)', t: 'multi', req: true, reform: true, o: v => DB.q('plots').filter(p => p.estate === v.estateId && (p.status === 'available' || p.id === plotId || (lead && p.status === 'reserved' && DB.q('reservations').some(r => r.plotId === p.id && r.leadId === lead.id)))).sort(by(p => +p.no)).map(p => [p.id, p.block + p.no + ' · ' + p.sqm + ' sqm · ' + moneyShort(p.price)]), hint: 'Only available plots are listed. A plot can belong to one active sale.' },
     { n: 'planId', l: 'Payment plan', t: 'select', reform: true, blank: 'Choose it in Tri-Pay', hint: 'Leave this empty to choose the installment plan in Tri-Pay, which opens when you continue.', o: v => (DB.get('estates', v.estateId)?.plans || []).map(p => [p.id, p.name + (p.months ? ' · ' + p.depositPct + '% deposit' : '')]) },
     { n: 'sum', t: 'html', html: v => { const e = DB.get('estates', v.estateId); const plan = e?.plans.find(p => p.id === v.planId); const ps = (v.plotIds || []).map(i => DB.get('plots', i)).filter(Boolean); if (ps.length && !(e?.plans || []).length) return `<div class="alert info"><span><b>${money(sum(ps, p => p.price))}</b> total. The payment plan and schedule are set in Tri-Pay and appear on the sale once published.</span></div>`; if (!plan || !ps.length) return '<div class="alert info">Choose plots and a plan to preview the schedule.</div>'; const total = Math.round(sum(ps, p => p.price) * (1 + plan.uplift / 100)); const sch = buildSchedule(total, plan, today()); return `<div class="alert ok"><span><b>${money(total)}</b> total · deposit <b>${money(sch[0].amount)}</b> · ${plan.months ? plan.months + ' instalments of about ' + money(sch[1].amount) : 'paid in full'}. The reservation holds for ${DB.setting('reservationDays')} days until the deposit is confirmed.</span></div>`; } },
-    ...(stage === 'Reserved' ? [] : [{ n: 'inspCode', l: 'Inspection code', t: 'text', ph: 'INS-XXXX-XXXX', hint: 'Has the client been to inspect this estate? Enter the code they were given. A returning client who already inspected this estate needs no code: a new one is made for this purchase. If they have not inspected, leave it empty and the form will take you to book the inspection first.' }]),
+    ...(stage === 'Reserved' ? [] : [{ n: 'inspCode', l: 'Inspection code', t: 'text', ph: 'INS-XXXX-XXXX', onFill: (code, v) => fillFromInspection(code, v, { lead, leadId, clientId }), hint: 'Has the client been to inspect this estate? Enter the code they were given. A returning client who already inspected this estate needs no code: a new one is made for this purchase. If they have not inspected, leave it empty and the form will take you to book the inspection first.' }]),
     { n: 'realtorId', l: 'Realtor (if any)', t: 'select', o: inducted.map(r => [r.id, r.name + ' · ' + r.level]), blank: 'No realtor' },
     { n: 'officer', l: 'Sales officer', t: 'select', o: salesOfficers().map(u => [u.id, u.name]), blank: false }
   ];
@@ -84,6 +84,23 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
     apiAct(() => createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId }), { reload, ok: r => (r.length > 1 ? r.length + ' sales (one per plot): ' + r.map(x => x.sale_no).join(', ') : 'Sale ' + r[0].sale_no) + ' created. Plan published to Tri-Pay.' })
       .then(r => { if (r && r[0]) setTimeout(async () => { openSale(r[0].id); if (leadId) { await DB.ensure(['clients']); const sl = DB.get('sales', r[0].id), ncl = sl && DB.get('clients', sl.clientId); if (ncl && subFormMissing(ncl).length) toast('Fill in ' + ncl.name + '\'s subscription form on their client page. ' + subFormMissing(ncl).length + ' items are still to fill.', 'warn'); } }, 50); });
   } });
+}
+/* Typing an inspection code fills in what the inspection holds: the estate that was inspected, the plots the client liked, the officer, and who referred them. */
+async function fillFromInspection(raw, v, ctx) {
+  const code = String(raw || '').trim().toUpperCase(); if (!/^INS-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return null;
+  try {
+    const r = await API.get('/inspections/check-code/' + encodeURIComponent(code)); const d = r.data || r; const ins = d.inspection || {};
+    if (!d.inspected) { toast('That inspection is ' + (ins.status === 'cancelled' ? 'cancelled' : 'not done yet') + '. The sale can go on after the visit is recorded as done.', 'warn'); return null; }
+    const patch = { inspCode: code }; const said = [];
+    if (d.estate && d.estate.id) { patch.estateId = d.estate.id; said.push(d.estate.name); }
+    await DB.ensure(['plots', 'estates', 'reservations']);
+    const mine = (d.chosen_plots || []).map(x => x.id).filter(id => { const p = DB.get('plots', id); return p && (p.status === 'available' || (ctx.leadId && p.status === 'reserved')); });
+    if (mine.length) { patch.plotIds = mine; said.push(mine.length + ' plot' + (mine.length > 1 ? 's' : '') + ' they liked'); }
+    const off = ins.officer_name && salesOfficers().find(u => u.name === ins.officer_name); if (off) patch.officer = off.id;
+    const rl = d.referral && d.referral.realtor_id && DB.get('realtors', d.referral.realtor_id); if (rl && rl.level) { patch.realtorId = rl.id; said.push('realtor ' + rl.name); }
+    toast('Inspection ' + code + ' found. Filled in: ' + (said.join(', ') || 'nothing more') + '.', 'ok');
+    return patch;
+  } catch (e) { toast(e.message || 'That inspection code was not found.', 'bad'); return null; }
 }
 /* The client has not inspected this estate yet (or the visit is still to be done): the sale waits, and the inspection is booked from here. */
 function needInspection(r, leadId, pick, v) {

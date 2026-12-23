@@ -138,19 +138,24 @@ export class CrmService {
     // code of an inspection that was done in this estate, or go and inspect before the sale can go to Tri-Pay.
     const estateRow: any = await this.db.one(`SELECT id, name FROM estates WHERE id = $1`, [input.estate_id]);
     if (!estateRow) throw new NotFoundException('Estate not found');
-    const mineSql = `((i.client_id IS NOT NULL AND i.client_id = $2) OR (i.lead_id IS NOT NULL AND i.lead_id = $3) OR (i.client_id IS NULL AND i.lead_id IN (SELECT id FROM leads WHERE client_id = $2)))`;
-    const who = [input.estate_id, client?.id ?? null, lead?.id ?? null];
+    // records Tri-OP itself made for a purchase are not visits: only a visit that was booked and recorded as done counts as an inspection
+    const GENERATED_NOT = `(coalesce(i.outcome, '') NOT LIKE 'Subscription form completed in Tri-OP%' AND coalesce(i.outcome, '') NOT LIKE 'Repeat purchase:%')`;
+    const mineSql = `((i.client_id IS NOT NULL AND i.client_id = $2) OR (i.lead_id IS NOT NULL AND i.lead_id = $3) OR (i.client_id IS NULL AND i.lead_id IN (SELECT id FROM leads WHERE client_id = $2))
+      OR i.lead_id IN (SELECT id FROM leads WHERE phone_norm = ANY($4::text[])) OR i.client_id IN (SELECT id FROM clients WHERE phone_norm = ANY($4::text[])))`;
+    // the same person is found by phone number too: a website booking can sit on another lead or client record for them
+    const who: any[] = [input.estate_id, client?.id ?? null, lead?.id ?? null, [client?.phone_norm, lead?.phone_norm].filter(Boolean)];
     let inspection: any = null;
     const entered = (input.inspection_code ?? '').trim().toUpperCase();
     if (entered) {
       inspection = await this.db.one(`SELECT i.* FROM site_inspections i WHERE i.inspection_code = $1`, [entered]);
       if (!inspection) throw new UnprocessableEntityException('That inspection code is not known. Check it with the client.');
-      if (!(await this.db.one(`SELECT 1 FROM site_inspections i WHERE i.id = $4 AND $1::uuid IS NOT NULL AND ${mineSql}`, [...who, inspection.id]))) throw new UnprocessableEntityException('That inspection code belongs to someone else.');
+      if (!(await this.db.one(`SELECT 1 FROM site_inspections i WHERE i.id = $5 AND $1::uuid IS NOT NULL AND ${mineSql}`, [...who, inspection.id]))) throw new UnprocessableEntityException('That inspection code belongs to someone else.');
       if (inspection.estate_id !== input.estate_id) throw new UnprocessableEntityException(`That inspection was for a different estate, not ${estateRow.name}. The client must inspect ${estateRow.name} first.`);
+      if (/^(Subscription form completed in Tri-OP|Repeat purchase:)/.test(inspection.outcome ?? '')) throw new UnprocessableEntityException('That code was made for a purchase, not for an inspection visit. Use the code the client was given when the inspection was booked.');
       if (inspection.status === 'cancelled') throw new UnprocessableEntityException('That inspection was cancelled.');
       if (inspection.status !== 'completed') throw new UnprocessableEntityException(`That inspection has not been done yet (booked for ${String(inspection.scheduled_date).slice(0, 10)}). The sale can go to payment after the visit is recorded as done.`);
     } else {
-      inspection = await this.db.one(`SELECT i.* FROM site_inspections i WHERE i.estate_id = $1 AND i.status = 'completed' AND ${mineSql} ORDER BY i.completed_at DESC NULLS LAST, i.created_at DESC LIMIT 1`, who);
+      inspection = await this.db.one(`SELECT i.* FROM site_inspections i WHERE i.estate_id = $1 AND i.status = 'completed' AND ${GENERATED_NOT} AND ${mineSql} ORDER BY i.completed_at DESC NULLS LAST, i.created_at DESC LIMIT 1`, who);
     }
     if (!inspection) {
       const pending: any = await this.db.one(`SELECT i.inspection_code, i.scheduled_date FROM site_inspections i WHERE i.estate_id = $1 AND i.status = 'scheduled' AND ${mineSql} ORDER BY i.scheduled_date LIMIT 1`, who);
@@ -192,7 +197,11 @@ export class CrmService {
     // one that already led to a purchase gives a new subscription with a new code, marked as a repeat visit, so every purchase has its own inspection code.
     const spent = await this.db.one(`SELECT 1 FROM audit_log WHERE action = 'sale.created_via_api' AND meta->>'inspection_code' = $1 LIMIT 1`, [inspection.inspection_code]);
     let sub: any = inspection;
-    if (spent) {
+    const reusable: any = spent ? await this.db.one(
+      `SELECT i.id, i.inspection_code FROM site_inspections i WHERE i.client_id = $1 AND i.estate_id = $2 AND i.status = 'completed' AND i.outcome LIKE 'Repeat purchase:%'
+          AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action = 'sale.created_via_api' AND a.meta->>'inspection_code' = i.inspection_code) ORDER BY i.created_at DESC LIMIT 1`, [client.id, input.estate_id]) : null;
+    if (reusable) { sub = reusable; await this.db.query(`UPDATE site_inspections SET interest_plot_ids = $2::uuid[] WHERE id = $1`, [reusable.id, plotIds]); }
+    else if (spent) {
       let code = '';
       for (let n = 0; n < 20 && !code; n++) {
         const pick = (k: number) => Array.from(randomBytes(k), (b) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
