@@ -25,7 +25,7 @@ COLL.estates = async () => { const rows = await API.list('/estates'); await DB.e
   plans: (e.plans || []).map(p => ({ id: p.plan_ref, name: p.name, months: p.months, depositPct: Number(p.deposit_pct), uplift: Number(p.uplift_pct) })),
   prices: (e.prices || []).map(p => ({ sqm: Number(p.size_sqm), price: naira(p.price_kobo) })), syncMode: e.sync_mode || 'request',
   plansSynced: ms(e.plans_synced_at), pricesSynced: ms(e.prices_synced_at), layoutFile: e.layout_file_id || '', layoutName: e.layout_name || '',
-  desc: e.description || '', promo: e.promo || '', inspSchedule: e.inspection_schedule || '', titleSet: e.title_type || '', deposit: e.initial_deposit_kobo != null ? naira(e.initial_deposit_kobo) : '', visible: e.website_visible !== false, gallery: e.gallery || [],
+  desc: e.description || '', promo: e.promo || '', inspSchedule: e.inspection_schedule || '', titleSet: e.title_type || '', deposit: e.initial_deposit_kobo != null ? naira(e.initial_deposit_kobo) : '', depositPct: e.initial_deposit_pct != null ? Number(e.initial_deposit_pct) : null, visible: e.website_visible !== false, gallery: e.gallery || [],
   counts: { total: e.plots, available: e.available, reserved: e.reserved, allocated: e.allocated, sold: e.sold_paid },
 }, plots)); };
 /* Estate details the screens show (title types, sizes and prices, blocks) come from its plots; the price list comes from Tri-Pay once it has been synced. */

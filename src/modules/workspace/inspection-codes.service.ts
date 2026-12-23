@@ -54,10 +54,19 @@ export class InspectionCodesService {
     return out;
   }
 
-  /** The initial deposit chosen for this purchase, in the form's extra answers too (initial_deposit_pct, initial_deposit_kobo). */
-  static withDeposit(extra: Record<string, any> | null | undefined, i: any) {
-    if (i.initial_deposit_pct == null) return extra ?? null;
-    return { ...(extra ?? {}), initial_deposit_pct: Number(i.initial_deposit_pct), initial_deposit_kobo: Number(i.initial_deposit_kobo ?? 0) };
+  /**
+   * The initial deposit set on the estate: a percentage of the chosen plots' total that the buyer pays first. The installment plan then spreads the balance.
+   * Null when the estate has none set or no plots are chosen yet. Rounded to whole naira.
+   */
+  static deposit(pct: number | null | undefined, plots: any[]) {
+    const n = Number(pct ?? 0); if (!(n > 0) || !plots.length) return null;
+    const total = plots.reduce((t, pl) => t + Number(pl.price_kobo), 0); const kobo = Math.round((total * n) / 100 / 100) * 100;
+    return { pct: n, kobo, total_kobo: total, balance_kobo: total - kobo };
+  }
+
+  /** The deposit also goes into the form's extra answers (initial_deposit_pct, initial_deposit_kobo). */
+  static withDeposit(extra: Record<string, any> | null | undefined, dep: { pct: number; kobo: number } | null) {
+    return dep ? { ...(extra ?? {}), initial_deposit_pct: dep.pct, initial_deposit_kobo: dep.kobo } : extra ?? null;
   }
 
   /** An older form was saved before the chosen plots were written into it: fill them in from the plots the subscription holds, in the same keys the website form uses. */
@@ -104,7 +113,7 @@ export class InspectionCodesService {
     const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
     const inspected = i.status === 'completed';
     return { data: {
-      initial_deposit: i.initial_deposit_pct != null ? { pct: Number(i.initial_deposit_pct), kobo: Number(i.initial_deposit_kobo ?? 0), total_kobo: plots.reduce((t: number, pl: any) => t + Number(pl.price_kobo), 0), balance_kobo: plots.reduce((t: number, pl: any) => t + Number(pl.price_kobo), 0) - Number(i.initial_deposit_kobo ?? 0) } : null,
+      initial_deposit: InspectionCodesService.deposit(estate?.initial_deposit_pct, plots),
       subscription_id: i.id, client_id: client?.id ?? null, checkout_url: InspectionCodesService.checkoutUrl(i.id), submitted_at: i.created_at,
       code, inspected, can_proceed_to_payment: inspected,
       inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
@@ -113,7 +122,7 @@ export class InspectionCodesService {
             profile: InspectionCodesService.checkoutProfile({ title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null }) }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
       referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, tripay_realtor_ref: refRealtor?.tripay_realtor_ref ?? null, realtor_name: p.referral.name ?? null } : null,
-      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withDeposit(InspectionCodesService.withPlots(InspectionCodesService.dropBlanks(p.website_form.extra), plots, p.referral), i) } : null,
+      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withDeposit(InspectionCodesService.withPlots(InspectionCodesService.dropBlanks(p.website_form.extra), plots, p.referral), InspectionCodesService.deposit(estate?.initial_deposit_pct, plots)) } : null,
       registration: checklist,
       estate,
       chosen_plots: plots,

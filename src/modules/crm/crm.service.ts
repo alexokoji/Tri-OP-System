@@ -123,7 +123,7 @@ export class CrmService {
    * Tri-Pay saves the sale and calls back with POST /api/v1/purchases, and only then do the sales exist here (and the lead is marked won).
    * Answers connected:false, and changes nothing, when Tri-Pay's checkout address is not set, so the caller can book the sale here instead.
    */
-  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string; realtor_id?: string; inspection_code?: string; deposit_pct?: number }, actorId: string) {
+  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string; realtor_id?: string; inspection_code?: string }, actorId: string) {
     const base = cfg.tripayCheckoutUrl;
     if (!base) return { connected: false as const };
     if (!input.lead_id && !input.client_id) throw new BadRequestException('Choose a lead or a client');
@@ -195,9 +195,6 @@ export class CrmService {
     }
     // The subscription is the inspection record Tri-Pay's checkout opens. An inspection that has not bought anything yet is used as it is (with the plots now chosen);
     // one that already led to a purchase gives a new subscription with a new code, marked as a repeat visit, so every purchase has its own inspection code.
-    if (input.deposit_pct === undefined || input.deposit_pct === null) throw new UnprocessableEntityException('Choose the initial deposit the client will pay first.');
-    const totalKobo = (await this.db.rows(`SELECT price_kobo FROM plots WHERE id = ANY($1::uuid[])`, [plotIds])).reduce((t: number, r: any) => t + Number(r.price_kobo), 0);
-    const depositKobo = Math.round((totalKobo * input.deposit_pct) / 100 / 100) * 100;
     const spent = await this.db.one(`SELECT 1 FROM audit_log WHERE action = 'sale.created_via_api' AND meta->>'inspection_code' = $1 LIMIT 1`, [inspection.inspection_code]);
     let sub: any = inspection;
     const reusable: any = spent ? await this.db.one(
@@ -219,7 +216,6 @@ export class CrmService {
     } else {
       await this.db.query(`UPDATE site_inspections SET interest_plot_ids = $2::uuid[], client_id = coalesce(client_id, $3) WHERE id = $1`, [inspection.id, plotIds, client.id]);
     }
-    await this.db.query(`UPDATE site_inspections SET initial_deposit_pct = $2, initial_deposit_kobo = $3 WHERE id = $1`, [sub.id, input.deposit_pct, depositKobo]);
     if (lead) {
       await this.db.query(`UPDATE leads SET client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
     }
@@ -236,7 +232,7 @@ export class CrmService {
     await this.db.query(`UPDATE clients SET profile = $2::jsonb WHERE id = $1`, [client.id, JSON.stringify({ ...cur, website_form: { ...(cur.website_form ?? {}), extra } })]);
     await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null, repeat: !!spent, inspection_code: sub.inspection_code } });
     const checkout_url = `${base.replace(/[?&]$/, '')}${base.includes('?') ? '&' : '?'}id=${sub.id}`;
-    return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, plots: plotIds.length, initial_deposit_pct: input.deposit_pct, initial_deposit_kobo: depositKobo };
+    return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, plots: plotIds.length };
   }
 
   /** A sale for an existing client (no lead to convert): same booking as a conversion. */

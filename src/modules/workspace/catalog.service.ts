@@ -12,7 +12,7 @@ export class CatalogService {
 
   async band() { return standardBand((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings); }
 
-  private static ESTATE = `SELECT e.id, e.code, e.name, e.location, e.status, e.tripay_estate_ref, e.description, e.promo, e.inspection_schedule, e.title_type, e.initial_deposit_kobo, e.website_visible, e.gallery, e.layout_file_id,
+  private static ESTATE = `SELECT e.id, e.code, e.name, e.location, e.status, e.tripay_estate_ref, e.description, e.promo, e.inspection_schedule, e.title_type, e.initial_deposit_kobo, e.initial_deposit_pct::float AS initial_deposit_pct, e.website_visible, e.gallery, e.layout_file_id,
       (SELECT count(*)::int FROM plots p WHERE p.estate_id = e.id) AS plots_total,
       (SELECT count(*)::int FROM plots p WHERE p.estate_id = e.id AND p.status = 'available') AS plots_available,
       (SELECT count(*)::int FROM plots p WHERE p.estate_id = e.id AND p.status = 'reserved') AS plots_reserved,
