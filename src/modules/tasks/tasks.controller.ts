@@ -69,6 +69,10 @@ export class TasksController {
   @Delete(':id') @Can('tasks', 'edit')
   remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.remove(id, u); }
 
+  /** Archive a finished task now. (Finished tasks also move to the Archive by themselves 7 days later; each task carries `archived`.) */
+  @Post(':id/archive') @Can('tasks', 'edit')
+  archive(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.archive(id, u); }
+
   @Post(':id/restore') @Can('tasks', 'edit')
   restore(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.restore(id, u); }
 

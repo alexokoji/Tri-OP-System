@@ -28,9 +28,9 @@ function cxAppointments() {
     { cls: 'dark', ic: 'x', title: 'Cancelled or missed', value: all.filter(a => ['cancelled', 'no_show'].includes(a.status)).length, delta: monthDelta(all.filter(a => ['cancelled', 'no_show'].includes(a.status)), a => a.date, { lower: true }), sub: all.filter(a => a.status === 'no_show').length + ' did not come' }
   ]);
   const seg = sgFilter('appts', 'st', ['Booked', 'Confirmed', 'Held', 'Cancelled', 'No-show'].map(k => [k, k, all.filter(a => a.stLabel === k).length]), 'All appointments');
-  const ev = all.filter(a => a.status !== 'cancelled').map(a => ({ d: a.date, t: a.time + ' ' + a.who, cls: apptLive(a) ? (a.status === 'confirmed' ? '' : 'w') : 'i', act: 'appt.open', id: a.id }));
+  const ev = all.filter(a => a.status !== 'cancelled').map(a => ({ d: a.date, t: a.time + ' ' + a.who, cls: apptLive(a) ? (a.status === 'confirmed' ? '' : 'w') : 'i', act: 'appt.open', id: a.id, time: a.time, title: a.who, sub: [a.purpose || a.title, a.hostName ? 'With ' + a.hostName : ''].filter(Boolean).join(' · ') }));
   const hosts = [...new Set(all.map(a => a.hostName).filter(Boolean))].sort();
-  const side = `<div class="stack">${card('Calendar', calendarHtml('apptcal', ev), { ic: 'calendar', acts: '<span class="muted small">Dark: confirmed · Orange: awaiting · Light: past</span>' })}`
+  const side = `<div class="stack">${card('Calendar', calendarHtml('apptcal', ev, { add: { act: 'appt.new', label: 'Book an appointment', can: apptW() } }), { ic: 'calendar', acts: '<span class="muted small">Dark: confirmed · Orange: awaiting · Light: past</span>' })}`
     + card('My next appointments', mine.length ? mine.map(a => lrow({ av: a.who, title: esc(a.who), sub: esc(a.purpose || a.title), time: fmtDate(a.date) + ' ' + a.time, act: 'appt.open', data: `data-id="${a.id}"` })).join('') : emptyState('Nothing coming up for you.', 'calendar'), { ic: 'clock' }) + '</div>';
   const main = tableV({ kinds: ['list', 'kanban'], kanban: { items: DB.q('appointments'), cols: ['Booked', 'Confirmed', 'Held', 'Cancelled', 'No-show'].map(k => [k, k, k === 'Held' ? 'check' : k === 'Cancelled' || k === 'No-show' ? 'x' : 'calendar']), of: a => a.stLabel, open: a => vwOpen('openAppt', a.id),
     card: a => ({ top: `<span class="tag">${esc(fmtDate(a.date))} · ${esc(a.time || '')}</span>`, title: a.who || 'Client', sub: esc(a.hostName ? 'With ' + a.hostName : ''), meta: `<span class="small muted">${esc(APPT_MODE[a.mode] || '')}</span>` }) } }, { id: 'appts', title: 'Appointments', rows: () => DB.q('appointments'), sort: { k: 'when', dir: -1 }, onRow: a => openAppt(a.id), empty: 'No appointments yet. Press Book Appointment to set one.',
@@ -51,7 +51,7 @@ ACT['appt.new'] = async el => {
   const client = el?.dataset?.client, lead = el?.dataset?.lead; const preset = client ? 'c:' + client : lead ? 'l:' + lead : '';
   const people = [['v:', 'Someone who is not a client yet (fill in below)']].concat(DB.q('clients').map(c => ['c:' + c.id, 'Client · ' + c.name]), DB.q('leads').filter(l => !['Won', 'Lost'].includes(l.stage)).map(l => ['l:' + l.id, 'Lead · ' + l.name]));
   const staff = coUsers().filter(u => !u.off).map(u => [u.id, u.name + (u.dept ? ' · ' + u.dept : '')]);
-  openForm({ title: 'Book Appointment', wide: true, vals: { who: preset || 'v:', mins: '30', mode: 'in_person', time: '10:00', host: '' }, submit: 'Book appointment', fields: [
+  openForm({ title: 'Book Appointment', wide: true, vals: { who: preset || 'v:', mins: '30', mode: 'in_person', time: '10:00', host: '', date: el?.dataset?.date || '' }, submit: 'Book appointment', fields: [
     { n: 'who', l: 'Who is coming', t: 'select', req: true, blank: false, o: people },
     { n: 'vname', l: 'Visitor name (if not a client)', half: true }, { n: 'vphone', l: 'Visitor phone', half: true, t: 'tel' },
     { n: 'vemail', l: 'Visitor email', t: 'email' },

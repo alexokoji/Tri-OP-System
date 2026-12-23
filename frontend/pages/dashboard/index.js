@@ -18,7 +18,7 @@ const DASH_TABS = () => { const r = me().role; const t = []; if (['groupexec', '
 
 PAGES.dashboard = (parts) => {
   const tabsL = DASH_TABS(); const cur = parts[0] && tabsL.find(t => t.k === parts[0]) ? parts[0] : tabsL[0].k; const u = me();
-  const hello = `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(u.name.split(' ')[0])}`; const title = cur === 'exec' ? hello : cur === 'dept' ? `Managing${pi('users')}your team and work` : `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(u.name.split(' ')[0])}`;
+  const hello = `Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(u.name.split(' ')[0])}`; const title = hello;
   const acts = (cur === 'exec' && u.role !== 'superadmin' ? dashPeriodPicker() : '') + `<a class="iconbtn" href="#/profile" aria-label="Settings">${icon('settings')}</a>${approvalCount() ? `<a class="btn primary" href="#/approvals">${icon('shield', 'sm')} ${approvalCount()} waiting for you</a>` : (can('fin.confirm') ? `<a class="btn primary" href="#/finance/confirm">${icon('check', 'sm')} Confirm payments</a>` : `<a class="btn primary" href="#/mywork">${icon('check', 'sm')} Open my work</a>`)}`;
   return pageHead({ title, sub: (cur === 'dept' ? esc(company().name) + ' · ' : 'Your organisation at a glance · ') + fiscalYear().label + ' · ' + fmtDate(today()), acts }) + (tabsL.length > 1 ? tabs('dashboard', tabsL, cur) : '') + (cur === 'exec' ? (u.role === 'superadmin' ? dashSystem() : dashExec()) : cur === 'dept' ? dashDept() : dashMe());
 };

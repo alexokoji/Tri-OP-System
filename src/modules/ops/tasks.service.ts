@@ -168,7 +168,7 @@ export class TasksService implements OnModuleInit {
         if (subs!.n > 0) throw new ConflictException(`Finish or cancel the ${subs!.n} open subtask(s) first`);
       }
       set('status', patch.status);
-      sets.push(patch.status === 'done' ? 'completed_at = now()' : 'completed_at = NULL');
+      sets.push(patch.status === 'done' ? 'completed_at = now(), archived_at = NULL' : 'completed_at = NULL, archived_at = NULL');
     }
     if (!sets.length) return before;
     const after = await this.db.one(`UPDATE tasks SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
@@ -350,6 +350,15 @@ export class TasksService implements OnModuleInit {
     return { where: w.join(' AND '), params: p };
   }
 
+  /** Moves a finished task to the Archive now, instead of waiting for it to age there (7 days after it was finished). Reopening the task brings it back. */
+  async archive(id: string, user: AuthUser) {
+    const t = await this.requireTask(user, id);
+    if (t.status !== 'done') throw new ConflictException('Only a finished task can be archived');
+    await this.db.query(`UPDATE tasks SET archived_at = now() WHERE id = $1`, [id]);
+    await this.log(id, t.project_id, user.id, 'archived');
+    return { archived: true };
+  }
+
   /** A saved view's filters are applied first; explicit query parameters override them. */
   async resolveFilters(user: AuthUser, q: Record<string, any>) {
     if (!q.view_id) return q;
@@ -359,7 +368,8 @@ export class TasksService implements OnModuleInit {
   }
 
   private static SELECT = `t.id, t.title, t.status, t.priority, t.due_at, t.start_date, t.assignee_id, t.project_id, t.milestone_id, t.parent_task_id, t.estimated_minutes, t.sort_order,
-      t.linked_type, t.linked_id, t.escalation_level, t.created_at, t.completed_at, a.full_name AS assignee_name, pr.code AS project_code, pr.name AS project_name,
+      t.linked_type, t.linked_id, t.escalation_level, t.created_at, t.completed_at, t.archived_at,
+      (t.status = 'done' AND (t.archived_at IS NOT NULL OR t.completed_at < now() - interval '7 days')) AS archived, a.full_name AS assignee_name, pr.code AS project_code, pr.name AS project_name,
       t.created_by, t.recurring_rule_id, (SELECT rr.recurrence->>'freq' FROM recurring_rules rr WHERE rr.id = t.recurring_rule_id) AS recur_freq,
       (SELECT rr.next_run_at FROM recurring_rules rr WHERE rr.id = t.recurring_rule_id AND rr.active) AS recur_next,
       coalesce((SELECT array_agg(f.user_id) FROM task_followers f WHERE f.task_id = t.id), '{}') AS follower_ids,

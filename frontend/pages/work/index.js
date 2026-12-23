@@ -18,8 +18,9 @@ const wkDue = (d, late) => d ? `<span class="wk-due ${late ? 'late' : ''}">${ico
 const wkPill = (v, max, warn) => `<div class="wk-pbar ${warn ? 'warn' : ''}" role="img" aria-label="${pct(v, max)} percent"><i style="width:${max ? Math.max(8, Math.min(100, pct(v, max))) : 0}%"></i></div>`;
 const wkNote = (ic, text) => `<div class="wk-note">${icon(ic)}<span>${text}</span></div>`;
 const wkEmpty = (ic, title, line) => `<div class="wk-empty"><span class="ci">${icon(ic)}</span><b>${esc(title)}</b>${line ? `<span>${esc(line)}</span>` : ''}</div>`;
-function visibleTasks() { return DB.q('tasks'); }   // the server returns only the tasks this person may see
-const taskRow = t => ({ ...t, projectName: DB.get('projects', t.project)?.name || '—', assigneeName: userName(t.assignee), overdue: t.status !== 'done' && t.due && t.due < today() });
+function visibleTasks() { return DB.q('tasks'); }
+const liveTasks = () => visibleTasks().filter(t => !t.archived);   // finished tasks leave the working views after a week (or when archived) and live in the Archive   // the server returns only the tasks this person may see
+const taskRow = t => ({ ...t, projectName: DB.get('projects', t.project)?.name || '—', assigneeName: userName(t.assignee), overdue: t.status !== 'done' && t.due && t.due < today(), doneCls: t.status === 'done' ? 'wk-done' : '' });
 
 PAGES.work = (parts, q) => {
   const tab = parts[0] || 'tasks'; if (tab === 'project') return projectPage(parts[1]);

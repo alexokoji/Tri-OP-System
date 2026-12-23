@@ -67,6 +67,7 @@ describe('Tri-Pay end to end, against a stand-in that follows the developer\'s d
     expect((await post({ 'x-tripay-timestamp': ts, 'x-tripay-signature': sign(ts, raw, 'wrong-secret-wrong-secret') })).status).toBe(401);
     const old = String(Math.floor(Date.now() / 1000) - 600); expect((await post({ 'x-tripay-timestamp': old, 'x-tripay-signature': sign(old, raw) })).status).toBe(401);
     expect((await post({ 'x-tripay-timestamp': ts })).status).toBe(401);
+    expect((await c.post(ADMIN, '/integrations/tripay/settings/test')).body.inbound.last_rejected.reason).toContain('without the x-tripay');   // the console says why events were turned away
     const ok = await post({ 'x-tripay-timestamp': ts, 'x-tripay-signature': sign(ts, raw) });
     expect(ok.status).toBe(200); expect(ok.body).toMatchObject({ status: 'processed', type: 'realtor.registered' });
     expect((await post({ 'x-tripay-timestamp': ts, 'x-tripay-signature': sign(ts, raw) })).body.status).toBe('duplicate');                       // a retry of the same event_id

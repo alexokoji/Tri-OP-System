@@ -10,7 +10,7 @@ import { Can, CurrentUser, NoTx, Public } from '../../platform/auth/decorators';
 import { MockTriPayClient } from '../../platform/outbox/outbox.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { TriPayIngestService } from './tripay.service';
-import { TriPaySettingsService } from './tripay-settings.service';
+import { TriPaySettingsService, triPayDiag } from './tripay-settings.service';
 import { ReferralService } from '../../modules/workspace/referral.service';
 
 export function signTriPay(ts: string, rawBody: string) {
@@ -45,10 +45,11 @@ export class TriPayController {
   @Public() @Post('tripay/webhooks') @HttpCode(200)
   async webhook(@Req() req: any, @Headers('x-tripay-timestamp') ts: string, @Headers('x-tripay-signature') sig: string) {
     const raw: string = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
-    if (!ts || !sig) throw new UnauthorizedException('Missing signature headers');
-    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new UnauthorizedException('Timestamp outside the allowed window');
+    const reject = (reason: string, plain: string) => { triPayDiag.lastRejected = { at: new Date().toISOString(), reason: plain }; throw new UnauthorizedException(reason); };
+    if (!ts || !sig) reject('Missing signature headers', 'An event arrived without the x-tripay-timestamp and x-tripay-signature headers.');
+    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) reject('Timestamp outside the allowed window', 'An event arrived with a timestamp more than 5 minutes away from now (the clocks differ, or it is an old event sent again).');
     const expected = Buffer.from(signTriPay(ts, raw), 'hex'), given = Buffer.from(sig, 'hex');
-    if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw new UnauthorizedException('Bad signature');
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) reject('Bad signature', 'An event arrived with a signature that does not match. Tri-Pay and Tri-OP are not using the same webhook secret: make a new one here and give it to Tri-Pay.');
     return this.ingest.ingest(req.body);
   }
 

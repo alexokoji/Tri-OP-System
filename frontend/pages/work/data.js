@@ -21,7 +21,7 @@ function mapTask(t) {
     est: t.estimated_minutes != null ? toHours(t.estimated_minutes) : '', followers: t.follower_ids || [], deps: t.depends_on_ids || [],
     link: t.linked_type ? { type: t.linked_type, id: t.linked_id } : null, recur: t.recur_freq ? { freq: t.recur_freq, next: day(t.recur_next), rule: t.recurring_rule_id } : null,
     auto: t.recurring_rule_id ? 'schedule' : (!t.created_by ? 'system' : ''), checklistKind: /^\[Onboarding\]/.test(t.title) ? 'onboarding' : /^\[Offboarding\]/.test(t.title) ? 'offboarding' : '',
-    cby: t.created_by || '', created: ms(t.created_at), doneAt: ms(t.completed_at), nSub: t.subtasks || 0, nCheck: t.checklist_total || 0, esc: t.escalation_level || 0,
+    cby: t.created_by || '', created: ms(t.created_at), doneAt: ms(t.completed_at), archived: !!t.archived, nSub: t.subtasks || 0, nCheck: t.checklist_total || 0, esc: t.escalation_level || 0,
   };
 }
 /* Cancelled tasks are left out: the screens treat every task that is not done as open. */

@@ -490,3 +490,15 @@ svg.line{width:100%;height:150px}
 .mtest{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;margin-bottom:8px;background:var(--surface-2)}.mtest.ok{color:var(--forest)}.mtest.bad{color:var(--bad,#b3261e);background:var(--bad-bg,#fdecea)}.mtest span{min-width:0;overflow-wrap:anywhere}
 @media (max-width:1100px){.mailapp{grid-template-columns:210px minmax(0,1fr)}.mailapp .mread{display:none}.mailapp.has-sel .mlist{display:none}.mailapp.has-sel .mread{display:flex;grid-column:2}.mailapp .mback{display:inline-flex}}
 @media (max-width:700px){.mailapp{grid-template-columns:minmax(0,1fr);height:auto;min-height:0}.mailapp .mfold{border-right:0;border-bottom:1px solid var(--line)}.mailapp .mfold nav{flex-direction:row;flex-wrap:wrap}.mailapp .mlist{border-right:0;max-height:70vh}.mailapp.has-sel .mfold{display:none}.mailapp.has-sel .mread{grid-column:1}.mc .mrow{flex-direction:column;align-items:stretch;gap:2px}.mc .mrow label{width:auto}}
+
+/* Calendar: click a day */
+.cal .d.clk,.d.clk{cursor:pointer}.d.clk:hover{background:var(--surface-2)}
+.cal-day{display:flex;flex-direction:column;gap:6px}
+.cal-it{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.cal-it[data-act]{cursor:pointer}.cal-it[data-act]:hover{background:var(--surface-2)}
+.cal-it>i{width:8px;align-self:stretch;border-radius:6px;background:var(--forest);flex:none}.cal-it.w>i{background:#e08a00}.cal-it.i>i{background:var(--line-strong)}
+.cal-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.cal-tx b{font-weight:600;overflow-wrap:anywhere}.cal-tx span{overflow-wrap:anywhere}
+.cal-tm{white-space:nowrap}.cal-go{color:var(--muted);display:inline-flex}
+
+/* Finished tasks are greyed out */
+.wk-done{opacity:.55}.wk-done b,.wk-done .cal-tx b{text-decoration:line-through}.wk-done .spill,.wk-done .pill{filter:grayscale(1)}

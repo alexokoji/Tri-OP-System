@@ -145,7 +145,8 @@ function buildHero(mod) {
   if (cur && ROUTE.parts.length <= 2) {
     const c = cur.cloneNode(true); c.querySelectorAll('.n, svg').forEach(x => x.remove()); const name = c.textContent.trim();
     const was = (ph.querySelector('h1')?.textContent || '').trim();
-    if (name && name.toLowerCase() !== was.toLowerCase()) { title = esc(name); kick = [nav ? nav.l : '', cur.dataset.g || ''].filter(Boolean).join(' · ') || kick; }
+    if (mod === 'dashboard') { if (name) kick = name; }   /* the dashboard keeps its greeting (Good evening, Alex) as the title; the tab name goes above it */
+    else if (name && name.toLowerCase() !== was.toLowerCase()) { title = esc(name); kick = [nav ? nav.l : '', cur.dataset.g || ''].filter(Boolean).join(' · ') || kick; }
   }
   const sub = ph.querySelector('.sub')?.innerHTML || '', acts = ph.querySelector('.acts');
   const deep = ROUTE.parts.length >= 3, pic = heroBanner(mod);

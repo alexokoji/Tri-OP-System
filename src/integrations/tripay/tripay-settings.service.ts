@@ -5,6 +5,9 @@ import { decryptJson, encryptJson } from '../../common/crypto';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 
+/** The last event from Tri-Pay that was turned away before it could be stored (wrong signature, old time, missing headers), so the connection test can say why events do not arrive. Kept in memory. */
+export const triPayDiag: { lastRejected: { at: string; reason: string } | null } = { lastRejected: null };
+
 export interface TriPaySettingsInput { base_url?: string; referral_url?: string; checkout_url?: string; api_key?: string; clear_api_key?: boolean; webhook_secret?: string; generate_webhook_secret?: boolean }
 
 const cleanUrl = (v: string | undefined, label: string) => {
@@ -104,6 +107,9 @@ export class TriPaySettingsService implements OnApplicationBootstrap {
     out.events_waiting = Number(q?.waiting ?? 0); out.events_failed = Number(q?.failed ?? 0);
     const f: any = await this.db.one(`SELECT last_error FROM outbox WHERE last_error IS NOT NULL ORDER BY id DESC LIMIT 1`);
     out.last_failure = f?.last_error ?? null;
+    const inb: any = await this.db.one(`SELECT count(*)::int AS n, count(*) FILTER (WHERE status = 'failed')::int AS failed, max(received_at) AS at FROM inbound_events WHERE source = 'tripay'`);
+    const bad: any = await this.db.one(`SELECT error FROM inbound_events WHERE source = 'tripay' AND status = 'failed' ORDER BY id DESC LIMIT 1`);
+    out.inbound = { received: Number(inb?.n ?? 0), failed: Number(inb?.failed ?? 0), last_at: inb?.at ?? null, last_failure: bad?.error ?? null, last_rejected: triPayDiag.lastRejected };
     return out;
   }
 
