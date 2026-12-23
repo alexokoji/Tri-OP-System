@@ -111,3 +111,20 @@ describe('Sending a sale to Tri-Pay: the referral', () => {
     } finally { await c.app.close(); }
   });
 });
+
+describe('Sending a sale to Tri-Pay: walk-in client with no referral', () => {
+  it('goes through with a blank referral, and Tri-Pay reads referral as null', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const lead = (await c.post(ADMIN, '/leads', { name: 'Walk In', phone: '08055550041' })).body;
+      const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+      expect(r.status).toBe(201);
+      const sub = await (c.http as any).get('/api/v1/subscriptions/' + r.body.subscription_id).set('authorization', `Bearer ${key}`);
+      expect(sub.status).toBe(200); expect(sub.body.data.referral).toBeNull();
+      expect((await (c.http as any).post('/api/v1/purchases').set('authorization', `Bearer ${key}`).send({ inspection_code: r.body.inspection_code, plots: [{ plot_id: plots[0].id }] })).status).toBe(201);
+    } finally { await c.app.close(); }
+  });
+});
