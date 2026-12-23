@@ -124,6 +124,7 @@ describe('Sending a sale to Tri-Pay: walk-in client with no referral', () => {
       expect(r.status).toBe(201);
       const sub = await (c.http as any).get('/api/v1/subscriptions/' + r.body.subscription_id).set('authorization', `Bearer ${key}`);
       expect(sub.status).toBe(200); expect(sub.body.data.referral).toBeNull();
+      expect(sub.body.data.form.extra).toMatchObject({ plots_quantity: 1, currency: 'NGN', referred: 'no', plot_1_id: plots[0].id, plot_1_number: plots[0].plot_number, plot_1_price_kobo: Number(plots[0].price_kobo), plots_total_kobo: Number(plots[0].price_kobo) });
       expect((await (c.http as any).post('/api/v1/purchases').set('authorization', `Bearer ${key}`).send({ inspection_code: r.body.inspection_code, plots: [{ plot_id: plots[0].id }] })).status).toBe(201);
     } finally { await c.app.close(); }
   });

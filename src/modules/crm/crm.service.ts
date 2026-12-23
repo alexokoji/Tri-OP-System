@@ -184,6 +184,17 @@ export class CrmService {
     if (lead) {
       await this.db.query(`UPDATE leads SET client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
     }
+    // Exactly what the website form stores: the chosen plots, their prices as they stand now, the total, and whether the client was referred. Tri-Pay's checkout reads these from the form.
+    const found: any[] = await this.db.rows(`SELECT p.id, p.plot_number, b.name AS block, p.size_sqm::float AS size_sqm, p.price_kobo FROM plots p LEFT JOIN phases_blocks b ON b.id = p.block_id WHERE p.id = ANY($1::uuid[])`, [plotIds]);
+    const chosen = plotIds.map((pid) => found.find((r) => r.id === pid)).filter(Boolean);
+    const cur: any = (await this.db.one(`SELECT profile FROM clients WHERE id = $1`, [client.id]))?.profile ?? {};
+    const extra: Record<string, any> = { ...(cur.website_form?.extra ?? {}) };
+    for (const k of Object.keys(extra)) if (/^plot_\d+_(id|number|block|size_sqm|price_kobo)$/.test(k) || ['plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k)) delete extra[k];
+    chosen.forEach((pl, i) => { const n = i + 1; extra[`plot_${n}_id`] = pl.id; extra[`plot_${n}_number`] = pl.plot_number; extra[`plot_${n}_block`] = pl.block ?? null; extra[`plot_${n}_size_sqm`] = pl.size_sqm; extra[`plot_${n}_price_kobo`] = Number(pl.price_kobo); });
+    extra.plots_total_kobo = chosen.reduce((t, pl) => t + Number(pl.price_kobo), 0); extra.plots_quantity = chosen.length; extra.currency = 'NGN';
+    const refCode = typeof cur.referral === 'object' ? cur.referral?.code : null;
+    extra.referred = refCode ? 'yes' : 'no'; if (refCode) extra.referral_code = String(refCode).toUpperCase();
+    await this.db.query(`UPDATE clients SET profile = $2::jsonb WHERE id = $1`, [client.id, JSON.stringify({ ...cur, website_form: { ...(cur.website_form ?? {}), extra } })]);
     await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null } });
     const checkout_url = `${base.replace(/[?&]$/, '')}${base.includes('?') ? '&' : '?'}id=${sub.id}`;
     return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, plots: plotIds.length };
