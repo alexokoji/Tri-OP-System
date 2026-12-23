@@ -97,6 +97,7 @@ function placeHeader(mod) {
   if (typeof buildSide === 'function') buildSide(mod);
   if (ph && typeof buildHero === 'function') buildHero(mod);
   if (typeof placeInsights === 'function') placeInsights();
+  if (typeof tidyBars === 'function') tidyBars();
 }
 /* Reloads anything that was invalidated, then draws again. */
 async function refresh() { const mod = ROUTE.parts[0] || ''; await DB.ensure(routeNeeds(mod, ROUTE.parts.slice(1), ROUTE.q)); render(); }
@@ -107,9 +108,9 @@ function chatUnread() { return SHELLC.chat; }
 function shell(content, mod) {
   const u = me(); const cos = DB.q('companies');
   if (typeof loadMyPic === 'function') loadMyPic();
-  return `<div class="app2${SIDE.cache[mod] ? ' has-side' : ''}${SIDE.cache[mod] && SIDE.closed ? ' side-closed' : ''}">${railHtml(mod)}${SIDE.cache[mod] || '<aside class="side2 hide" id="side2"></aside>'}<button type="button" class="s2open" data-act="nav.side.open" aria-label="Show sections" title="Show sections">${icon('menu')}</button>
+  return `<div class="app2${SIDE.cache[mod] ? ' has-side' : ''}${SIDE.cache[mod] && SIDE.closed ? ' side-closed' : ''}">${railHtml(mod)}${SIDE.cache[mod] || '<aside class="side2 hide" id="side2"></aside>'}<div class="s2scrim" data-act="nav.side.close"></div><button type="button" class="s2open" data-act="nav.side.open" aria-label="Show sections" title="Show sections">${icon('menu')}</button>
   <main class="main${mod === 'home' ? ' is-home' : ''}" id="main"><div class="topbar">${['dashboard', 'home'].includes(mod) && ROUTE.parts.length < 2 ? '' : `<button class="backbtn" data-act="back" aria-label="Back to the previous page">${icon('chevl')}<span>Back</span></button>`}${cos.length > 1 ? `<label class="chip co">${icon('building', 'sm')}<select id="cosw" aria-label="Company">${opts(cos.map(c => [c.id, c.name]), CO)}</select></label>` : `<span class="chip co">${icon('building', 'sm')}${esc(company().name)}${icon('chevd', 'sm')}</span>`}
-  <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="Search Tri-OP…" autocomplete="off" aria-label="Global search"><kbd class="kbd">${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
+  <div class="search"><label class="chip">${icon('search', 'sm')}<input id="gsearch" type="search" placeholder="${window.innerWidth <= 560 ? 'Search…' : 'Search Tri-OP…'}" autocomplete="off" aria-label="Global search"><kbd class="kbd">${/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd></label><div class="sresults hide" id="sres"></div></div><span class="sp"></span>
   ${readOnlyUser() ? '' : `<button class="btn primary" data-act="quick">${icon('plus', 'sm')}<span class="qlbl"> Create</span>${icon('chevd', 'sm')}</button>`}
   <button class="iconbtn" data-act="bell" aria-label="Notifications">${icon('bell')}${SHELLC.unread ? '<span class="dot"></span>' : ''}</button>
   <button class="iconbtn" data-act="help" aria-label="Help" title="Help">${icon('help')}</button>
@@ -117,14 +118,11 @@ function shell(content, mod) {
 }
 function renderBadge() { if (SESS.uid && me()) render(); }
 
-/* The top bar stays at the top while the page scrolls. It gets a soft edge once the page has moved, and on a phone its search row tucks away when scrolling down and returns when scrolling up. */
+/* The top bar stays at the top while the page scrolls. It gets a soft edge once the page has moved, and on a phone it is one fixed row (search, Create, bell, profile) that never changes height, so nothing jumps while scrolling. */
 (function () {
-  let last = 0;
   window.addEventListener('scroll', () => {
     const t = document.querySelector('.topbar'); if (!t) return; const y = window.scrollY;
     t.classList.toggle('scrolled', y > 6);
-    if (y > 90 && y > last + 4) t.classList.add('search-away'); else if (y < last - 4 || y <= 90) t.classList.remove('search-away');
-    last = y;
   }, { passive: true });
 })();
 

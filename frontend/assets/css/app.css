@@ -513,3 +513,4 @@ svg.line{width:100%;height:150px}
 .wk-tog i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
 .wk-tog.on{border-color:var(--forest)}.wk-tog.on i{background:var(--forest)}.wk-tog.on i::after{transform:translateX(12px)}
 @media (max-width:700px){.pg-work .wk-toolbar .sp{display:none}.pg-work .wk-toolbar .wk-note{flex-basis:100%;text-align:left}}
+.wk-toolbar > .small,.wk-toolbar > p,.wk-toolbar > .hint,.wk-toolbar > .sg-hint{order:5;flex:1 1 100%;margin:0}

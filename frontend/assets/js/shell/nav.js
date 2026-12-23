@@ -127,9 +127,30 @@ function buildSide(mod) {
   side.outerHTML = links ? sideHtml(mod, links) : `<aside class="side2 hide" id="side2"></aside>`;
   app.classList.toggle('has-side', !!links); app.classList.toggle('side-closed', !!links && SIDE.closed);
   const on = $('#side2 .s2i.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+  buildSecBar(mod, !!links);
 }
-ACT['nav.side'] = () => { SIDE.closed = !SIDE.closed; try { localStorage.setItem('triop.side', SIDE.closed ? '0' : '1'); } catch (e) { } $('.app2')?.classList.toggle('side-closed', SIDE.closed); };
-ACT['nav.side.open'] = () => ACT['nav.side']();
+/* On a phone the sections open from a bar under the top bar: it names where you are, and opens the same sidebar as a drawer. */
+function buildSecBar(mod, has) {
+  document.querySelectorAll('.secbar').forEach(x => x.remove());
+  const app = $('.app2'); app && app.classList.remove('side-open');
+  const tb = document.querySelector('#main .topbar'); if (!has || !tb) return;
+  const n = NAV.find(x => x.k === mod); const cur = document.querySelector('#side2 .s2i.on');
+  const c = cur ? cur.cloneNode(true) : null; if (c) c.querySelectorAll('.n, svg').forEach(x => x.remove());
+  const name = c ? c.textContent.trim() : '';
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'secbar'; b.dataset.act = 'nav.side.open'; b.setAttribute('aria-label', 'Choose a section');
+  b.innerHTML = `<span class="sb-ic">${icon(n ? n.ic : 'menu', 'sm')}</span><span class="sb-t"><small>${esc(n ? n.l : '')}</small><b>${esc(name || 'Sections')}</b></span><span class="sb-go">Sections ${icon('menu', 'sm')}</span>`;
+  tb.after(b);
+}
+const isPhone = () => window.innerWidth <= 860;
+ACT['nav.side'] = () => {
+  if (isPhone()) { $('.app2')?.classList.toggle('side-open'); return; }
+  SIDE.closed = !SIDE.closed; try { localStorage.setItem('triop.side', SIDE.closed ? '0' : '1'); } catch (e) { } $('.app2')?.classList.toggle('side-closed', SIDE.closed);
+};
+ACT['nav.side.open'] = () => { if (isPhone()) $('.app2')?.classList.add('side-open'); else if (SIDE.closed) ACT['nav.side'](); };
+ACT['nav.side.close'] = () => $('.app2')?.classList.remove('side-open');
+/* Choosing a section (or pressing Escape) closes the drawer on a phone. */
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#side2 a')) $('.app2')?.classList.remove('side-open'); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.app2')?.classList.remove('side-open'); });
 
 /* ---------- the banner at the top of a module ---------- */
 const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', realtors: 'Sales', cx: 'Sales', finance: 'Money', accounting: 'Money', hr: 'People', performance: 'People', learning: 'People', work: 'Work', mail: 'Work', library: 'Work', forms: 'Work', reports: 'Work', chat: 'Work', approvals: 'System', admin: 'System' };
@@ -170,6 +191,18 @@ ACT['hero.upload'] = async el => {
 };
 ACT['hero.reset'] = el => { const mod = el.dataset.mod; closeAllOverlays(); apiAct(async () => { const r = await API.put('/ui/banners/' + mod, { file_ref: null }); SESS.banners = r.banners; render(); }, { ok: 'Standard picture restored' }); };
 
+/* The filter row (status tabs) and the List / Kanban switcher are written as two rows; they belong on one, with the switcher at the right. */
+function tidyBars() {
+  document.querySelectorAll('#main .sg-bar').forEach(bar => {
+    let vw = null, el = bar.nextElementSibling;   /* the switcher is in the next block, or first inside it; a one-line hint may sit between */
+    for (let i = 0; i < 3 && el && !vw; i++, el = el.nextElementSibling) vw = el.classList.contains('vw') ? el : el.firstElementChild && el.firstElementChild.classList.contains('vw') ? el.firstElementChild : null;
+    if (!vw) return;
+    if (bar.querySelectorAll(':scope > .seg, :scope > [role="tablist"]').length >= 2) return;   /* already two switchers: a third would not fit on the row */
+    const vb = [...vw.children].find(c => c.classList.contains('vw-bar')); if (!vb) return;
+    while (vb.firstChild) { const c = vb.firstChild; if (c.classList && c.classList.contains('sp')) { c.remove(); continue; } bar.appendChild(c); }
+    vb.remove(); bar.classList.add('wk-toolbar');
+  });
+}
 /* The chart row is written next to the tabs; when the page has a row of figure tiles below them, the charts belong under that row. */
 function placeInsights() {
   const ins = document.querySelector('#main .ins'); if (!ins) return;

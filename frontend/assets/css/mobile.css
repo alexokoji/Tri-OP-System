@@ -1,0 +1,109 @@
+/* ---------- Phones and small tablets (860px and narrower) ----------
+   One top row that never changes height, a bar under it that opens the module's sections as a drawer,
+   and a rule that nothing on the page may be wider than the screen. Loaded last so it wins. */
+@media(max-width:860px){
+  html,body{overflow-x:clip;max-width:100%}
+  .app2{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .app2 > .main{padding:0 14px 20px;min-height:0;overflow-x:clip}
+
+  /* the top row: [back] search [Create] [bell] [profile] */
+  .app2 .topbar,.topbar{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:0 -14px 10px;padding:max(8px,env(safe-area-inset-top)) 14px 8px;height:auto;min-height:56px}
+  .topbar .chip.co,.topbar .iconbtn[data-act="help"],.topbar .sp,.topbar .kbd,.topbar .usrbtn .wt,.topbar .usrbtn > svg{display:none!important}
+  .topbar .backbtn{flex:none;width:40px;height:40px}
+  .topbar .search{order:0;flex:1 1 0;min-width:0;max-width:none}
+  .topbar .search .chip{height:40px;width:100%;min-width:0;padding:0 12px}
+  .topbar .search input{font-size:16px;min-width:0}   /* 16px stops the phone from zooming the page when the box is tapped */
+  .topbar .btn.primary,.app2 .topbar .btn.primary{width:40px;height:40px;padding:0;justify-content:center;flex:none}
+  .topbar .btn.primary .qlbl,.topbar .btn.primary svg:last-child{display:none}
+  .topbar .iconbtn{width:40px;height:40px;flex:none}
+  .topbar .usrbtn{flex:none}
+  .topbar::before{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--frame,var(--page-a))!important}
+  .topbar .search,.topbar .search:focus-within,.topbar .search .chip,.topbar .search .chip:focus-within{transform:none!important;animation:none!important}   /* no lift on focus: it moved the page while typing */
+  .sresults{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 62px);max-height:calc(100dvh - 160px)}
+
+  /* the sections bar under the top row */
+  .secbar{display:flex;align-items:center;gap:12px;width:100%;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+  .secbar .sb-ic{width:34px;height:34px;border-radius:11px;background:var(--forest,#008C38);color:#fff;display:grid;place-items:center;flex:none}
+  .secbar .sb-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+  .secbar .sb-t small{font-size:11.5px;color:var(--muted)}
+  .secbar .sb-t b{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .secbar .sb-go{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--forest,#008C38);flex:none}
+  .secbar .sb-go svg{stroke:currentColor}
+  .app2:not(.has-side) .secbar{display:none}
+
+  /* the sections sidebar becomes a drawer from the left */
+  .app2.has-side .side2,.app2.has-side.side-closed .side2{display:flex!important;position:fixed;left:0;top:0;bottom:0;width:min(86vw,330px);height:100dvh;opacity:1;overflow:hidden;border:0;border-radius:0 24px 24px 0;z-index:130;transform:translateX(-104%);transition:transform .26s cubic-bezier(.2,.8,.2,1);box-shadow:none;padding-top:env(safe-area-inset-top)}
+  .app2.side-open .side2{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.35)}
+  .s2scrim{display:none;position:fixed;inset:0;z-index:120;background:rgba(0,20,10,.5)}
+  .app2.side-open .s2scrim{display:block}
+  .side2 .s2i{padding:13px 14px;font-size:15px}
+  .s2open,.app2.side-closed .s2open{display:none!important}
+  .app2.side-closed.has-side > .main .topbar{padding-left:14px}
+  .app2.has-side #main .side-moved{display:none}      /* the page's own tab row is replaced by the drawer */
+
+  /* things inside the page must fit */
+  .card,.tile,.hero{max-width:100%}
+  .tblwrap,.scroll-x,.table-wrap,.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .hero-txt{flex:1 1 100%}
+  .hero-acts{justify-content:flex-start}
+  .ttools,.toolbar,.wk-bar,.wk-toolbar,.wk-views{flex-wrap:wrap}
+  .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .seg::-webkit-scrollbar{display:none}
+  .tabs{max-width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs a{flex:none}
+  input,select,textarea{font-size:16px}
+  .ov .box,.modal,.dlg{max-width:100vw}
+}
+@media(max-width:860px){.r2nav .r2i{flex:0 0 calc((100vw - 90px) / 4.5)}.r2l{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media(max-width:860px){.r2nav .r2i{flex:0 0 calc((100vw - 90px) / 4.5)}.r2l{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media(min-width:861px){.s2scrim,.secbar{display:none}}
+@media(max-width:860px){
+  /* figure tiles sit two to a row, so a page is not one long column of cards */
+  .app2 .grid:has(> .tile){grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}
+  .app2 .grid > .tile{padding:14px;min-height:0;height:auto}
+  .app2 .grid > .tile .big{font-size:clamp(22px,7vw,30px)}
+  .app2 .grid > .tile .tsub,.app2 .grid > .tile .delta{font-size:12px}
+  /* on a phone the words wrap instead of being cut off */
+  .app2 .tile .th{flex-wrap:wrap;align-items:flex-start}
+  .app2 .tile .th > span:nth-child(2){white-space:normal;overflow:visible;text-overflow:clip;flex:1 1 60%;line-height:1.25}
+  .app2 .tile .delta{white-space:normal;overflow:visible;text-overflow:clip;align-items:flex-start}
+  .app2 .tile .big{white-space:normal;overflow-wrap:anywhere}
+  .app2 .tile .big small{white-space:normal;overflow:visible}
+  .hero-acts .btn{height:40px;padding:0 14px;font-size:13px}
+  .pg-sales .sg-bar,.wk-toolbar{gap:10px}
+}
+
+/* Tri-Connect on a phone: the conversation fills the screen; the list of channels slides in from the left */
+.cl-toggle{display:none}
+@media(max-width:860px){
+  .app2 .grid:has(> .tile){grid-auto-rows:1fr}
+  .pg-chat .chat,.pg-chat .chat.nothr,.pg-chat .chat:not(.nothr){display:block;height:auto}
+  .pg-chat .cl-toggle{display:inline-grid;flex:none;width:38px;height:38px}
+  .pg-chat .cl{position:fixed;left:0;top:0;bottom:0;width:min(86vw,330px);max-height:none;z-index:130;transform:translateX(-104%);transition:transform .26s cubic-bezier(.2,.8,.2,1);border-radius:0 24px 24px 0;padding-top:max(16px,env(safe-area-inset-top));overflow:auto;background:var(--card)}
+  .pg-chat .chat.cl-open .cl{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.35)}
+  .pg-chat .chat.cl-open::before{content:"";position:fixed;inset:0;z-index:120;background:rgba(0,20,10,.5)}
+  .pg-chat .cm{min-height:0}
+  .pg-chat .cm .msgs{max-height:calc(100dvh - 330px);min-height:240px}
+  .pg-chat .cmh{flex-wrap:wrap;gap:8px}
+  .pg-chat .cmh .chip{display:none}
+  .pg-chat .thr{min-height:0;margin-top:12px}
+}
+
+/* Mail on a phone: folders in one scrolling row, a tidy search box, the list, then the message on its own screen */
+.mailapp .msearch input[type=search]{border:1px solid var(--line-strong,var(--line));background:var(--surface);border-radius:12px;padding:0 12px;height:40px;outline:none;font:inherit;-webkit-appearance:none;appearance:none}
+.mailapp .msearch input[type=search]:focus{border-color:var(--forest);box-shadow:0 0 0 3px rgba(0,61,32,.15)}
+@media(max-width:700px){
+  .mailapp{border-radius:18px}
+  .mailapp .mfold{padding:10px 12px;gap:8px}
+  .mailapp .mfold nav{flex-direction:row;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none;padding-bottom:2px}
+  .mailapp .mfold nav::-webkit-scrollbar{display:none}
+  .mailapp .mf{flex:none;border:1px solid var(--line);background:var(--surface);padding:8px 14px;border-radius:999px;white-space:nowrap}
+  .mailapp .mf.on{background:var(--forest);color:#fff;border-color:var(--forest)}
+  .mailapp .mf.on .mn{background:#fff;color:var(--forest)}
+  .mailapp .mrefresh{margin-top:0}
+  .mailapp .mlist{max-height:none}
+  .mailapp .mbody{min-height:420px}
+}
+.chip input[type=search]{-webkit-appearance:none;appearance:none;border:0!important;background:transparent!important;box-shadow:none!important;outline:none}
+.chip input[type=search]::-webkit-search-decoration,.chip input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
