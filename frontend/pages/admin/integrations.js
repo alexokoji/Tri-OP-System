@@ -150,8 +150,8 @@ ACT['tp.paths'] = async () => { let c; try { c = await API.get('/integrations/tr
     onSubmit: v => { apiAct(() => API.put('/integrations/tripay/pull-paths', { payments: (v.payments || '').trim(), purchases: (v.purchases || '').trim() }), { ok: 'Saved' }); } }); };
 ACT['tp.pull'] = () => apiAct(() => API.post('/integrations/tripay/pull', {}), { render: false }).then(r => {
   if (!r) return; if (!r.ready || r.message) return toast(r.message, 'warn');
-  if (r.errors && r.errors.length) return toast('Tri-Pay answered with a problem: ' + r.errors[0], 'bad');
-  toast('Pulled ' + r.pulled.payments + ' payments and ' + r.pulled.purchases + ' purchases from Tri-Pay. See Finance → Tri-Pay.', 'ok'); DB.invalidate(['tripayPulled']);
+  if (r.errors && r.errors.length) toast('Some lists could not be read: ' + r.errors.slice(0, 2).join(' · '), 'warn');
+  const p = r.pulled; toast('Read from Tri-Pay: ' + p.payments + ' payments, ' + p.purchases + ' purchases, ' + p.checkouts + ' checkouts, ' + p.commissions + ' commissions, ' + p.realtors + ' realtors, ' + p.plans + ' plans. See Finance → Tri-Pay.', 'ok'); DB.invalidate(['tripayPulled']);
 });
 ACT['tp.conn'] = () => apiAct(() => API.post('/integrations/tripay/settings/test', {}), { render: false }).then(r => {
   if (!r) return;

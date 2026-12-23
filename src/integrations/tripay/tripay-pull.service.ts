@@ -3,16 +3,26 @@ import { cfg } from '../../config';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
 
-const RESOURCES = ['payments', 'purchases', 'transactions', 'orders', 'installments', 'subscriptions', 'sales', 'invoices', 'receipts', 'associates', 'realtors', 'clients', 'estates', 'plans', 'plots', 'commissions'];
+const RESOURCES = ['me', 'payments', 'purchases', 'checkouts', 'events', 'transactions', 'orders', 'installments', 'subscriptions', 'sales', 'invoices', 'receipts', 'associates', 'realtors', 'clients', 'estates', 'plans', 'plots', 'commissions'];
 const PREFIXES = ['/api', '/api/v1', '/v1'];
 const PAYMENT_LIKE = ['payments', 'transactions', 'installments', 'receipts'];
 const PURCHASE_LIKE = ['purchases', 'orders', 'subscriptions', 'sales'];
-const AWAITING = /^(pending|awaiting|awaiting_payment|awaiting payment|unpaid|not_paid|initiated|initialized|processing|created|open|due|part|partial|partially_paid|in_progress|waiting)$/;
-const PAID = /^(paid|success|successful|confirmed|completed|complete|settled|approved|fully_paid|sold)$/;
+const AWAITING = /^(pending|pending_confirmation|awaiting|awaiting_payment|awaiting_deposit|unpaid|not_paid|initiated|initialized|processing|created|due|waiting|retrying|queued|upcoming_due)$/;
+const PAID = /^(paid|success|successful|confirmed|completed|complete|settled|fully_paid|sold|delivered)$/;
 const FAILED = /^(failed|rejected|cancelled|canceled|expired|declined|abandoned|void|voided|reversed|refunded)$/;
 
-export type Bucket = 'awaiting' | 'paid' | 'failed' | 'other';
-export const bucketOf = (status: unknown): Bucket => { const s = String(status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_'); return PAID.test(s) ? 'paid' : FAILED.test(s) ? 'failed' : AWAITING.test(s) ? 'awaiting' : 'other'; };
+const PULLS: [string, string][] = [['payment', 'payments'], ['purchase', 'purchases'], ['checkout', 'checkouts'], ['commission', 'commissions'], ['realtor', 'realtors'], ['plan', 'plans'], ['event', 'events']];
+export type Bucket = 'awaiting' | 'in_progress' | 'overdue' | 'paid' | 'failed' | 'other';
+/** Tri-Pay's status word, grouped. Commissions: approved means approved and waiting for payout; paid means paid out. */
+export const bucketOf = (status: unknown, kind = ''): Bucket => {
+  const s = String(status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (s === 'overdue') return 'overdue';
+  if (s === 'in_progress' || s === 'open' || s === 'part_paid' || s === 'partial' || s === 'partially_paid' || s === 'opened' || s === 'plan_chosen' || s === 'deposit_started') return 'in_progress';
+  if (kind === 'commission' && (s === 'approved' || s === 'calculated')) return 'awaiting';
+  if (kind === 'checkout' && s === 'completed') return 'paid';
+  if (s === 'approved') return 'paid';
+  return PAID.test(s) ? 'paid' : FAILED.test(s) ? 'failed' : AWAITING.test(s) ? 'awaiting' : 'other';
+};
 
 const pick = (o: any, keys: string[]) => { for (const k of keys) { const v = o?.[k]; if (v !== undefined && v !== null && v !== '') return v; } return undefined; };
 /** Finds the list inside whatever shape Tri-Pay answers with: a bare array, or { data | results | items | payments | purchases | records: [...] }. */
@@ -25,16 +35,16 @@ export function extractList(body: any): any[] | null {
   return null;
 }
 /** One record from Tri-Pay, read in the common field names. The raw record is always kept too. */
-export function normalize(raw: any) {
-  const id = pick(raw, ['id', 'payment_id', 'purchase_id', 'transaction_id', 'reference', 'ref', 'uuid', 'subscription_id']);
-  const status = pick(raw, ['status', 'payment_status', 'state']);
-  const kobo = pick(raw, ['amount_kobo', 'total_kobo', 'price_kobo', 'paid_kobo']);
+export function normalize(raw: any, kind = '') {
+  const id = kind === 'instalment' ? `${raw?.purchase_id}:${raw?.no}` : pick(raw, ['id', 'payment_id', 'purchase_id', 'plan_ref', 'tripay_realtor_ref', 'transaction_id', 'reference', 'ref', 'uuid', 'subscription_id']);
+  const status = kind === 'realtor' ? (raw?.induction_pending ? 'pending induction' : pick(raw, ['stage'])) : kind === 'plan' ? (raw?.active === false ? 'inactive' : 'active') : pick(raw, ['status', 'delivery_status', 'payment_status', 'state']);
+  const kobo = pick(raw, ['amount_kobo', 'total_kobo', 'price_kobo', 'paid_kobo', 'sales_kobo']);
   const naira = kobo === undefined ? pick(raw, ['amount', 'total', 'price']) : undefined;
   const amount = kobo !== undefined && isFinite(Number(kobo)) ? Math.round(Number(kobo)) : naira !== undefined && isFinite(Number(naira)) ? Math.round(Number(naira) * 100) : null;
-  const ref = pick(raw, ['sale_ref', 'sale_no', 'purchase_ref', 'external_ref', 'order_ref', 'subscription_id', 'reference']);
-  const when = pick(raw, ['paid_at', 'confirmed_at', 'created_at', 'createdAt', 'date', 'timestamp']);
+  const ref = pick(raw, ['sale_ref', 'sale_no', 'purchase_ref', 'external_ref', 'order_ref', 'purchase_id', 'subscription_id', 'reference', 'plan_ref', 'type']);
+  const when = pick(raw, ['paid_at', 'confirmed_at', 'due_date', 'opened_at', 'sent_at', 'calculated_at', 'created_at', 'createdAt', 'date', 'timestamp']);
   const at = when ? new Date(when) : null;
-  return { external_id: id !== undefined ? String(id) : null, status: status !== undefined ? String(status) : null, bucket: bucketOf(status), amount_kobo: amount, ref: ref !== undefined ? String(ref) : null, occurred_at: at && !isNaN(at.getTime()) ? at.toISOString() : null };
+  return { external_id: id !== undefined ? String(id) : null, status: status !== undefined ? String(status) : null, bucket: bucketOf(status, kind), amount_kobo: amount, ref: ref !== undefined ? String(ref) : null, occurred_at: at && !isNaN(at.getTime()) ? at.toISOString() : null };
 }
 const shape = (body: any) => {
   const list = extractList(body);
@@ -98,46 +108,64 @@ export class TriPayPullService {
     return p;
   }
 
-  private async readAll(path: string) {
+  private async readAll(path: string, since?: string) {
     const rows: any[] = []; let next: string | null = null; let seenFirst: string | null = null;
-    for (let page = 1; page <= 30; page++) {
-      const u = next ? this.url(next) : this.url(path, { page: String(page), page_size: '100', limit: '100' });
+    for (let page = 1; page <= 50; page++) {
+      const u = next ? this.url(next) : this.url(path, { page: String(page), page_size: '100', ...(since ? { updated_since: since } : {}) });
       const res = await fetch(u, { headers: this.headers(), signal: AbortSignal.timeout(15000) });
+      if (res.status === 403) throw new Error(`${path}: this API key may not read it (403)`);
+      if (res.status === 401) throw new Error(`${path}: Tri-Pay refused the API key (401)`);
+      if (res.status === 429) throw new Error(`${path}: Tri-Pay asked us to slow down (429); the next scheduled read will continue`);
       if (!res.ok) throw new Error(`${path} answered ${res.status}`);
       const body: any = await res.json().catch(() => null); const list = extractList(body);
       if (!list) throw new Error(`${path} did not answer with a list`);
       const first = list[0] ? JSON.stringify(list[0]).slice(0, 200) : null;
-      if (page > 1 && first && first === seenFirst) break;                       // the address ignores paging and repeats itself
+      if (page > 1 && !next && first && first === seenFirst) break;              // the address ignores paging and repeats itself
       if (page === 1) seenFirst = first;
       rows.push(...list);
       const link = body?.next ?? body?.links?.next ?? body?.pagination?.next ?? body?.meta?.next ?? null;
-      if (typeof link === 'string' && link) next = link; else { next = null; if (list.length < 100) break; }
+      if (typeof link === 'string' && link) next = link; else { next = null; break; }
     }
     return rows;
   }
 
-  /** Reads Tri-Pay's lists now and keeps them. */
-  async pull() {
+  private async save(kind: string, raw: any) {
+    const n = normalize(raw, kind); if (!n.external_id || n.external_id.includes('undefined')) return false;
+    await this.db.query(
+      `INSERT INTO tripay_pulled (company_id, kind, external_id, status, bucket, amount_kobo, ref, occurred_at, raw) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
+       ON CONFLICT (company_id, kind, external_id) DO UPDATE SET status = EXCLUDED.status, bucket = EXCLUDED.bucket, amount_kobo = EXCLUDED.amount_kobo, ref = EXCLUDED.ref, occurred_at = EXCLUDED.occurred_at, raw = EXCLUDED.raw, pulled_at = now()`,
+      [this.db.companyId, kind, n.external_id, n.status, n.bucket, n.amount_kobo, n.ref, n.occurred_at, JSON.stringify(raw)]);
+    return true;
+  }
+
+  /**
+   * Reads Tri-Pay's lists now and keeps them. The first read takes everything; later reads ask only for what changed since the last complete read
+   * (with a short overlap). The instalment schedule is read again for every purchase that changed. The checkpoint moves only when every list succeeded.
+   */
+  async pull(opts: { full?: boolean } = {}) {
     if (!this.ready()) return { ready: false, message: 'Save the Tri-Pay address and API key first.' };
-    const co: any = await this.db.one(`SELECT settings->'tripay_pull'->'paths' AS paths FROM companies WHERE id = $1`, [this.db.companyId]);
-    const paths = co?.paths ?? {};
-    if (!paths.payments && !paths.purchases) return { ready: true, pulled: { payments: 0, purchases: 0 }, message: 'No list address is known yet. Press "Check what Tri-Pay shares" first.' };
-    const pulled = { payments: 0, purchases: 0 }; const errors: string[] = [];
-    for (const [kind, key] of [['payment', 'payments'], ['purchase', 'purchases']] as const) {
-      const path = paths[key]; if (!path) continue;
+    const co: any = await this.db.one(`SELECT settings->'tripay_pull' AS p FROM companies WHERE id = $1`, [this.db.companyId]);
+    const paths = co?.p?.paths ?? {}; const checkpoint: string | undefined = opts.full ? undefined : co?.p?.checkpoint;
+    const since = checkpoint ? new Date(new Date(checkpoint).getTime() - 5 * 60_000).toISOString() : undefined;
+    const startedAt = new Date().toISOString();
+    const counts: Record<string, number> = {}; const errors: string[] = [];
+    for (const [kind, key] of PULLS) {
+      const path = paths[key] || `/api/v1/${key}`;
       try {
-        for (const raw of await this.readAll(path)) {
-          const n = normalize(raw); if (!n.external_id) continue;
-          await this.db.query(
-            `INSERT INTO tripay_pulled (company_id, kind, external_id, status, bucket, amount_kobo, ref, occurred_at, raw) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
-             ON CONFLICT (company_id, kind, external_id) DO UPDATE SET status = EXCLUDED.status, bucket = EXCLUDED.bucket, amount_kobo = EXCLUDED.amount_kobo, ref = EXCLUDED.ref, occurred_at = EXCLUDED.occurred_at, raw = EXCLUDED.raw, pulled_at = now()`,
-            [this.db.companyId, kind, n.external_id, n.status, n.bucket, n.amount_kobo, n.ref, n.occurred_at, JSON.stringify(raw)]);
-          pulled[key]++;
+        const rows = await this.readAll(path, key === 'plans' ? undefined : since);
+        counts[key] = 0;
+        for (const raw of rows) {
+          if (await this.save(kind, raw)) counts[key]++;
+          if (kind === 'purchase' && raw?.id) {
+            try { for (const row of await this.readAll(`${path.replace(/\/$/, '')}/${raw.id}/instalments`)) await this.save('instalment', { purchase_id: raw.id, sale_ref: raw.external_ref ?? raw.id, ...row }); } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 160)); }
+          }
         }
       } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 200)); }
     }
-    await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`, [this.db.companyId, JSON.stringify({ last_pull: { at: new Date().toISOString(), ...pulled, errors } })]);
-    return { ready: true, pulled, errors };
+    const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors };
+    await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`,
+      [this.db.companyId, JSON.stringify({ last_pull: done, ...(errors.length ? {} : { checkpoint: startedAt }) })]);
+    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors };
   }
 
   /** Scheduled: every ten minutes, when a key and list addresses are saved. */
@@ -152,7 +180,8 @@ export class TriPayPullService {
     if (q.kind) { p.push(q.kind); w.push(`t.kind = $${p.length}`); }
     if (q.bucket) { p.push(q.bucket); w.push(`t.bucket = $${p.length}`); }
     const rows = await this.db.rows(
-      `SELECT t.id, t.kind, t.external_id, t.status, t.bucket, t.amount_kobo, t.ref, t.occurred_at, t.pulled_at, t.raw, s.id AS sale_id, s.sale_no
+      `SELECT t.id, t.kind, t.external_id, t.status, t.bucket, t.amount_kobo, t.ref, t.occurred_at, t.pulled_at, t.raw, s.id AS sale_id, s.sale_no,
+              (t.kind = 'payment' AND EXISTS (SELECT 1 FROM client_payments cp WHERE cp.external_ref = t.external_id OR cp.external_ref LIKE t.external_id || ':%')) AS in_triop
          FROM tripay_pulled t LEFT JOIN sales s ON t.ref IS NOT NULL AND (s.sale_no = t.ref OR s.tripay_ref = t.ref)
         WHERE ${w.join(' AND ')} ORDER BY coalesce(t.occurred_at, t.pulled_at) DESC LIMIT 500`, p);
     const counts = await this.db.rows(`SELECT kind, bucket, count(*)::int AS n, coalesce(sum(amount_kobo), 0)::bigint AS kobo FROM tripay_pulled GROUP BY kind, bucket`);
