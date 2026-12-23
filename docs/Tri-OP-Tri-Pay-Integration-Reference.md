@@ -10,7 +10,7 @@ There are **three channels**. Each has one job.
 | Channel | Direction | Used for |
 |---|---|---|
 | **A. Tri-Pay webhook** | Tri-Pay → Tri-OP | `POST https://ops.triconna.com/integrations/tripay/webhooks`. Realtor events and payment events. |
-| **B. Tri-OP event delivery** | Tri-OP → Tri-Pay | `POST <Tri-Pay address>/v1/events`. Used for `realtor.inducted` (and `sale.created`, tickets, reminders). |
+| **B. Tri-OP event delivery** | Tri-OP → Tri-Pay | `POST <Tri-Pay address>/v1/events`. Used for `realtor.registered`, `realtor.inducted` (and `sale.created`, tickets, reminders). |
 | **C. Tri-OP API and client webhook** | Tri-Pay → Tri-OP (read/write) and Tri-OP → Tri-Pay (`client.created`, `client.updated`) | `https://ops.triconna.com/api/v1`. |
 
 All money is a whole number of **kobo**. Dates are `YYYY-MM-DD`. Times are ISO 8601 in UTC.
@@ -95,12 +95,12 @@ Result: `200 {"status":"processed","type":"realtor.registered"}`. The realtor is
 
 ## 2.3 `associate.created` — Tri-Pay created the Associate account
 
-You send it after we send `realtor.inducted` (section 3.1).
+You send it after we send `realtor.inducted` (section 3.2).
 
 | Field | | |
 |---|---|---|
 | `tripay_realtor_ref` | required | |
-| `realtor_ref` | optional | The Tri-OP realtor ID we sent in `realtor.inducted`. |
+| `realtor_ref` | optional | The Tri-OP realtor ID we sent in `realtor.registered` or `realtor.inducted`. When you confirm a realtor we told you about (section 3.1), send it, so we link the same person. |
 | `referral_code` | required | Their code. It becomes valid on the subscription form. |
 | `name`, `phone`, `email` | optional | Only used if Tri-OP has never seen this person. They are then recorded for onboarding, not made an Associate. |
 | `level` | optional | 1, 2 or 3. See 2.4. |
@@ -143,7 +143,18 @@ Result: `200 {"status":"processed","type":"realtor.stage_changed"}`. Errors: `40
 
 # 3. Events from Tri-OP to Tri-Pay
 
-## 3.1 `realtor.inducted` (channel B)
+## 3.1 `realtor.registered` (channel B)
+
+Sent the moment a realtor is **created in Tri-OP** (walk-in, website form, referral link, staff). Create the same person in Tri-Pay as a pending realtor (no Associate account, no referral code), keep `realtor_ref`, then confirm with your own ID: answer `200 {"tripay_realtor_ref":"TP-88"}`, or send Tri-OP a `realtor.registered` event (section 2.2) carrying both `realtor_ref` and `tripay_realtor_ref`. Tri-OP will not send `realtor.inducted` for the realtor until you have confirmed. Realtors that came from Tri-Pay are never sent back. The full payload, the complete flow and a checklist are in **Tri-Pay-Receiving-Realtors**.
+
+```json
+{ "topic": "realtor.registered",
+  "payload": { "realtor_ref": "0f6c…", "name": "Ada Obi", "phone": "+2348012345678", "email": "ada@mail.com", "how_heard": "Instagram",
+               "source": "referral", "onboarding_batch": null, "address": null, "upline_ref": "TP-12", "upline_referral_code": "TARP100",
+               "created_in": "tri-op", "registered_at": "2026-12-23T09:30:00.000Z" } }
+```
+
+## 3.2 `realtor.inducted` (channel B)
 
 Sent when the realtor has finished onboarding and Triconna approves Form C. You create the Associate account and referral code, then answer with `associate.created`.
 
@@ -163,11 +174,11 @@ Authorization: Bearer <your API key>
                "referral_earner": { "type": "realtor", "realtor_ref": "7a1b…" } } }
 ```
 
-`tripay_realtor_ref` is `null` for a realtor who did not sign up in Tri-Pay first. `upline_*` are `null` when there is no upline.
+`tripay_realtor_ref` is the ID you confirmed in section 3.1 (or that you sent in `realtor.registered`). `upline_*` are `null` when there is no upline.
 
 **Verify:** compute the signature as in 2.1 with the same secret, compare in constant time, reject a timestamp older than 5 minutes. **Acknowledge** with any `2xx`. Anything else (or no answer) is retried after 10 s, 20 s, 40 s and so on, up to one hour apart, **8 tries** in all. Use `idempotency-key` to ignore repeats.
 
-## 3.2 `client.created` and `client.updated` (channel C)
+## 3.3 `client.created` and `client.updated` (channel C)
 
 These two do not use `/v1/events`. Triconna adds **one webhook** in Tri-Pay's name in Tri-OP (Admin Console → Integrations → Webhooks) with your `https://` address and the events `client.created` and `client.updated`. Tri-OP shows the signing secret for that webhook once; it is not the same secret as in section 1.
 

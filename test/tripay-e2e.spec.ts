@@ -94,15 +94,15 @@ describe('Tri-Pay end to end, against a stand-in that follows the developer\'s d
     expect((await c.post(ADMIN, '/integrations/tripay/settings/test-referral', { code: 'HVKN-SHE5' })).body).toMatchObject({ valid: true });
   });
 
-  it('tells Finance plainly when Tri-Pay cannot match a realtor (409), and keeps retrying instead of losing the event', async () => {
+  it('holds an induction until Tri-Pay has confirmed the realtor, and says so plainly instead of sending it to be refused', async () => {
     const r = (await c.db.system(`SELECT id FROM realtors WHERE tripay_realtor_ref IS NULL AND induction_requested_at IS NULL LIMIT 1`)).rows[0] as any;
     expect(r).toBeDefined();
     await c.db.system(`UPDATE realtors SET stage = 'ready_for_induction' WHERE id = $1`, [r.id]);
     await c.post(TARP, `/realtors/${r.id}/induct`);
     await relay();
-    const row = (await c.db.system(`SELECT status, last_error FROM outbox WHERE idempotency_key = $1`, [`realtor.inducted:${r.id}`])).rows[0] as any;
-    expect(row.status).toBe('pending'); expect(row.last_error).toContain('409'); expect(row.last_error).toContain('registered in Tri-Pay');
-    expect((await c.post(ADMIN, '/integrations/tripay/settings/test')).body.last_failure).toContain('409');
+    const row = (await c.db.system(`SELECT status, attempts, last_error FROM outbox WHERE idempotency_key = $1`, [`realtor.inducted:${r.id}`])).rows[0] as any;
+    expect(row.status).toBe('pending'); expect(row.attempts).toBe(0); expect(row.last_error).toContain('Waiting for Tri-Pay to confirm');
+    expect(got.some((g) => g.topic === 'realtor.inducted' && g.payload.realtor_ref === r.id)).toBe(false);
   });
 
   it('delivers every other waiting event with a valid signature, time, key and idempotency key', async () => {

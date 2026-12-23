@@ -12,6 +12,7 @@ import { PolicyService } from '../../platform/rbac/policy.service';
 import { TriPayIngestService } from './tripay.service';
 import { TriPaySettingsService, triPayDiag } from './tripay-settings.service';
 import { ReferralService } from '../../modules/workspace/referral.service';
+import { RealtorsService } from '../../modules/realtors/realtors.service';
 
 export function signTriPay(ts: string, rawBody: string) {
   return createHmac('sha256', cfg.tripayWebhookSecret).update(`${ts}.${rawBody}`).digest('hex');
@@ -32,7 +33,7 @@ class SimCommissionDto extends createZodDto(z.object({ sale_ref: z.string(), rea
 
 @ApiTags('Integrations: Tri-Pay') @Controller('integrations')
 export class TriPayController {
-  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService, private settings: TriPaySettingsService, private referrals: ReferralService) {}
+  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService, private settings: TriPaySettingsService, private referrals: ReferralService, private realtors: RealtorsService) {}
 
   /** Integration staff, or Finance (who work the embedded Tri-Pay screens), may see the log and play Tri-Pay in demo mode. */
   private allow(user: AuthUser, integrations: string, finance: string) {
@@ -71,6 +72,10 @@ export class TriPayController {
   /** Checks the address, the API key and whether Tri-Pay is up, without changing anything. */
   @ApiBearerAuth() @Post('tripay/settings/test') @Can('admin', 'manage_settings') @HttpCode(200)
   testConnection() { return this.settings.test(); }
+
+  /** Tells Tri-Pay about every realtor it has not been told about yet (realtors created before the connection was set up). Safe to press again. */
+  @ApiBearerAuth() @Post('tripay/realtors/sync') @Can('admin', 'manage_settings') @HttpCode(200)
+  syncRealtors() { return this.realtors.announceAllToTriPay(); }
 
   @ApiBearerAuth() @Get('outbox')
   async outbox(@CurrentUser() u: AuthUser) {

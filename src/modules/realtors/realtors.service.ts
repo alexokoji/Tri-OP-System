@@ -6,6 +6,7 @@ import { ApprovalRequest, ApprovalsService } from '../../platform/approvals/appr
 import { AuditService } from '../../platform/audit/audit.service';
 import { NotificationsService } from '../../platform/notifications/notifications.service';
 import { OutboxService } from '../../platform/outbox/outbox.service';
+import { cfg } from '../../config';
 
 export const ONBOARDING_ITEMS = [
   { key: 'physical_onboarding', name: 'Physical onboarding' },
@@ -38,6 +39,48 @@ export class RealtorsService implements OnModuleInit {
     this.approvals.register('realtor_source_correction', {
       onApproved: (req) => this.applySourceCorrection(req),
     });
+    // Tri-Pay may answer a registration with its own ID for the realtor: keep it, so that the induction that follows names the same person.
+    this.outbox.onSent('realtor.registered', async (p, answer) => {
+      const ref = answer?.tripay_realtor_ref ?? answer?.data?.tripay_realtor_ref;
+      if (typeof ref === 'string' && ref.trim() && p?.realtor_ref && !(await this.db.one(`SELECT 1 FROM realtors WHERE tripay_realtor_ref = $2 AND id <> $1`, [p.realtor_ref, ref.trim()]))) {   // an ID already held by another realtor is ignored, not forced
+        await this.db.query(`UPDATE realtors SET tripay_realtor_ref = coalesce(tripay_realtor_ref, $2) WHERE id = $1`, [p.realtor_ref, ref.trim()]);
+      }
+    });
+    // The induction must carry Tri-Pay's ID for the realtor. If Tri-Pay has not confirmed the registration yet, it waits (for up to a day), then goes anyway and Tri-Pay's answer tells us why not.
+    this.outbox.prepare('realtor.inducted', async (p, row) => {
+      const r: any = p?.realtor_ref ? await this.db.one(`SELECT tripay_realtor_ref FROM realtors WHERE id = $1`, [p.realtor_ref]) : null;
+      const ref = r?.tripay_realtor_ref ?? p.tripay_realtor_ref ?? null;
+      if (!ref && cfg.tripayBaseUrl && Date.now() - new Date(row.created_at).getTime() < 24 * 3600 * 1000) return { hold: 'Waiting for Tri-Pay to confirm it has registered this realtor' };
+      return { ...p, tripay_realtor_ref: ref };
+    });
+  }
+
+  /** What Tri-Pay is told when a realtor is created in Tri-OP, so that it can create the same person in its own system. */
+  private registeredPayload(r: any, upline: any | null) {
+    return {
+      realtor_ref: r.id, name: r.name, phone: r.phone_norm, email: r.email ?? null, how_heard: r.how_heard ?? null, source: r.source,
+      onboarding_batch: r.onboarding_batch ?? null, address: r.home_address ?? null,
+      upline_ref: upline?.tripay_realtor_ref ?? null, upline_referral_code: upline?.referral_code ?? null,
+      created_in: 'tri-op', registered_at: r.created_at,
+    };
+  }
+  /** Tells Tri-Pay about a realtor created in Tri-OP. Safe to call again: a realtor is only ever queued once. */
+  async announceToTriPay(r: any) {
+    if (r.tripay_realtor_ref) return false;
+    const upline = r.upline_id ? await this.db.one(`SELECT tripay_realtor_ref, referral_code FROM realtors WHERE id = $1`, [r.upline_id]) : null;
+    await this.outbox.enqueue('realtor.registered', this.registeredPayload(r, upline), `realtor.registered:${r.id}`);
+    return true;
+  }
+  /** Queues every realtor Tri-Pay has not been told about (for realtors who were created before the connection was set up). */
+  async announceAllToTriPay() {
+    const rows = await this.db.rows(`SELECT * FROM realtors WHERE tripay_realtor_ref IS NULL AND stage NOT IN ('exited') ORDER BY created_at`);
+    let queued = 0;
+    for (const r of rows) {
+      const before = await this.db.one(`SELECT 1 FROM outbox WHERE idempotency_key = $1`, [`realtor.registered:${r.id}`]);
+      if (before) continue;
+      if (await this.announceToTriPay(r)) queued++;
+    }
+    return { queued, already_sent_or_known: rows.length - queued, total_without_tripay_id: rows.length };
   }
 
   // ───────── Source attribution (the link or code decides; "how did you hear" is marketing only) ─────────
@@ -82,6 +125,8 @@ export class RealtorsService implements OnModuleInit {
     await this.db.query(`INSERT INTO realtor_stage_history (company_id, realtor_id, from_stage, to_stage, actor_id) VALUES ($1,$2,NULL,'entry_registered',$3)`, [this.db.companyId, r.id, actorId]);
     await this.audit.record({ action: 'realtor.registered', entity: 'realtor', entityId: r.id, after: { name: r.name, source: r.source, earner: r.referral_earner_type, ignored: src.ignored } });
     await this.notifications.notifyRole('realtors_development', { type: 'realtor.registered', title: `New realtor registered: ${r.name}`, body: `Source: ${r.source}`, link: { realtor_id: r.id } });
+    // A realtor created here is told to Tri-Pay straight away so that Tri-Pay holds the same person; one that came from Tri-Pay is already there.
+    if ((input.application as any)?.created_in !== 'tri-pay') await this.announceToTriPay(r);
     return { ...r, ignored_inputs: src.ignored };
   }
 
@@ -218,10 +263,11 @@ export class RealtorsService implements OnModuleInit {
    * session, the CBTs, documents and Form C. Until Form C is approved they are NOT inducted: their referral code is not valid on client forms and Tri-Pay
    * is told nothing more. Safe to repeat: the same Tri-Pay realtor (or phone number) is only ever recorded once.
    */
-  async onTriPayRegistered(d: { tripay_realtor_ref: string; name?: string; phone?: string; email?: string; referral_code?: string; referred_by_code?: string; upline_referral_code?: string }) {
+  async onTriPayRegistered(d: { realtor_ref?: string; tripay_realtor_ref: string; name?: string; phone?: string; email?: string; referral_code?: string; referred_by_code?: string; upline_referral_code?: string }) {
     if (!d.tripay_realtor_ref) throw new BadRequestException('tripay_realtor_ref is required');
     const phone = d.phone ? normalizePhone(d.phone) : null;
     let r: any = await this.db.one(`SELECT * FROM realtors WHERE tripay_realtor_ref = $1`, [d.tripay_realtor_ref]);
+    if (!r && d.realtor_ref && /^[0-9a-f-]{36}$/i.test(d.realtor_ref)) r = await this.db.one(`SELECT * FROM realtors WHERE id = $1`, [d.realtor_ref]);   // a realtor we told Tri-Pay about
     if (!r && phone) r = await this.db.one(`SELECT * FROM realtors WHERE phone_norm = $1`, [phone]);
     let created = false;
     if (!r) {

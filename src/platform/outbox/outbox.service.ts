@@ -5,7 +5,7 @@ import { DbService } from '../../db/db.service';
 
 /** Port to Tri-Pay (or any downstream). The HTTP adapter is used when TRIPAY_BASE_URL is set; otherwise an in-memory mock. */
 export interface DownstreamClient {
-  deliver(topic: string, payload: unknown, idempotencyKey: string): Promise<void>;
+  deliver(topic: string, payload: unknown, idempotencyKey: string): Promise<Record<string, any> | null>;
 }
 
 @Injectable()
@@ -23,6 +23,8 @@ export class HttpTriPayClient implements DownstreamClient {
       const why: Record<number, string> = { 400: 'Tri-Pay rejected the message as invalid', 401: 'Tri-Pay refused the API key, signature or time (check the API key and the webhook secret)', 409: 'Tri-Pay could not match the realtor (they must be registered in Tri-Pay first)', 503: 'Tri-Pay is not available right now' };
       throw new Error(`Tri-Pay responded ${res.status}: ${why[res.status] ?? 'unexpected answer'}`);
     }
+    // Tri-Pay may answer with a small JSON body (for a registered realtor: its own ID for them). Anything else, including an empty 204, is fine.
+    try { const t = await res.text(); const j = t ? JSON.parse(t) : null; return j && typeof j === 'object' ? j : null; } catch { return null; }
   }
 }
 
@@ -32,6 +34,7 @@ export class MockTriPayClient implements DownstreamClient {
   async deliver(topic: string, payload: unknown, key: string) {
     if (!this.received.some((r) => r.key === key)) this.received.push({ topic, payload, key, at: new Date().toISOString() });
     if (this.received.length > 500) this.received.shift();
+    return null;
   }
 }
 
@@ -47,6 +50,13 @@ export class OutboxService {
       [this.db.companyId, topic, JSON.stringify(payload), idempotencyKey]);
   }
 
+  /** Code that must run when a message of a topic has been delivered (for example, saving the ID Tri-Pay answered with). */
+  private sentHooks = new Map<string, (payload: any, answer: Record<string, any> | null) => Promise<void>>();
+  /** Code that gets the message ready just before it is sent: it can bring the data up to date, or ask to wait (return { hold: 'why' }). */
+  private prepHooks = new Map<string, (payload: any, row: any) => Promise<any | { hold: string }>>();
+  onSent(topic: string, fn: (payload: any, answer: Record<string, any> | null) => Promise<void>) { this.sentHooks.set(topic, fn); }
+  prepare(topic: string, fn: (payload: any, row: any) => Promise<any | { hold: string }>) { this.prepHooks.set(topic, fn); }
+
   private get client(): DownstreamClient { return cfg.tripayBaseUrl ? this.http : this.mock; }
 
   /** Delivers due messages with exponential backoff; marks as failed after 8 attempts. Safe to run concurrently. */
@@ -57,7 +67,19 @@ export class OutboxService {
         `SELECT * FROM outbox WHERE status = 'pending' AND next_attempt_at <= now() ORDER BY id LIMIT ${limit} FOR UPDATE SKIP LOCKED`);
       for (const m of due) {
         try {
-          await this.client.deliver(m.topic, m.payload, m.idempotency_key);
+          let payload = m.payload;
+          const prep = this.prepHooks.get(m.topic);
+          if (prep) {
+            const p = await prep(payload, m);
+            if (p && typeof p === 'object' && 'hold' in p) {
+              // not ready yet: keep it, look again in two minutes, and do not count it as a failed attempt
+              await this.db.query(`UPDATE outbox SET last_error = $2, next_attempt_at = now() + interval '2 minutes' WHERE id = $1`, [m.id, String(p.hold).slice(0, 500)]);
+              continue;
+            }
+            payload = p;
+          }
+          const answer = await this.client.deliver(m.topic, payload, m.idempotency_key);
+          await this.sentHooks.get(m.topic)?.(payload, answer);
           await this.db.query(`UPDATE outbox SET status = 'sent', sent_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = $1`, [m.id]);
           sent++;
         } catch (e: any) {
