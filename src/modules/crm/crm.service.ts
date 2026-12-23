@@ -123,7 +123,7 @@ export class CrmService {
    * Tri-Pay saves the sale and calls back with POST /api/v1/purchases, and only then do the sales exist here (and the lead is marked won).
    * Answers connected:false, and changes nothing, when Tri-Pay's checkout address is not set, so the caller can book the sale here instead.
    */
-  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string }, actorId: string) {
+  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string; realtor_id?: string }, actorId: string) {
     const base = cfg.tripayCheckoutUrl;
     if (!base) return { connected: false as const };
     if (!input.lead_id && !input.client_id) throw new BadRequestException('Choose a lead or a client');
@@ -138,6 +138,16 @@ export class CrmService {
       [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
     const plotIds = [...new Set(input.plot_ids)];
     if (!plotIds.length) throw new BadRequestException('Choose at least one plot');
+    // The referral: Tri-Pay reads it from the client's form (code, realtor, and the realtor's Tri-Pay ID). The realtor chosen on the sale form is saved there like a website customer's code.
+    const profile: any = (await this.db.one(`SELECT profile FROM clients WHERE id = $1`, [client.id]))?.profile ?? {};
+    let realtorId: string | null = input.realtor_id ?? (typeof profile.referral === 'object' ? profile.referral?.realtor_id : null) ?? null;
+    if (realtorId) {
+      const r: any = await this.db.one(`SELECT id, name, referral_code, stage, tripay_realtor_ref FROM realtors WHERE id = $1`, [realtorId]);
+      if (!r) throw new NotFoundException('Realtor not found');
+      if (!r.referral_code || !['inducted', 'maverick'].includes(r.stage)) throw new UnprocessableEntityException(`${r.name} is not an inducted realtor with a referral code yet, so Tri-Pay cannot accept them as the referrer. Induct them first, or choose "No realtor".`);
+      if (!r.tripay_realtor_ref) throw new UnprocessableEntityException(`Tri-Pay has not confirmed ${r.name} yet (it has no Tri-Pay ID), so its checkout would reject the referral. Press "Send realtors to Tri-Pay" in Admin → Integrations once Tri-Pay accepts realtors, or choose "No realtor".`);
+      if (profile.referral?.realtor_id !== r.id) await this.db.query(`UPDATE clients SET profile = coalesce(profile, '{}'::jsonb) || jsonb_build_object('referral', $2::jsonb) WHERE id = $1`, [client.id, JSON.stringify({ code: String(r.referral_code).toUpperCase(), realtor_id: r.id, name: r.name })]);
+    }
     // Tri-Pay's checkout needs every chosen plot to have a size and a price; say plainly which one is missing instead of letting the checkout page fail
     const incomplete = await this.db.rows(`SELECT plot_number, size_sqm, price_kobo FROM plots WHERE id = ANY($1::uuid[]) AND (coalesce(price_kobo, 0) <= 0 OR coalesce(size_sqm, 0) <= 0) ORDER BY plot_number`, [plotIds]);
     if (incomplete.length) throw new UnprocessableEntityException(`Tri-Pay cannot price ${incomplete.map((p: any) => `plot ${p.plot_number} (${Number(p.price_kobo ?? 0) <= 0 ? 'no price' : 'no size'})`).join(', ')}. Set the price and size in Inventory, then try again.`);
@@ -156,7 +166,7 @@ export class CrmService {
     }
     // the same form is reused while it is still unsold, so pressing the button twice never makes two
     const same = await this.db.one(
-      `SELECT i.id, i.inspection_code FROM site_inspections i WHERE i.client_id = $1 AND i.estate_id = $2 AND i.source = 'tri-op' AND i.status = 'completed'
+      `SELECT i.id, i.inspection_code FROM site_inspections i WHERE i.client_id = $1 AND i.estate_id = $2 AND i.source = 'staff' AND i.outcome LIKE 'Subscription form completed in Tri-OP%' AND i.status = 'completed'
           AND i.interest_plot_ids @> $3::uuid[] AND i.interest_plot_ids <@ $3::uuid[] AND i.created_at > now() - interval '30 days' ORDER BY i.created_at DESC LIMIT 1`, [client.id, input.estate_id, plotIds]);
     let sub = same;
     if (!sub) {
@@ -168,7 +178,7 @@ export class CrmService {
       if (!code) throw new ConflictException('Could not make a subscription code. Try again.');
       sub = await this.db.one(
         `INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, scheduled_date, scheduled_time, officer_id, status, result, outcome, created_by, completed_at, completed_by, inspection_code, mode, source, interest_plot_ids)
-         VALUES ($1,$2,$3,$4,$5,'10:00',$6,'completed','interested','Subscription form completed in Tri-OP, sent to Tri-Pay for payment',$7,now(),$7,$8,'physical','tri-op',$9) RETURNING id, inspection_code`,
+         VALUES ($1,$2,$3,$4,$5,'10:00',$6,'completed','interested','Subscription form completed in Tri-OP, sent to Tri-Pay for payment',$7,now(),$7,$8,'physical','staff',$9) RETURNING id, inspection_code`,
         [this.db.companyId, lead?.id ?? null, client.id, input.estate_id, today(), input.officer_id ?? lead?.assigned_to ?? client.assigned_officer_id ?? actorId, actorId, code, plotIds]);
     }
     if (lead) {

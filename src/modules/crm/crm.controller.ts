@@ -34,7 +34,7 @@ class ConvertDto extends createZodDto(z.object({
   price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
 })) {}
 class CheckoutDto extends createZodDto(z.object({
-  lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), estate_id: z.string().uuid(), plot_ids: z.array(z.string().uuid()).min(1).max(20), officer_id: z.string().uuid().optional(),
+  lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), estate_id: z.string().uuid(), plot_ids: z.array(z.string().uuid()).min(1).max(20), officer_id: z.string().uuid().optional(), realtor_id: z.string().uuid().optional(),
 })) {}
 class ImportDto extends createZodDto(z.object({ csv: z.string().min(5) })) {}
 const saleShape = z.object({

@@ -89,3 +89,25 @@ describe('Sending a sale to Tri-Pay: incomplete plots', () => {
     } finally { await c.app.close(); }
   });
 });
+
+describe('Sending a sale to Tri-Pay: the referral', () => {
+  it('puts the chosen realtor on the form the way Tri-Pay reads it, and refuses one Tri-Pay does not know', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const rs = (await c.db.system(`SELECT id FROM realtors LIMIT 2`)).rows as any[];
+      await c.db.system(`UPDATE realtors SET referral_code = 'REFTP1', stage = 'inducted', tripay_realtor_ref = 'TP-REF-1' WHERE id = $1`, [rs[0].id]);
+      await c.db.system(`UPDATE realtors SET referral_code = 'REFNO2', stage = 'inducted', tripay_realtor_ref = NULL WHERE id = $1`, [rs[1].id]);
+      const a = (await c.post(ADMIN, '/leads', { name: 'Referred Buyer', phone: '08055550031' })).body;
+      const ok = await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: estate.id, plot_ids: [plots[0].id], realtor_id: rs[0].id });
+      expect(ok.status).toBe(201);
+      const sub = await (c.http as any).get('/api/v1/subscriptions/' + ok.body.subscription_id).set('authorization', `Bearer ${key}`);
+      expect(sub.body.data.referral).toMatchObject({ code: 'REFTP1', realtor_id: rs[0].id, tripay_realtor_ref: 'TP-REF-1' });
+      const b = (await c.post(ADMIN, '/leads', { name: 'Unconfirmed Ref', phone: '08055550032' })).body;
+      const no = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [plots[1].id], realtor_id: rs[1].id });
+      expect(no.status).toBe(422); expect(JSON.stringify(no.body)).toContain('Tri-Pay has not confirmed');
+    } finally { await c.app.close(); }
+  });
+});

@@ -71,7 +71,7 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
        Only when Tri-Pay is not connected (or a plan was chosen here) is the sale booked in Tri-OP itself. */
     if (!v.planId) {
       apiAct(async () => {
-        const r = await API.post('/sales/checkout', { lead_id: leadId || (pick && pick.id) || undefined, client_id: leadId || pick ? undefined : v.clientId, estate_id: v.estateId, plot_ids: v.plotIds, officer_id: v.officer || undefined });
+        const r = await API.post('/sales/checkout', { lead_id: leadId || (pick && pick.id) || undefined, client_id: leadId || pick ? undefined : v.clientId, estate_id: v.estateId, plot_ids: v.plotIds, officer_id: v.officer || undefined, realtor_id: (crmRealtor(v.realtorId) || {}).id || undefined });
         if (r.connected) { openTriPay(r); return r; }
         if ((DB.get('estates', v.estateId)?.plans || []).length) throw new Error('Tri-Pay is not connected, so choose a payment plan here.');
         const out = await createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId });
