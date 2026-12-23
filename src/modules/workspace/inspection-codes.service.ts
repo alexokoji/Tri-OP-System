@@ -21,6 +21,16 @@ export class InspectionCodesService {
    * The submitted subscription form, by its unique id (the id Tri-Pay receives on the checkout link). Everything the customer gave, what they chose,
    * their referral code, and whether they may pay. The same answer as the inspection code lookup, with the form's own id and checkout link added.
    */
+  /** An older form was saved before the chosen plots were written into it: fill them in from the plots the subscription holds, in the same keys the website form uses. */
+  static withPlots(extra: Record<string, any> | null | undefined, plots: any[], referral: any) {
+    const ex: Record<string, any> = { ...(extra ?? {}) };
+    if (ex.plots_quantity !== undefined || !plots.length) return extra ?? null;
+    plots.forEach((pl, i) => { const n = i + 1; ex[`plot_${n}_id`] = pl.id; ex[`plot_${n}_number`] = pl.plot_number; ex[`plot_${n}_block`] = pl.block ?? null; ex[`plot_${n}_size_sqm`] = pl.size_sqm; ex[`plot_${n}_price_kobo`] = Number(pl.price_kobo); });
+    ex.plots_total_kobo = plots.reduce((t, pl) => t + Number(pl.price_kobo), 0); ex.plots_quantity = plots.length; ex.currency = 'NGN';
+    const code = referral && typeof referral === 'object' ? referral.code : null; ex.referred = code ? 'yes' : 'no'; if (code) ex.referral_code = String(code).toUpperCase();
+    return ex;
+  }
+
   async bySubscriptionId(id: string) {
     const row: any = await this.db.one(`SELECT inspection_code FROM site_inspections WHERE id = $1`, [id]);
     if (!row) throw new NotFoundException('Unknown subscription');
@@ -63,7 +73,7 @@ export class InspectionCodesService {
             profile: { title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null } }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
       referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, tripay_realtor_ref: refRealtor?.tripay_realtor_ref ?? null, realtor_name: p.referral.name ?? null } : null,
-      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: p.website_form.extra ?? null } : null,
+      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withPlots(p.website_form.extra, plots, p.referral) } : null,
       registration: checklist,
       estate,
       chosen_plots: plots,

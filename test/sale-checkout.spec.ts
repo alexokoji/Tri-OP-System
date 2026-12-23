@@ -129,3 +129,19 @@ describe('Sending a sale to Tri-Pay: walk-in client with no referral', () => {
     } finally { await c.app.close(); }
   });
 });
+
+describe('Older forms', () => {
+  it('fills in the chosen plots for a form saved before they were stored on it', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const lead = (await c.post(ADMIN, '/leads', { name: 'Old Form', phone: '08055550051' })).body;
+      const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+      await c.db.system(`UPDATE clients SET profile = jsonb_set(profile, '{website_form,extra}', '{"designation":"Manager"}'::jsonb) WHERE id = $1`, [r.body.client_id]);   // an older form: no plots on it
+      const sub = await (c.http as any).get('/api/v1/subscriptions/' + r.body.subscription_id).set('authorization', `Bearer ${key}`);
+      expect(sub.body.data.form.extra).toMatchObject({ designation: 'Manager', plots_quantity: 1, plot_1_id: plots[0].id, plots_total_kobo: Number(plots[0].price_kobo), referred: 'no' });
+    } finally { await c.app.close(); }
+  });
+});
