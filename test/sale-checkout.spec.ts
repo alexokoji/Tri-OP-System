@@ -63,3 +63,18 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
     expect(clash.status).toBe(409); expect(JSON.stringify(clash.body)).toContain('reserved for someone else');
   });
 });
+
+describe('Sending a sale to Tri-Pay: incomplete plots', () => {
+  it('names the plot that has no price instead of sending Tri-Pay something it cannot price', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plot = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data[3];
+      await c.db.system(`UPDATE plots SET price_kobo = 0 WHERE id = $1`, [plot.id]);
+      const lead = (await c.post(ADMIN, '/leads', { name: 'No Price', phone: '08055550011' })).body;
+      const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plot.id] });
+      expect(r.status).toBe(422); expect(JSON.stringify(r.body)).toContain(`plot ${plot.plot_number} (no price)`);
+      expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [plot.id])).rows[0]).toMatchObject({ status: 'available' });
+    } finally { await c.app.close(); }
+  });
+});

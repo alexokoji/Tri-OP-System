@@ -1,0 +1,86 @@
+{
+ "chosen_plots": [
+  {
+   "id": "11d9d2ae-41d5-4513-a787-1c59e1c7250c",
+   "plot_number": "A1",
+   "block": "Block A",
+   "size_sqm": 600,
+   "price_kobo": 540000000,
+   "status": "reserved",
+   "title_type": "C of O",
+   "estate_id": "bb3e5b95-92aa-4d74-bb62-ab1e5e456324",
+   "estate_code": "ACH",
+   "estate_name": "Achievers Estate",
+   "size_class": "premium"
+  }
+ ],
+ "estate": {
+  "prices": [
+   {
+    "size_sqm": 450,
+    "price_kobo": 405000000
+   },
+   {
+    "size_sqm": 500,
+    "price_kobo": 450000000
+   },
+   {
+    "size_sqm": 600,
+    "price_kobo": 540000000
+   },
+   {
+    "size_sqm": 648,
+    "price_kobo": 583200000
+   }
+  ],
+  "plans": [
+   {
+    "plan_ref": "TP-ACH-OUT",
+    "name": "Outright payment",
+    "months": 0,
+    "deposit_pct": 0,
+    "uplift_pct": 0
+   },
+   {
+    "plan_ref": "TP-ACH-3M",
+    "name": "3-month plan",
+    "months": 3,
+    "deposit_pct": 50,
+    "uplift_pct": 0
+   },
+   {
+    "plan_ref": "TP-ACH-6M",
+    "name": "6-month plan",
+    "months": 6,
+    "deposit_pct": 40,
+    "uplift_pct": 5
+   },
+   {
+    "plan_ref": "TP-ACH-12M",
+    "name": "12-month plan",
+    "months": 12,
+    "deposit_pct": 30,
+    "uplift_pct": 10
+   }
+  ],
+  "price_from": 405000000,
+  "deposit": null,
+  "ref": "TP-EST-ACH"
+ },
+ "inspection": {
+  "id": "0d5b2a13-20fe-402c-9008-2d17461f97ea",
+  "status": "completed",
+  "result": "interested",
+  "mode": "physical",
+  "source": "tri-op",
+  "scheduled_date": "2026-12-23",
+  "scheduled_time": "10:00",
+  "completed_at": "2026-12-23T13:39:02.055Z",
+  "cancel_reason": null,
+  "officer_name": "Segun Sales Executive",
+  "notes_for_client": null
+ },
+ "person": "client",
+ "history": []
+}
+

@@ -138,6 +138,9 @@ export class CrmService {
       [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
     const plotIds = [...new Set(input.plot_ids)];
     if (!plotIds.length) throw new BadRequestException('Choose at least one plot');
+    // Tri-Pay's checkout needs every chosen plot to have a size and a price; say plainly which one is missing instead of letting the checkout page fail
+    const incomplete = await this.db.rows(`SELECT plot_number, size_sqm, price_kobo FROM plots WHERE id = ANY($1::uuid[]) AND (coalesce(price_kobo, 0) <= 0 OR coalesce(size_sqm, 0) <= 0) ORDER BY plot_number`, [plotIds]);
+    if (incomplete.length) throw new UnprocessableEntityException(`Tri-Pay cannot price ${incomplete.map((p: any) => `plot ${p.plot_number} (${Number(p.price_kobo ?? 0) <= 0 ? 'no price' : 'no size'})`).join(', ')}. Set the price and size in Inventory, then try again.`);
     const days = Number((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings?.reservation_days ?? 7);
     for (const id of plotIds) {
       const plot = await this.db.one(`SELECT * FROM plots WHERE id = $1 FOR UPDATE`, [id]);
