@@ -123,7 +123,7 @@ export class CrmService {
    * Tri-Pay saves the sale and calls back with POST /api/v1/purchases, and only then do the sales exist here (and the lead is marked won).
    * Answers connected:false, and changes nothing, when Tri-Pay's checkout address is not set, so the caller can book the sale here instead.
    */
-  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string; realtor_id?: string }, actorId: string) {
+  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string; realtor_id?: string; inspection_code?: string }, actorId: string) {
     const base = cfg.tripayCheckoutUrl;
     if (!base) return { connected: false as const };
     if (!input.lead_id && !input.client_id) throw new BadRequestException('Choose a lead or a client');
@@ -134,6 +134,30 @@ export class CrmService {
     let client = input.client_id ? await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [input.client_id]) : lead?.client_id ? await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [lead.client_id]) : null;
     if (input.client_id && !client) throw new NotFoundException('Client not found');
     client ??= lead.phone_norm ? await this.db.one(`SELECT * FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [lead.phone_norm]) : null;
+    // The inspection comes first. A returning client who has already inspected this estate needs nothing (a new code is made for this purchase); anyone else must give the
+    // code of an inspection that was done in this estate, or go and inspect before the sale can go to Tri-Pay.
+    const estateRow: any = await this.db.one(`SELECT id, name FROM estates WHERE id = $1`, [input.estate_id]);
+    if (!estateRow) throw new NotFoundException('Estate not found');
+    const mineSql = `((i.client_id IS NOT NULL AND i.client_id = $2) OR (i.lead_id IS NOT NULL AND i.lead_id = $3) OR (i.client_id IS NULL AND i.lead_id IN (SELECT id FROM leads WHERE client_id = $2)))`;
+    const who = [input.estate_id, client?.id ?? null, lead?.id ?? null];
+    let inspection: any = null;
+    const entered = (input.inspection_code ?? '').trim().toUpperCase();
+    if (entered) {
+      inspection = await this.db.one(`SELECT i.* FROM site_inspections i WHERE i.inspection_code = $1`, [entered]);
+      if (!inspection) throw new UnprocessableEntityException('That inspection code is not known. Check it with the client.');
+      if (!(await this.db.one(`SELECT 1 FROM site_inspections i WHERE i.id = $4 AND $1::uuid IS NOT NULL AND ${mineSql}`, [...who, inspection.id]))) throw new UnprocessableEntityException('That inspection code belongs to someone else.');
+      if (inspection.estate_id !== input.estate_id) throw new UnprocessableEntityException(`That inspection was for a different estate, not ${estateRow.name}. The client must inspect ${estateRow.name} first.`);
+      if (inspection.status === 'cancelled') throw new UnprocessableEntityException('That inspection was cancelled.');
+      if (inspection.status !== 'completed') throw new UnprocessableEntityException(`That inspection has not been done yet (booked for ${String(inspection.scheduled_date).slice(0, 10)}). The sale can go to payment after the visit is recorded as done.`);
+    } else {
+      inspection = await this.db.one(`SELECT i.* FROM site_inspections i WHERE i.estate_id = $1 AND i.status = 'completed' AND ${mineSql} ORDER BY i.completed_at DESC NULLS LAST, i.created_at DESC LIMIT 1`, who);
+    }
+    if (!inspection) {
+      const pending: any = await this.db.one(`SELECT i.inspection_code, i.scheduled_date FROM site_inspections i WHERE i.estate_id = $1 AND i.status = 'scheduled' AND ${mineSql} ORDER BY i.scheduled_date LIMIT 1`, who);
+      return { connected: true as const, inspection_required: true as const, estate: estateRow.name, booked_code: pending?.inspection_code ?? null, booked_for: pending ? String(pending.scheduled_date).slice(0, 10) : null,
+        message: pending ? `${lead?.name ?? client?.name} has an inspection booked for ${String(pending.scheduled_date).slice(0, 10)} (code ${pending.inspection_code}). The sale can continue once the visit is recorded as done.`
+          : `${lead?.name ?? client?.name} has not inspected ${estateRow.name} yet. Book the inspection first; the sale continues after the visit.` };
+    }
     client ??= await this.db.one(`INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
       [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
     const plotIds = [...new Set(input.plot_ids)];
@@ -164,12 +188,11 @@ export class CrmService {
         await this.inventory.releaseReservation(hold.id, 'Sent to Tri-Pay checkout');
       } else if (plot.status !== 'available') throw new ConflictException(`Plot ${plot.plot_number} is ${plot.status} and cannot be sold`);
     }
-    // the same form is reused while it is still unsold, so pressing the button twice never makes two
-    const same = await this.db.one(
-      `SELECT i.id, i.inspection_code FROM site_inspections i WHERE i.client_id = $1 AND i.estate_id = $2 AND i.source = 'staff' AND i.outcome LIKE 'Subscription form completed in Tri-OP%' AND i.status = 'completed'
-          AND i.interest_plot_ids @> $3::uuid[] AND i.interest_plot_ids <@ $3::uuid[] AND i.created_at > now() - interval '30 days' ORDER BY i.created_at DESC LIMIT 1`, [client.id, input.estate_id, plotIds]);
-    let sub = same;
-    if (!sub) {
+    // The subscription is the inspection record Tri-Pay's checkout opens. An inspection that has not bought anything yet is used as it is (with the plots now chosen);
+    // one that already led to a purchase gives a new subscription with a new code, marked as a repeat visit, so every purchase has its own inspection code.
+    const spent = await this.db.one(`SELECT 1 FROM audit_log WHERE action = 'sale.created_via_api' AND meta->>'inspection_code' = $1 LIMIT 1`, [inspection.inspection_code]);
+    let sub: any = inspection;
+    if (spent) {
       let code = '';
       for (let n = 0; n < 20 && !code; n++) {
         const pick = (k: number) => Array.from(randomBytes(k), (b) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
@@ -178,8 +201,11 @@ export class CrmService {
       if (!code) throw new ConflictException('Could not make a subscription code. Try again.');
       sub = await this.db.one(
         `INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, scheduled_date, scheduled_time, officer_id, status, result, outcome, created_by, completed_at, completed_by, inspection_code, mode, source, interest_plot_ids)
-         VALUES ($1,$2,$3,$4,$5,'10:00',$6,'completed','interested','Subscription form completed in Tri-OP, sent to Tri-Pay for payment',$7,now(),$7,$8,'physical','staff',$9) RETURNING id, inspection_code`,
-        [this.db.companyId, lead?.id ?? null, client.id, input.estate_id, today(), input.officer_id ?? lead?.assigned_to ?? client.assigned_officer_id ?? actorId, actorId, code, plotIds]);
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'completed','interested',$8,$9,$10,$9,$11,$12,'staff',$13) RETURNING id, inspection_code`,
+        [this.db.companyId, lead?.id ?? null, client.id, input.estate_id, String(inspection.scheduled_date).slice(0, 10), inspection.scheduled_time, input.officer_id ?? inspection.officer_id ?? lead?.assigned_to ?? client.assigned_officer_id ?? actorId,
+          `Repeat purchase: this estate was already inspected on ${String(inspection.completed_at ?? inspection.scheduled_date).slice(0, 10)} (code ${inspection.inspection_code}). New code for this purchase.`, actorId, inspection.completed_at ?? new Date().toISOString(), code, inspection.mode, plotIds]);
+    } else {
+      await this.db.query(`UPDATE site_inspections SET interest_plot_ids = $2::uuid[], client_id = coalesce(client_id, $3) WHERE id = $1`, [inspection.id, plotIds, client.id]);
     }
     if (lead) {
       await this.db.query(`UPDATE leads SET client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
@@ -195,7 +221,7 @@ export class CrmService {
     const refCode = typeof cur.referral === 'object' ? cur.referral?.code : null;
     extra.referred = refCode ? 'yes' : 'no'; if (refCode) extra.referral_code = String(refCode).toUpperCase();
     await this.db.query(`UPDATE clients SET profile = $2::jsonb WHERE id = $1`, [client.id, JSON.stringify({ ...cur, website_form: { ...(cur.website_form ?? {}), extra } })]);
-    await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null } });
+    await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null, repeat: !!spent, inspection_code: sub.inspection_code } });
     const checkout_url = `${base.replace(/[?&]$/, '')}${base.includes('?') ? '&' : '?'}id=${sub.id}`;
     return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, plots: plotIds.length };
   }

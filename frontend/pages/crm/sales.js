@@ -49,6 +49,7 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
     { n: 'plotIds', l: 'Plot(s)', t: 'multi', req: true, reform: true, o: v => DB.q('plots').filter(p => p.estate === v.estateId && (p.status === 'available' || p.id === plotId || (lead && p.status === 'reserved' && DB.q('reservations').some(r => r.plotId === p.id && r.leadId === lead.id)))).sort(by(p => +p.no)).map(p => [p.id, p.block + p.no + ' · ' + p.sqm + ' sqm · ' + moneyShort(p.price)]), hint: 'Only available plots are listed. A plot can belong to one active sale.' },
     { n: 'planId', l: 'Payment plan', t: 'select', reform: true, blank: 'Choose it in Tri-Pay', hint: 'Leave this empty to choose the installment plan in Tri-Pay, which opens when you continue.', o: v => (DB.get('estates', v.estateId)?.plans || []).map(p => [p.id, p.name + (p.months ? ' · ' + p.depositPct + '% deposit' : '')]) },
     { n: 'sum', t: 'html', html: v => { const e = DB.get('estates', v.estateId); const plan = e?.plans.find(p => p.id === v.planId); const ps = (v.plotIds || []).map(i => DB.get('plots', i)).filter(Boolean); if (ps.length && !(e?.plans || []).length) return `<div class="alert info"><span><b>${money(sum(ps, p => p.price))}</b> total. The payment plan and schedule are set in Tri-Pay and appear on the sale once published.</span></div>`; if (!plan || !ps.length) return '<div class="alert info">Choose plots and a plan to preview the schedule.</div>'; const total = Math.round(sum(ps, p => p.price) * (1 + plan.uplift / 100)); const sch = buildSchedule(total, plan, today()); return `<div class="alert ok"><span><b>${money(total)}</b> total · deposit <b>${money(sch[0].amount)}</b> · ${plan.months ? plan.months + ' instalments of about ' + money(sch[1].amount) : 'paid in full'}. The reservation holds for ${DB.setting('reservationDays')} days until the deposit is confirmed.</span></div>`; } },
+    ...(stage === 'Reserved' ? [] : [{ n: 'inspCode', l: 'Inspection code', t: 'text', ph: 'INS-XXXX-XXXX', hint: 'Has the client been to inspect this estate? Enter the code they were given. A returning client who already inspected this estate needs no code: a new one is made for this purchase. If they have not inspected, leave it empty and the form will take you to book the inspection first.' }]),
     { n: 'realtorId', l: 'Realtor (if any)', t: 'select', o: inducted.map(r => [r.id, r.name + ' · ' + r.level]), blank: 'No realtor' },
     { n: 'officer', l: 'Sales officer', t: 'select', o: salesOfficers().map(u => [u.id, u.name]), blank: false }
   ];
@@ -71,7 +72,8 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
        Only when Tri-Pay is not connected (or a plan was chosen here) is the sale booked in Tri-OP itself. */
     if (!v.planId) {
       apiAct(async () => {
-        const r = await API.post('/sales/checkout', { lead_id: leadId || (pick && pick.id) || undefined, client_id: leadId || pick ? undefined : v.clientId, estate_id: v.estateId, plot_ids: v.plotIds, officer_id: v.officer || undefined, realtor_id: (crmRealtor(v.realtorId) || {}).id || undefined });
+        const r = await API.post('/sales/checkout', { lead_id: leadId || (pick && pick.id) || undefined, client_id: leadId || pick ? undefined : v.clientId, estate_id: v.estateId, plot_ids: v.plotIds, officer_id: v.officer || undefined, realtor_id: (crmRealtor(v.realtorId) || {}).id || undefined, inspection_code: (v.inspCode || '').trim() || undefined });
+        if (r.inspection_required) { needInspection(r, leadId, pick, v); return r; }
         if (r.connected) { openTriPay(r); return r; }
         if ((DB.get('estates', v.estateId)?.plans || []).length) throw new Error('Tri-Pay is not connected, so choose a payment plan here.');
         const out = await createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId });
@@ -83,6 +85,13 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
       .then(r => { if (r && r[0]) setTimeout(async () => { openSale(r[0].id); if (leadId) { await DB.ensure(['clients']); const sl = DB.get('sales', r[0].id), ncl = sl && DB.get('clients', sl.clientId); if (ncl && subFormMissing(ncl).length) toast('Fill in ' + ncl.name + '\'s subscription form on their client page. ' + subFormMissing(ncl).length + ' items are still to fill.', 'warn'); } }, 50); });
   } });
 }
+/* The client has not inspected this estate yet (or the visit is still to be done): the sale waits, and the inspection is booked from here. */
+function needInspection(r, leadId, pick, v) {
+  const who = leadId ? { lead: leadId } : pick ? { lead: pick.id } : { client: v.clientId };
+  openModal({ title: 'Inspection first', body: '<p>' + esc(r.message) + '</p><p class="muted small">Once the visit is recorded as done, press Continue to payment again. The client gets an inspection code and the sale goes on to Tri-Pay.</p>',
+    foot: (r.booked_code ? '' : '<button class="btn primary" data-act="sale.book" data-lead="' + esc(who.lead || '') + '" data-client="' + esc(who.client || '') + '" data-estate="' + esc(v.estateId) + '">Book inspection</button>') + '<button class="btn" data-act="ov.close">Close</button>' });
+}
+ACT['sale.book'] = el => { closeOverlay(); ACT['insp.new']({ dataset: { lead: el.dataset.lead || '', client: el.dataset.client || '', estate: el.dataset.estate || '' } }); };
 /* Opens Tri-Pay's checkout for a subscription that was just saved. A browser may block the new tab, so the link is also shown. */
 function openTriPay(r) {
   const w = window.open(r.checkout_url, '_blank'); if (w) w.opener = null;

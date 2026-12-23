@@ -2,6 +2,13 @@ import { boot, Ctx } from './helpers';
 
 const ADMIN = 'admin@triconna.demo', PM = 'property@triconna.demo';
 
+/** A lead whose inspection of the estate has been booked and recorded as done, so the sale may go to Tri-Pay. */
+async function inspectedLead(c: Ctx, name: string, phone: string, estateId: string) {
+  const lead = (await c.post(ADMIN, '/leads', { name, phone })).body;
+  const ins = (await c.post(ADMIN, '/inspections', { lead_id: lead.id, estate_id: estateId, date: new Date().toISOString().slice(0, 10), time: '09:00' })).body;
+  await c.post(ADMIN, `/inspections/${ins.id}/outcome`, { outcome: 'Visited and liked it', result: 'interested' });
+  return lead;
+}
 /** Lead -> subscription form -> plots chosen -> Tri-Pay checkout (plan chosen there) -> Tri-Pay saves the sale here -> lead won. */
 describe('Sending a sale to Tri-Pay for the payment plan', () => {
   let c: Ctx; let payKey: string; let estate: any, plots: any[]; const real = process.env.TRIPAY_CHECKOUT_URL;
@@ -25,7 +32,7 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
 
   it('leaves the plots available, returns the Tri-Pay link, and Tri-Pay\'s purchase makes the sale and wins the lead', async () => {
     process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
-    const lead = (await c.post(ADMIN, '/leads', { name: 'Checkout Buyer', phone: '08055550002' })).body;
+    const lead = await inspectedLead(c, 'Checkout Buyer', '08055550002', estate.id);
     const [p1, p2] = plots.slice(0, 2);
     const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [p1.id, p2.id] });
     expect(r.status).toBe(201);
@@ -56,7 +63,7 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
 
   it('lets go of the buyer\'s own hold so the checkout sees the plot as available, and the purchase still works', async () => {
     process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
-    const lead = (await c.post(ADMIN, '/leads', { name: 'Held Buyer', phone: '08055550020' })).body; const p = plots[7];
+    const lead = await inspectedLead(c, 'Held Buyer', '08055550020', estate.id); const p = plots[7];
     expect((await c.post(ADMIN, `/plots/${p.id}/reserve`, { lead_id: lead.id })).status).toBe(201);
     const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [p.id] });
     expect(r.status).toBe(201);
@@ -66,8 +73,8 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
 
   it('refuses plots that are held for someone else', async () => {
     process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
-    const a = (await c.post(ADMIN, '/leads', { name: 'First Holder', phone: '08055550003' })).body;
-    const b = (await c.post(ADMIN, '/leads', { name: 'Second Holder', phone: '08055550004' })).body;
+    const a = await inspectedLead(c, 'First Holder', '08055550003', estate.id);
+    const b = await inspectedLead(c, 'Second Holder', '08055550004', estate.id);
     const p = plots[5];
     expect((await c.post(ADMIN, `/plots/${p.id}/reserve`, { lead_id: a.id })).status).toBe(201);
     const clash = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [p.id] });
@@ -82,7 +89,7 @@ describe('Sending a sale to Tri-Pay: incomplete plots', () => {
       const estate = (await c.get(PM, '/estates')).body.data[0];
       const plot = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data[3];
       await c.db.system(`UPDATE plots SET price_kobo = 0 WHERE id = $1`, [plot.id]);
-      const lead = (await c.post(ADMIN, '/leads', { name: 'No Price', phone: '08055550011' })).body;
+      const lead = await inspectedLead(c, 'No Price', '08055550011', estate.id);
       const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plot.id] });
       expect(r.status).toBe(422); expect(JSON.stringify(r.body)).toContain(`plot ${plot.plot_number} (no price)`);
       expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [plot.id])).rows[0]).toMatchObject({ status: 'available' });
@@ -100,12 +107,12 @@ describe('Sending a sale to Tri-Pay: the referral', () => {
       const rs = (await c.db.system(`SELECT id FROM realtors LIMIT 2`)).rows as any[];
       await c.db.system(`UPDATE realtors SET referral_code = 'REFTP1', stage = 'inducted', tripay_realtor_ref = 'TP-REF-1' WHERE id = $1`, [rs[0].id]);
       await c.db.system(`UPDATE realtors SET referral_code = 'REFNO2', stage = 'inducted', tripay_realtor_ref = NULL WHERE id = $1`, [rs[1].id]);
-      const a = (await c.post(ADMIN, '/leads', { name: 'Referred Buyer', phone: '08055550031' })).body;
+      const a = await inspectedLead(c, 'Referred Buyer', '08055550031', estate.id);
       const ok = await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: estate.id, plot_ids: [plots[0].id], realtor_id: rs[0].id });
       expect(ok.status).toBe(201);
       const sub = await (c.http as any).get('/api/v1/subscriptions/' + ok.body.subscription_id).set('authorization', `Bearer ${key}`);
       expect(sub.body.data.referral).toMatchObject({ code: 'REFTP1', realtor_id: rs[0].id, tripay_realtor_ref: 'TP-REF-1' });
-      const b = (await c.post(ADMIN, '/leads', { name: 'Unconfirmed Ref', phone: '08055550032' })).body;
+      const b = await inspectedLead(c, 'Unconfirmed Ref', '08055550032', estate.id);
       const no = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [plots[1].id], realtor_id: rs[1].id });
       expect(no.status).toBe(422); expect(JSON.stringify(no.body)).toContain('Tri-Pay has not confirmed');
     } finally { await c.app.close(); }
@@ -119,7 +126,7 @@ describe('Sending a sale to Tri-Pay: walk-in client with no referral', () => {
       const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
       const estate = (await c.get(PM, '/estates')).body.data[0];
       const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
-      const lead = (await c.post(ADMIN, '/leads', { name: 'Walk In', phone: '08055550041' })).body;
+      const lead = await inspectedLead(c, 'Walk In', '08055550041', estate.id);
       const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
       expect(r.status).toBe(201);
       const sub = await (c.http as any).get('/api/v1/subscriptions/' + r.body.subscription_id).set('authorization', `Bearer ${key}`);
@@ -137,11 +144,67 @@ describe('Older forms', () => {
       const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
       const estate = (await c.get(PM, '/estates')).body.data[0];
       const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
-      const lead = (await c.post(ADMIN, '/leads', { name: 'Old Form', phone: '08055550051' })).body;
+      const lead = await inspectedLead(c, 'Old Form', '08055550051', estate.id);
       const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
       await c.db.system(`UPDATE clients SET profile = jsonb_set(profile, '{website_form,extra}', '{"designation":"Manager"}'::jsonb) WHERE id = $1`, [r.body.client_id]);   // an older form: no plots on it
       const sub = await (c.http as any).get('/api/v1/subscriptions/' + r.body.subscription_id).set('authorization', `Bearer ${key}`);
       expect(sub.body.data.form.extra).toMatchObject({ designation: 'Manager', plots_quantity: 1, plot_1_id: plots[0].id, plots_total_kobo: Number(plots[0].price_kobo), referred: 'no' });
     } finally { await c.app.close(); }
+  });
+});
+
+describe('The inspection comes first', () => {
+  let c: Ctx; let estate: any, plots: any[];
+  beforeAll(async () => { c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout'; estate = (await c.get(PM, '/estates')).body.data[0]; plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data; });
+  afterAll(async () => { await c.app.close(); });
+  const today = new Date().toISOString().slice(0, 10);
+
+  it('does not send a sale to Tri-Pay for someone who has not inspected, and says what to do', async () => {
+    const lead = (await c.post(ADMIN, '/leads', { name: 'Not Yet', phone: '08055550061' })).body;
+    const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+    expect(r.status).toBe(201); expect(r.body).toMatchObject({ connected: true, inspection_required: true, booked_code: null });
+    expect(r.body.checkout_url).toBeUndefined();
+    expect((await c.db.system(`SELECT count(*)::int n FROM clients WHERE phone_norm = '+2348055550061'`)).rows[0]).toMatchObject({ n: 0 });   // nothing was created
+    // after booking, it says the visit is waiting
+    const ins = (await c.post(ADMIN, '/inspections', { lead_id: lead.id, estate_id: estate.id, date: today, time: '11:00' })).body;
+    const waiting = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+    expect(waiting.body).toMatchObject({ inspection_required: true, booked_code: ins.inspection_code });
+    // the code of a visit that has not happened is refused
+    const early = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id], inspection_code: ins.inspection_code });
+    expect(early.status).toBe(422); expect(JSON.stringify(early.body)).toContain('has not been done yet');
+    // once it is done, the entered code works and is the subscription itself
+    await c.post(ADMIN, `/inspections/${ins.id}/outcome`, { outcome: 'Went round', result: 'interested' });
+    const ok = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id], inspection_code: ins.inspection_code.toLowerCase() });
+    expect(ok.status).toBe(201); expect(ok.body).toMatchObject({ connected: true, inspection_code: ins.inspection_code, subscription_id: ins.id });
+  });
+
+  it('refuses a code that belongs to someone else or to another estate', async () => {
+    const a = await inspectedLead(c, 'Code Owner', '08055550062', estate.id);
+    const b = (await c.post(ADMIN, '/leads', { name: 'Code Thief', phone: '08055550063' })).body;
+    const code = (await c.db.system(`SELECT inspection_code FROM site_inspections WHERE lead_id = $1`, [a.id])).rows[0] as any;
+    const r = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [plots[1].id], inspection_code: code.inspection_code });
+    expect(r.status).toBe(422); expect(JSON.stringify(r.body)).toContain('belongs to someone else');
+    const other = (await c.get(PM, '/estates')).body.data.find((e: any) => e.id !== estate.id);
+    const op = (await c.get(PM, `/plots?estate_id=${other.id}&status=available`)).body.data[0];
+    const wrong = await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: other.id, plot_ids: [op.id], inspection_code: code.inspection_code });
+    expect(wrong.status).toBe(422); expect(JSON.stringify(wrong.body)).toContain('different estate');
+    const none = await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: other.id, plot_ids: [op.id] });
+    expect(none.body).toMatchObject({ inspection_required: true });
+  });
+
+  it('gives a returning client who already inspected the estate a new code for a new purchase, with no visit', async () => {
+    const lead = await inspectedLead(c, 'Returning Buyer', '08055550064', estate.id);
+    const first = (await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[2].id] })).body;
+    const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+    const buy = (id: string, code: string, plot: string) => (c.http as any).post('/api/v1/purchases').set('authorization', `Bearer ${key}`).send({ inspection_code: code, plots: [{ plot_id: plot }] });
+    expect((await buy(first.subscription_id, first.inspection_code, plots[2].id)).status).toBe(201);
+    // a second plot, later: no code typed, no new visit
+    const second = (await c.post(ADMIN, '/sales/checkout', { client_id: first.client_id, estate_id: estate.id, plot_ids: [plots[3].id] })).body;
+    expect(second).toMatchObject({ connected: true }); expect(second.inspection_code).not.toBe(first.inspection_code); expect(second.subscription_id).not.toBe(first.subscription_id);
+    expect((await c.db.system(`SELECT outcome FROM site_inspections WHERE id = $1`, [second.subscription_id])).rows[0]).toMatchObject({ outcome: expect.stringContaining('Repeat purchase') });
+    expect((await buy(second.subscription_id, second.inspection_code, plots[3].id)).status).toBe(201);
+    // and a third time works the same way
+    const third = (await c.post(ADMIN, '/sales/checkout', { client_id: first.client_id, estate_id: estate.id, plot_ids: [plots[4].id] })).body;
+    expect(third.inspection_code).not.toBe(second.inspection_code);
   });
 });

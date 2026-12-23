@@ -28,7 +28,7 @@ ACT['insp.new'] = async el => {
     { n: 'estateId', l: 'Estate', t: 'select', req: true, o: DB.q('estates').map(e => [e.id, e.name]) },
     { n: 'date', l: 'Date', t: 'date', req: true, half: true, min: today() }, { n: 'time', l: 'Time', t: 'time', req: true, half: true, v: '10:00' },
     { n: 'officer', l: 'Assigned officer', t: 'select', req: true, o: officers.map(u => [u.id, u.name]), v: officers.some(u => u.id === SESS.uid) ? SESS.uid : (fixed && fixed.officer) || '' },
-    { n: 'notes', l: 'Notes', t: 'textarea' }], vals: { who, estateId: (fixed && fixed.estateId) || '' }, submit: 'Book inspection', onSubmit: v => {
+    { n: 'notes', l: 'Notes', t: 'textarea' }], vals: { who, estateId: (el && el.dataset && el.dataset.estate) || (fixed && fixed.estateId) || '' }, submit: 'Book inspection', onSubmit: v => {
     const [k, id] = v.who.split(':');
     apiAct(() => API.post('/inspections', { [k === 'l' ? 'lead_id' : 'client_id']: id, estate_id: v.estateId, date: v.date, time: v.time, officer_id: v.officer || undefined, notes: v.notes || undefined }), { reload: ['inspections', 'leads'] }).then(r => { if (r) showCode(r, userName(v.officer)); });
   } });
