@@ -71,9 +71,16 @@ export class InspectionCodesService {
 
   /** An older form was saved before the chosen plots were written into it: fill them in from the plots the subscription holds, in the same keys the website form uses. */
   static withPlots(extra: Record<string, any> | null | undefined, plots: any[], referral: any) {
+    if (!plots.length) return extra ?? null;
+    // always rebuilt from the plots the subscription holds right now, in the order of chosen_plots, so the form's own list of plots, its total and
+    // chosen_plots can never disagree (Tri-Pay compares them: "the subscription has changed")
     const ex: Record<string, any> = { ...(extra ?? {}) };
-    if (ex.plots_quantity !== undefined || !plots.length) return extra ?? null;
+    for (const k of Object.keys(ex)) if (/^plot_\d+_(id|number|block|size_sqm|price_kobo)$/.test(k) || ['plot_ids', 'chosen_plots', 'estate', 'estate_id', 'estate_code', 'plots_total_kobo', 'plots_quantity', 'currency', 'referred', 'referral_code'].includes(k)) delete ex[k];
     plots.forEach((pl, i) => { const n = i + 1; ex[`plot_${n}_id`] = pl.id; ex[`plot_${n}_number`] = pl.plot_number; ex[`plot_${n}_block`] = pl.block ?? null; ex[`plot_${n}_size_sqm`] = pl.size_sqm; ex[`plot_${n}_price_kobo`] = Number(pl.price_kobo); });
+    const money = (kobo: number) => `NGN ${Math.round(kobo / 100).toLocaleString('en-US')}`;
+    ex.plot_ids = plots.map((pl) => pl.id).join(',');
+    ex.chosen_plots = plots.map((pl) => `${pl.plot_number} (${[pl.block, `${pl.size_sqm} sqm`, money(Number(pl.price_kobo))].filter(Boolean).join(', ')})`).join(', ');
+    ex.estate = plots[0].estate_name; ex.estate_id = plots[0].estate_id; ex.estate_code = plots[0].estate_code;
     ex.plots_total_kobo = plots.reduce((t, pl) => t + Number(pl.price_kobo), 0); ex.plots_quantity = plots.length; ex.currency = 'NGN';
     const code = referral && typeof referral === 'object' ? referral.code : null; ex.referred = code ? 'yes' : 'no'; if (code) ex.referral_code = String(code).toUpperCase();
     return ex;

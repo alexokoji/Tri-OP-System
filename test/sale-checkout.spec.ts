@@ -368,3 +368,26 @@ describe('Interest and the final price come from Tri-Pay', () => {
     } finally { await c.app.close(); }
   });
 });
+
+describe('The form and chosen_plots always agree', () => {
+  it('lists the plots in the form exactly as chosen_plots does, even when the form was saved with other plots', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const lead = await inspectedLead(c, 'Agree Plots', '08055550151', estate.id);
+      const r = (await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id, plots[1].id] })).body;
+      // an older form that names a different plot
+      await c.db.system(`UPDATE clients SET profile = jsonb_set(profile, '{website_form,extra}', jsonb_build_object('plot_ids', $2::text, 'plot_1_id', $2::text, 'plots_quantity', 1)) WHERE id = $1`, [r.client_id, plots[9].id]);
+      const d = (await (c.http as any).get('/api/v1/subscriptions/' + r.subscription_id).set('authorization', `Bearer ${key}`)).body.data;
+      const ids = d.chosen_plots.map((p: any) => p.id);
+      expect(d.form.extra.plot_ids.split(',')).toEqual(ids);
+      ids.forEach((id: string, i: number) => expect(d.form.extra[`plot_${i + 1}_id`]).toBe(id));
+      expect(d.form.extra.plots_quantity).toBe(2);
+      expect(d.form.extra.plots_total_kobo).toBe(d.chosen_plots.reduce((t: number, p: any) => t + Number(p.price_kobo), 0));
+      expect(d.form.extra).toMatchObject({ estate: estate.name, estate_id: estate.id, estate_code: estate.code });
+      expect(d.form.extra.chosen_plots).toContain(`${d.chosen_plots[0].plot_number} (`); expect(d.form.extra.chosen_plots).toContain('sqm, NGN ');
+    } finally { await c.app.close(); }
+  });
+});
