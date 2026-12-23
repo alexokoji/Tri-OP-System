@@ -48,7 +48,12 @@ class RealtorApplicationDto extends createZodDto(z.object({
 })) {}
 
 class PurchaseDto extends createZodDto(z.object({
-  inspection_code: z.string().trim().min(8).max(20), plots: z.array(z.object({ plot_id: z.string().uuid(), plan_ref: z.string().max(60).optional() })).min(1).max(20),
+  inspection_code: z.string().trim().min(8).max(20), plots: z.array(z.object({
+    plot_id: z.string().uuid(), plan_ref: z.string().max(60).optional(), plan_name: z.string().max(120).optional(),
+    months: z.number().int().min(0).max(120).optional(), interest_pct: z.number().min(0).max(100).optional(),
+    price_kobo: z.number().int().positive().optional(),
+    installments: z.array(z.object({ due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount_kobo: z.number().int().positive() })).min(1).max(120).optional(),
+  })).min(1).max(20),
   plan_ref: z.string().max(60).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().max(60).optional(), external_ref: z.string().max(100).optional(),
 })) {}
 
@@ -259,11 +264,11 @@ export class PublicApiWritesController {
         const plot: any = await this.db.one(`SELECT id, estate_id FROM plots WHERE id = $1`, [pl.plot_id]);
         if (!plot) throw new NotFoundException(`Plot ${pl.plot_id} not found`);
         if (plot.estate_id !== i.estate_id) throw new UnprocessableEntityException('That plot is not in the estate that was inspected');
-        const { sale } = await this.crm.saleForClient(clientId, { plot_id: pl.plot_id, plan_ref: pl.plan_ref ?? dto.plan_ref, deposit_kobo: dto.deposit_kobo, deposit_pct: depPct, realtor_ref: dto.realtor_ref }, officer);
+        const { sale } = await this.crm.saleForClient(clientId, { plot_id: pl.plot_id, plan_ref: pl.plan_ref ?? dto.plan_ref, plan_name: pl.plan_name, months: pl.months, interest_pct: pl.interest_pct, price_kobo: pl.price_kobo, installments: pl.installments, deposit_kobo: dto.deposit_kobo, deposit_pct: depPct, realtor_ref: dto.realtor_ref }, officer);
         if (dto.external_ref) await this.db.query(`UPDATE sales SET tripay_ref = $2 WHERE id = $1`, [sale.id, dto.external_ref]);
         await this.audit.record({ action: 'sale.created_via_api', entity: 'sale', entityId: sale.id, meta: { inspection_code: code, external_ref: dto.external_ref ?? null } });
         const installments = await this.db.rows(`SELECT seq, due_date, amount_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [sale.id]);
-        out.push({ sale_id: sale.id, sale_no: sale.sale_no, plot_id: pl.plot_id, price_kobo: Number(sale.price_kobo), deposit_kobo: Number(sale.deposit_kobo), plan_name: sale.plan_name, installments });
+        out.push({ sale_id: sale.id, sale_no: sale.sale_no, plot_id: pl.plot_id, price_kobo: Number(sale.price_kobo), deposit_kobo: Number(sale.deposit_kobo), plan_name: sale.plan_name, months: sale.plan_months ?? null, interest_pct: sale.plan_uplift_pct != null ? Number(sale.plan_uplift_pct) : null, list_price_kobo: sale.list_price_kobo != null ? Number(sale.list_price_kobo) : null, installments });
       }
       if (i.lead_id) {      // a lead that was sent to Tri-Pay from Tri-OP is won once Tri-Pay has saved its sale
         const lead: any = await this.db.one(`SELECT stage_key FROM leads WHERE id = $1 FOR UPDATE`, [i.lead_id]);

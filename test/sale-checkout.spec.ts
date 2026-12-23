@@ -299,7 +299,8 @@ describe('The initial deposit is set on the estate', () => {
       const buy = await (c.http as any).post('/api/v1/purchases').set('authorization', `Bearer ${key}`).send({ inspection_code: r.body.inspection_code, plots: [{ plot_id: plots[0].id, plan_ref: plan.plan_ref }, { plot_id: plots[1].id, plan_ref: plan.plan_ref }] });
       expect(buy.status).toBe(201);
       const sale = buy.body.data.sales[0];
-      expect(sale.installments[0].amount_kobo).toBe(Math.round(Number(sale.price_kobo) * 25 / 100 / 100) * 100);
+      expect(sale.installments[0].amount_kobo).toBe(Math.round(Number(plots[0].price_kobo) * 25 / 100 / 100) * 100);   // 25% of the plot's list price, the amount the checkout showed before the plan was chosen
+      expect(Number(sale.price_kobo)).toBeGreaterThan(Number(plots[0].price_kobo));      // the 12-month plan's interest is on top
       expect(sale.installments).toHaveLength(13);
       expect(sale.installments.reduce((t: number, x: any) => t + Number(x.amount_kobo), 0)).toBe(Number(sale.price_kobo));
     } finally { await c.app.close(); }
@@ -321,6 +322,49 @@ describe('What Tri-Pay\'s checkout parser needs', () => {
       const d = sub.body.data;
       expect(d.person.phone).toBe('+2348055550111');
       expect(d.person.profile).toMatchObject({ id_type: 'nin', id_number_masked: expect.stringContaining('*'), alternate_phone: '+2348031112222', next_of_kin: { name: 'Kin', phone: '+2348033334444' } });
+    } finally { await c.app.close(); }
+  });
+});
+
+describe('Interest and the final price come from Tri-Pay', () => {
+  it('takes the months, interest and price Tri-Pay sends, with the estate deposit first', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      await c.patch(ADMIN, `/estates/${estate.id}`, { initial_deposit_pct: 20 });
+      const buy = (code: string, plot: any) => (c.http as any).post('/api/v1/purchases').set('authorization', `Bearer ${key}`).send({ inspection_code: code, plots: [plot] });
+      const mk = async (n: string, ph: string, plot: any) => { const l = await inspectedLead(c, n, ph, estate.id); return (await c.post(ADMIN, '/sales/checkout', { lead_id: l.id, estate_id: estate.id, plot_ids: [plot.id] })).body; };
+
+      // 6 months at 10%: a plan Tri-OP has never heard of, the price and the terms come from Tri-Pay
+      const a = await mk('Interest A', '08055550141', plots[0]); const list = Number(plots[0].price_kobo);
+      const price = Math.round(list * 1.1 / 100) * 100; const dep = Math.round(list * 20 / 100 / 100) * 100;
+      const ok = await buy(a.inspection_code, { plot_id: plots[0].id, plan_ref: 'TP-OWN-6M', plan_name: '6 months', months: 6, interest_pct: 10, price_kobo: price });
+      expect(ok.status).toBe(201);
+      const sale = ok.body.data.sales[0];
+      expect(sale).toMatchObject({ price_kobo: price, list_price_kobo: list, interest_pct: 10, months: 6 });
+      expect(sale.installments).toHaveLength(7);
+      expect(sale.installments[0].amount_kobo).toBe(dep);                              // the deposit is 20% of the LIST price, already paid before the plan was chosen
+      expect(sale.installments.reduce((t: number, x: any) => t + Number(x.amount_kobo), 0)).toBe(price);
+      expect(Number(sale.deposit_kobo)).toBe(dep);
+
+      // interest and price that do not agree are refused, nothing is created
+      const b = await mk('Interest B', '08055550142', plots[1]);
+      const bad = await buy(b.inspection_code, { plot_id: plots[1].id, months: 12, interest_pct: 20, price_kobo: Number(plots[1].price_kobo) });
+      expect(bad.status).toBe(422); expect(JSON.stringify(bad.body)).toContain('does not match');
+      expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [plots[1].id])).rows[0]).toMatchObject({ status: 'available' });
+
+      // Tri-Pay's own instalments are used as they are, when they add up
+      const d = await mk('Interest C', '08055550143', plots[2]); const l2 = Number(plots[2].price_kobo); const p2 = Math.round(l2 * 1.2 / 100) * 100; const d2 = Math.round(l2 * 20 / 100 / 100) * 100;
+      const rest = p2 - d2; const half = Math.floor(rest / 2 / 100) * 100;
+      const rows = [{ due_date: new Date().toISOString().slice(0, 10), amount_kobo: d2 }, { due_date: '2027-03-01', amount_kobo: half }, { due_date: '2027-04-01', amount_kobo: rest - half }];
+      const wrong = await buy(d.inspection_code, { plot_id: plots[2].id, interest_pct: 20, price_kobo: p2, installments: [{ ...rows[0] }, { ...rows[1] }] });
+      expect(wrong.status).toBe(422); expect(JSON.stringify(wrong.body)).toContain('add up');
+      const good = await buy(d.inspection_code, { plot_id: plots[2].id, months: 2, interest_pct: 20, price_kobo: p2, installments: rows });
+      expect(good.status).toBe(201);
+      expect(good.body.data.sales[0].installments.map((x: any) => x.amount_kobo)).toEqual(rows.map((x) => x.amount_kobo));
+      expect(Number(good.body.data.sales[0].price_kobo)).toBe(p2);
     } finally { await c.app.close(); }
   });
 });

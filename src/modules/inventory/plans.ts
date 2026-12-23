@@ -32,9 +32,10 @@ export function spread(amountKobo: number, months: number, start: string): { due
  * The schedule for a sale under a plan: a deposit due on the start date, then equal monthly instalments.
  * Mirrors the screen's preview; the total always adds up to `totalKobo`.
  */
-export function buildSchedule(totalKobo: number, plan: PlanTerms, start: string): ScheduleRow[] {
+export function buildSchedule(totalKobo: number, plan: PlanTerms, start: string, depositKobo?: number): ScheduleRow[] {
   if (!plan.months) return [{ due_date: start, amount_kobo: totalKobo, label: 'Outright payment' }];
-  const dep = Math.round((totalKobo * (Number(plan.deposit_pct) || 0)) / 100 / NAIRA) * NAIRA;
+  // a deposit fixed in advance (the estate's share of the list price, already paid before the plan was chosen) replaces the plan's own percentage
+  const dep = depositKobo !== undefined ? Math.min(Math.max(0, depositKobo), totalKobo) : Math.round((totalKobo * (Number(plan.deposit_pct) || 0)) / 100 / NAIRA) * NAIRA;
   const rows: ScheduleRow[] = [];
   if (dep > 0) rows.push({ due_date: start, amount_kobo: dep, label: 'Initial deposit' });
   const rest = totalKobo - dep;

@@ -42,9 +42,49 @@ When staff convert a lead, Tri-OP saves the filled form as a subscription and op
 
 A returning client who already inspected the estate gets a **new inspection code for each new purchase** (a new `subscription_id`). Use the `code` of the subscription you read.
 
-## 4. Saving the sale: `POST /api/v1/purchases`
+## 4. Interest and the final price: Tri-Pay must send them
 
-Send `inspection_code`, `plots[{plot_id, plan_ref}]`, `realtor_ref` and your `external_ref` as before, with an `Idempotency-Key`. **Do not send a deposit.** Tri-OP builds each sale's schedule from the estate's deposit and the plan's months. The answer's `sales[].installments` starts with the deposit, then the instalments, and they add up to the price. Tri-OP marks the lead as won.
+The price in the subscription (`chosen_plots[].price_kobo`) is the **list price**. When the client picks 6 or 12 months, Tri-Pay adds its interest (for example 10% or 20%), so the price the client pays is higher. **Tri-Pay owns that number, so Tri-Pay must send it back** when it saves the sale, so Tri-OP's records, receivables and commissions use the real price.
+
+`POST /api/v1/purchases` (with an `Idempotency-Key`). Per plot in `plots[]`:
+
+```json
+{ "inspection_code": "INS-K7M2-Q9XA",
+  "realtor_ref": "TP-88",
+  "external_ref": "PUR-2031",
+  "plots": [ {
+      "plot_id": "2a4b016b-…",
+      "plan_ref": "3M",
+      "plan_name": "3 months",
+      "months": 3,
+      "interest_pct": 10,
+      "price_kobo": 264000000,
+      "installments": [
+        { "due_date": "2026-12-23", "amount_kobo": 48000000 },
+        { "due_date": "2027-01-23", "amount_kobo": 72000000 },
+        { "due_date": "2027-02-23", "amount_kobo": 72000000 },
+        { "due_date": "2027-03-23", "amount_kobo": 72000000 }
+      ] } ] }
+```
+
+(List price ₦2,400,000, deposit 20% = ₦480,000, 3 months at 10% interest: price ₦2,640,000. The four amounts add up to `price_kobo`.)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `plot_id` | yes | The plot. |
+| `plan_ref`, `plan_name` | recommended | Tri-Pay's own plan id and name. It does not have to exist in Tri-OP. |
+| `months` | recommended | Number of monthly instalments after the deposit (0 for outright payment). |
+| `interest_pct` | recommended | The interest the client chose, for example `10` or `20`. |
+| `price_kobo` | recommended | **The total the client pays for this plot, interest included.** Tri-OP checks it equals `list price × (1 + interest_pct/100)`, give or take ₦100. If it does not, the call is refused (`422`) and nothing is created. |
+| `installments[]` | optional | Tri-Pay's own schedule, deposit first. If you send it, Tri-OP uses it **exactly**; the amounts must add up to `price_kobo` (otherwise `422`). If you leave it out, Tri-OP builds it: the deposit, then `months` equal instalments of the rest. |
+
+**How the deposit and the interest fit together.** The deposit is the estate's percentage of the **list** price, which is the amount the client already saw and paid before choosing a plan. The interest sits on the whole price, so the instalments are `(price_kobo − deposit)` spread over the months. Example: list ₦2,400,000, deposit 20% = ₦480,000 paid first; 6 months at 10% makes the price ₦2,640,000; the other ₦2,160,000 is split into 6 instalments of ₦360,000.
+
+Tri-Pay does not need to send `deposit_kobo`. Plots in one purchase may use different plans.
+
+The answer returns, per sale: `sale_no`, `price_kobo` (with interest), `list_price_kobo`, `interest_pct`, `months`, `deposit_kobo` and `installments[]` (deposit first). Keep `sale_no`: it is the `sale_ref` on every later `payment.confirmed` event, and Tri-OP checks each payment against these instalments.
+
+If you only send `plan_ref` and Tri-OP knows that plan (synced from Tri-Pay), Tri-OP works the price out from its own copy. Sending `months`, `interest_pct` and `price_kobo` is safer, because the number then always comes from Tri-Pay.
 
 ## 5. How to test
 

@@ -236,7 +236,7 @@ export class CrmService {
   }
 
   /** A sale for an existing client (no lead to convert): same booking as a conversion. */
-  async saleForClient(clientId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; deposit_pct?: number; realtor_ref?: string }, officerId: string) {
+  async saleForClient(clientId: string, input: { plot_id: string; plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; deposit_pct?: number; realtor_ref?: string; months?: number; interest_pct?: number; installments?: { due_date: string; amount_kobo: number }[] }, officerId: string) {
     const client = await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [clientId]);
     if (!client) throw new NotFoundException('Client not found');
     const plot = await this.db.one(`SELECT p.*, e.tripay_estate_ref, e.name AS estate_name FROM plots p JOIN estates e ON e.id = p.estate_id WHERE p.id = $1 FOR UPDATE OF p`, [input.plot_id]);
@@ -253,15 +253,32 @@ export class CrmService {
    * When the plan is one of the estate's synced templates, the price (list price plus the plan's uplift) and the payment schedule come from it,
    * and the sale keeps its own copy of the price and the plan terms, so later price changes never touch it.
    */
-  private async book(client: any, plot: any, hold: any, input: { plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; deposit_pct?: number; realtor_ref?: string }, leadId: string | null, officerId: string) {
-    const plan = await this.plans.resolve(plot.estate_id, input.plan_ref);
+  private async book(client: any, plot: any, hold: any, input: { plan_ref?: string; plan_name?: string; price_kobo?: number; deposit_kobo?: number; deposit_pct?: number; realtor_ref?: string; months?: number; interest_pct?: number; installments?: { due_date: string; amount_kobo: number }[] }, leadId: string | null, officerId: string) {
+    // Tri-Pay may send the terms the client actually chose (months, interest, the price with interest, its own instalments): those are the truth. Otherwise the synced plan is used.
+    const given = input.months !== undefined || input.interest_pct !== undefined || input.installments !== undefined || (input.price_kobo !== undefined && !!input.plan_ref);
+    let plan: any = null;
+    try { plan = await this.plans.resolve(plot.estate_id, input.plan_ref); } catch (e) { if (!given) throw e; }
     const list = plot.price_kobo;
-    const price = input.price_kobo ?? (plan ? planTotal(list, plan.uplift_pct) : list);
+    const months: number | null = input.months ?? plan?.months ?? null;
+    const interest: number | null = input.interest_pct ?? (plan ? Number(plan.uplift_pct) : null);
+    const expected = interest !== null ? planTotal(list, interest) : list;
+    if (input.price_kobo !== undefined && input.interest_pct !== undefined && Math.abs(input.price_kobo - planTotal(list, input.interest_pct)) > 10_000) {
+      throw new UnprocessableEntityException(`The price ${input.price_kobo} kobo does not match the list price ${list} kobo with ${input.interest_pct}% interest (${planTotal(list, input.interest_pct)} kobo expected).`);
+    }
+    const price = input.price_kobo ?? expected;
     const start = today();
-    // an initial deposit chosen with the client (a percentage of the price) replaces the plan's own deposit; the plan then spreads the rest
+    // an initial deposit set on the estate is a share of the list price, paid before the plan was chosen; the plan (with its interest) spreads the rest
     const depPct = input.deposit_pct !== undefined && input.deposit_pct !== null ? Number(input.deposit_pct) : plan ? Number(plan.deposit_pct) : null;
-    const schedule = plan ? buildSchedule(price, { months: plan.months, deposit_pct: depPct ?? Number(plan.deposit_pct), uplift_pct: Number(plan.uplift_pct) }, start) : [];
-    const deposit = plan ? (schedule[0]?.label === 'Initial deposit' ? schedule[0].amount_kobo : 0) : (input.deposit_kobo ?? (depPct ? Math.round((price * depPct) / 100 / 100) * 100 : 0));
+    const fixedDeposit = input.deposit_pct !== undefined && input.deposit_pct !== null ? Math.round((list * Number(input.deposit_pct)) / 100 / 100) * 100 : undefined;
+    let schedule: { due_date: string; amount_kobo: number; label: string }[] = [];
+    if (input.installments?.length) {
+      const sum = input.installments.reduce((t, r) => t + r.amount_kobo, 0);
+      if (sum !== price) throw new UnprocessableEntityException(`The instalments add up to ${sum} kobo but the price is ${price} kobo.`);
+      schedule = input.installments.map((r, i) => ({ due_date: r.due_date, amount_kobo: r.amount_kobo, label: i === 0 && fixedDeposit ? 'Initial deposit' : `Instalment ${fixedDeposit ? i : i + 1} of ${fixedDeposit ? input.installments!.length - 1 : input.installments!.length}` }));
+    } else if (months !== null && (plan || input.months !== undefined)) {
+      schedule = buildSchedule(price, { months, deposit_pct: depPct ?? 0, uplift_pct: interest ?? 0 }, start, fixedDeposit);
+    }
+    const deposit = schedule.length ? (schedule[0]?.label === 'Initial deposit' ? schedule[0].amount_kobo : 0) : (input.deposit_kobo ?? (depPct ? Math.round((price * depPct) / 100 / 100) * 100 : 0));
     const saleNo = await this.numbering.next('sale', 'SAL');
     const realtor = input.realtor_ref ?? null;
     const sale = await this.db.attempt(() => this.db.one(
@@ -269,7 +286,7 @@ export class CrmService {
                           list_price_kobo, plan_months, plan_deposit_pct, plan_uplift_pct)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [this.db.companyId, saleNo, client.id, plot.id, leadId, input.plan_ref ?? null, plan?.name ?? input.plan_name ?? null, price, deposit, realtor, officerId,
-        list, plan?.months ?? null, plan ? depPct : null, plan ? Number(plan.uplift_pct) : null]));
+        list, months, schedule.length ? depPct : null, interest]));
     if (!sale.ok) throw new ConflictException('This plot already belongs to an active sale');
 
     for (const [i, r] of schedule.entries()) {
@@ -282,11 +299,11 @@ export class CrmService {
       sale_ref: saleNo, client: { name: client.name, phone: client.phone_norm, email: client.email },
       plot: { id: plot.id, number: plot.plot_number, estate_ref: plot.tripay_estate_ref, estate: plot.estate_name, size_sqm: plot.size_sqm },
       plan_ref: input.plan_ref ?? null, price_kobo: price, deposit_kobo: deposit, realtor_ref: realtor,
-      ...(plan ? { list_price_kobo: list, installments: schedule.map((r) => ({ due_date: r.due_date, amount_kobo: r.amount_kobo })) } : {}),
+      ...(schedule.length ? { list_price_kobo: list, interest_pct: interest, months, installments: schedule.map((r) => ({ due_date: r.due_date, amount_kobo: r.amount_kobo })) } : {}),
     }, `sale.created:${sale.value.id}`);
     await this.audit.record({ action: 'sale.created', entity: 'sale', entityId: sale.value.id, after: {
       sale_no: saleNo, client_id: client.id, plot_id: plot.id, price_kobo: price, plan_ref: input.plan_ref ?? null, installments: schedule.length,
-      price_overridden: input.price_kobo !== undefined && input.price_kobo !== (plan ? planTotal(list, plan.uplift_pct) : list) } });
+      price_overridden: input.price_kobo !== undefined && input.price_kobo !== expected, interest_pct: interest, months } });
     await this.notifications.notifyRole('finance_officer', { type: 'sale.created', title: `New sale ${saleNo}: ${client.name}`, link: { sale_id: sale.value.id } });
     return sale.value;
   }
