@@ -1,0 +1,24 @@
+POST /v1/events
+content-type: application/json
+authorization: Bearer tp_wir…(hidden)
+idempotency-key: realtor.registered:50c0f29e-cd06-4d38-b0c3-18ab40974ea3
+x-triop-timestamp: 1798028382
+x-triop-signature: fcf767…(hidden)
+
+{
+  "topic": "realtor.registered",
+  "payload": {
+    "name": "Wire Format Test",
+    "email": "wire@test.example",
+    "phone": "+2348031234567",
+    "source": "organic",
+    "address": "12 Admiralty Way, Lekki",
+    "how_heard": "Instagram",
+    "created_in": "tri-op",
+    "upline_ref": null,
+    "realtor_ref": "50c0f29e-cd06-4d38-b0c3-18ab40974ea3",
+    "registered_at": "2026-12-23T12:19:42.711Z",
+    "onboarding_batch": "Batch 12",
+    "upline_referral_code": null
+  }
+}
