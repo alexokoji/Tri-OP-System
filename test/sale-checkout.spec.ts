@@ -23,7 +23,7 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
     expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [plots[0].id])).rows[0]).toMatchObject({ status: 'available' });
   });
 
-  it('holds the plots, returns the Tri-Pay link, and Tri-Pay\'s purchase makes the sale and wins the lead', async () => {
+  it('leaves the plots available, returns the Tri-Pay link, and Tri-Pay\'s purchase makes the sale and wins the lead', async () => {
     process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
     const lead = (await c.post(ADMIN, '/leads', { name: 'Checkout Buyer', phone: '08055550002' })).body;
     const [p1, p2] = plots.slice(0, 2);
@@ -31,7 +31,7 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ connected: true, plots: 2 });
     expect(r.body.checkout_url).toBe(`https://tripay.example/checkout?id=${r.body.subscription_id}`);
-    expect((await c.db.system(`SELECT count(*)::int n FROM plots WHERE id = ANY($1::uuid[]) AND status = 'reserved'`, [[p1.id, p2.id]])).rows[0]).toMatchObject({ n: 2 });
+    expect((await c.db.system(`SELECT count(*)::int n FROM plots WHERE id = ANY($1::uuid[]) AND status = 'available'`, [[p1.id, p2.id]])).rows[0]).toMatchObject({ n: 2 });   // untouched, exactly like a website form
     expect((await c.db.system(`SELECT count(*)::int n FROM sales WHERE lead_id = $1`, [lead.id])).rows[0]).toMatchObject({ n: 0 });   // no sale until Tri-Pay saves it
 
     // pressing the button again re-uses the same subscription
@@ -42,6 +42,7 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
     const sub = await pay('get', `/subscriptions/${r.body.subscription_id}`);
     expect(sub.status).toBe(200);
     expect(sub.body.data).toMatchObject({ can_proceed_to_payment: true, client_id: r.body.client_id });
+    expect(sub.body.data.chosen_plots.every((p: any) => p.status === 'available')).toBe(true);
     expect(sub.body.data.chosen_plots.map((p: any) => p.id).sort()).toEqual([p1.id, p2.id].sort());
 
     // Tri-Pay saves the sale after the plan is chosen
@@ -53,12 +54,22 @@ describe('Sending a sale to Tri-Pay for the payment plan', () => {
     expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [p1.id])).rows[0]).toMatchObject({ status: 'allocated' });
   });
 
+  it('lets go of the buyer\'s own hold so the checkout sees the plot as available, and the purchase still works', async () => {
+    process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    const lead = (await c.post(ADMIN, '/leads', { name: 'Held Buyer', phone: '08055550020' })).body; const p = plots[7];
+    expect((await c.post(ADMIN, `/plots/${p.id}/reserve`, { lead_id: lead.id })).status).toBe(201);
+    const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [p.id] });
+    expect(r.status).toBe(201);
+    expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [p.id])).rows[0]).toMatchObject({ status: 'available' });
+    expect((await pay('post', '/purchases', { inspection_code: r.body.inspection_code, plots: [{ plot_id: p.id }] })).status).toBe(201);
+  });
+
   it('refuses plots that are held for someone else', async () => {
     process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
     const a = (await c.post(ADMIN, '/leads', { name: 'First Holder', phone: '08055550003' })).body;
     const b = (await c.post(ADMIN, '/leads', { name: 'Second Holder', phone: '08055550004' })).body;
     const p = plots[5];
-    expect((await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: estate.id, plot_ids: [p.id] })).status).toBe(201);
+    expect((await c.post(ADMIN, `/plots/${p.id}/reserve`, { lead_id: a.id })).status).toBe(201);
     const clash = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [p.id] });
     expect(clash.status).toBe(409); expect(JSON.stringify(clash.body)).toContain('reserved for someone else');
   });

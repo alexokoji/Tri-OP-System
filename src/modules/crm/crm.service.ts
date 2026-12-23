@@ -118,7 +118,7 @@ export class CrmService {
   }
 
   /**
-   * Hands a sale over to Tri-Pay: the person is made a client if they are still a lead, the chosen plots are held for them, and a "subscription"
+   * Hands a sale over to Tri-Pay: the person is made a client if they are still a lead and a "subscription"
    * (the form, the estate and the plots they chose) is saved under its own id. Tri-Pay's checkout opens on that id; the payment plan is chosen there,
    * Tri-Pay saves the sale and calls back with POST /api/v1/purchases, and only then do the sales exist here (and the lead is marked won).
    * Answers connected:false, and changes nothing, when Tri-Pay's checkout address is not set, so the caller can book the sale here instead.
@@ -141,7 +141,8 @@ export class CrmService {
     // Tri-Pay's checkout needs every chosen plot to have a size and a price; say plainly which one is missing instead of letting the checkout page fail
     const incomplete = await this.db.rows(`SELECT plot_number, size_sqm, price_kobo FROM plots WHERE id = ANY($1::uuid[]) AND (coalesce(price_kobo, 0) <= 0 OR coalesce(size_sqm, 0) <= 0) ORDER BY plot_number`, [plotIds]);
     if (incomplete.length) throw new UnprocessableEntityException(`Tri-Pay cannot price ${incomplete.map((p: any) => `plot ${p.plot_number} (${Number(p.price_kobo ?? 0) <= 0 ? 'no price' : 'no size'})`).join(', ')}. Set the price and size in Inventory, then try again.`);
-    const days = Number((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings?.reservation_days ?? 7);
+    // Exactly what a website customer's form looks like to Tri-Pay: the plots stay available (a plot the person was holding is let go so the checkout sees it as available);
+    // Tri-Pay's purchase is what takes them off the market. A plot held for someone else, or already sold, is refused.
     for (const id of plotIds) {
       const plot = await this.db.one(`SELECT * FROM plots WHERE id = $1 FOR UPDATE`, [id]);
       if (!plot) throw new NotFoundException('Plot not found');
@@ -150,10 +151,8 @@ export class CrmService {
       if (hold) {
         const mine = hold.client_id === client.id || (!!lead && hold.lead_id === lead.id);
         if (!mine) throw new ConflictException(`Plot ${plot.plot_number} is reserved for someone else`);
-        await this.db.query(`UPDATE reservations SET client_id = $2, expires_at = greatest(expires_at, now() + ($3 || ' days')::interval) WHERE id = $1`, [hold.id, client.id, String(days)]);
-      } else {
-        await this.inventory.reserve(id, { client_id: client.id, days }, actorId);
-      }
+        await this.inventory.releaseReservation(hold.id, 'Sent to Tri-Pay checkout');
+      } else if (plot.status !== 'available') throw new ConflictException(`Plot ${plot.plot_number} is ${plot.status} and cannot be sold`);
     }
     // the same form is reused while it is still unsold, so pressing the button twice never makes two
     const same = await this.db.one(
@@ -173,12 +172,11 @@ export class CrmService {
         [this.db.companyId, lead?.id ?? null, client.id, input.estate_id, today(), input.officer_id ?? lead?.assigned_to ?? client.assigned_officer_id ?? actorId, actorId, code, plotIds]);
     }
     if (lead) {
-      await this.db.query(`UPDATE leads SET client_id = $2, stage_key = 'reserved', last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
-      if (lead.stage_key !== 'reserved') await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, reason, actor_id) VALUES ($1,$2,$3,'reserved','Sent to Tri-Pay to choose the payment plan',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
+      await this.db.query(`UPDATE leads SET client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
     }
     await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null } });
     const checkout_url = `${base.replace(/[?&]$/, '')}${base.includes('?') ? '&' : '?'}id=${sub.id}`;
-    return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, held_days: days, plots: plotIds.length };
+    return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, plots: plotIds.length };
   }
 
   /** A sale for an existing client (no lead to convert): same booking as a conversion. */

@@ -86,7 +86,7 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
 /* Opens Tri-Pay's checkout for a subscription that was just saved. A browser may block the new tab, so the link is also shown. */
 function openTriPay(r) {
   const w = window.open(r.checkout_url, '_blank'); if (w) w.opener = null;
-  openModal({ title: 'Continue in Tri-Pay', body: '<p>The plot' + (r.plots > 1 ? 's are' : ' is') + ' held for the client for ' + r.held_days + ' days.</p><p>Tri-Pay is where the installment plan is chosen. When it is saved there, the sale appears here automatically and the lead is marked won.</p>'
+  openModal({ title: 'Continue in Tri-Pay', body: '<p>The client\'s form and the chosen plot' + (r.plots > 1 ? 's have' : ' has') + ' been sent to Tri-Pay.</p><p>Tri-Pay is where the installment plan is chosen. When it is saved there, the sale appears here automatically and the lead is marked won.</p>'
     + '<p><a class="btn pri" href="' + esc(r.checkout_url) + '" target="_blank" rel="noopener">Open Tri-Pay</a></p><p class="muted small">Subscription ' + esc(r.inspection_code) + '</p>' });
 }
 /* Also opened from the plot drawer in inventory, where clients and leads are not loaded yet. */
