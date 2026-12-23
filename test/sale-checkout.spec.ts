@@ -243,3 +243,23 @@ describe('The same person on another record', () => {
     } finally { await c.app.close(); }
   });
 });
+
+describe('Staff forms read the same as website forms', () => {
+  it('shows unanswered fields as null, never as empty text', async () => {
+    const c = await boot(); process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    try {
+      const key = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+      const estate = (await c.get(PM, '/estates')).body.data[0];
+      const plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+      const lead = await inspectedLead(c, 'Blank Fields', '08055550091', estate.id);
+      const first = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+      await c.db.system(`UPDATE clients SET profile = jsonb_build_object('title','','gender','','date_of_birth','','marital_status','','next_of_kin', jsonb_build_object('name','Kin','phone','','email',''), 'website_form', jsonb_build_object('terms_accepted', true, 'signature_name','Blank Fields','extra', jsonb_build_object('designation','','purpose_of_purchase','Home'))) WHERE id = $1`, [first.body.client_id]);
+      const again = await c.post(ADMIN, '/sales/checkout', { client_id: first.body.client_id, estate_id: estate.id, plot_ids: [plots[0].id] });
+      const sub = await (c.http as any).get('/api/v1/subscriptions/' + again.body.subscription_id).set('authorization', `Bearer ${key}`);
+      const d = sub.body.data; const all = JSON.stringify(d);
+      expect(d.person.profile).toMatchObject({ title: null, gender: null, date_of_birth: null, marital_status: null, next_of_kin: { name: 'Kin', phone: null, email: null } });
+      expect(d.form.extra.designation).toBeUndefined(); expect(d.form.extra.purpose_of_purchase).toBe('Home');
+      expect(all).not.toContain('"gender":""');
+    } finally { await c.app.close(); }
+  });
+});

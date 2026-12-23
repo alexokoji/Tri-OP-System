@@ -21,6 +21,15 @@ export class InspectionCodesService {
    * The submitted subscription form, by its unique id (the id Tri-Pay receives on the checkout link). Everything the customer gave, what they chose,
    * their referral code, and whether they may pay. The same answer as the inspection code lookup, with the form's own id and checkout link added.
    */
+  /** A form filled in by staff keeps unanswered fields as empty text; the website form leaves them out. Tri-Pay reads both the same way: empty means "not given" (null). */
+  static blanksToNull<T>(v: T): T {
+    if (v === '') return null as any;
+    if (Array.isArray(v) || v === null || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v as any).map(([k, x]) => [k, InspectionCodesService.blanksToNull(x)])) as T;
+  }
+
+  static dropBlanks(extra: Record<string, any> | null | undefined) { return extra ? Object.fromEntries(Object.entries(extra).filter(([, x]) => x !== '' && x !== undefined)) : extra ?? null; }
+
   /** An older form was saved before the chosen plots were written into it: fill them in from the plots the subscription holds, in the same keys the website form uses. */
   static withPlots(extra: Record<string, any> | null | undefined, plots: any[], referral: any) {
     const ex: Record<string, any> = { ...(extra ?? {}) };
@@ -69,11 +78,11 @@ export class InspectionCodesService {
       code, inspected, can_proceed_to_payment: inspected,
       inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
       person: client
-        ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email, address: client.address,
-            profile: { title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null } }
+        ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email || null, address: client.address || null,
+            profile: InspectionCodesService.blanksToNull({ title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null }) }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
       referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, tripay_realtor_ref: refRealtor?.tripay_realtor_ref ?? null, realtor_name: p.referral.name ?? null } : null,
-      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withPlots(p.website_form.extra, plots, p.referral) } : null,
+      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withPlots(InspectionCodesService.dropBlanks(p.website_form.extra), plots, p.referral) } : null,
       registration: checklist,
       estate,
       chosen_plots: plots,
