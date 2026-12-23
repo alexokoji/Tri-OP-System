@@ -263,6 +263,13 @@ export class PublicApiWritesController {
         const installments = await this.db.rows(`SELECT seq, due_date, amount_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [sale.id]);
         out.push({ sale_id: sale.id, sale_no: sale.sale_no, plot_id: pl.plot_id, price_kobo: Number(sale.price_kobo), deposit_kobo: Number(sale.deposit_kobo), plan_name: sale.plan_name, installments });
       }
+      if (i.lead_id) {      // a lead that was sent to Tri-Pay from Tri-OP is won once Tri-Pay has saved its sale
+        const lead: any = await this.db.one(`SELECT stage_key FROM leads WHERE id = $1 FOR UPDATE`, [i.lead_id]);
+        if (lead && !['won', 'lost'].includes(lead.stage_key)) {
+          await this.db.query(`UPDATE leads SET stage_key = 'won', client_id = $2, last_activity_at = now() WHERE id = $1`, [i.lead_id, clientId]);
+          await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, reason, actor_id) VALUES ($1,$2,$3,'won','Sale saved in Tri-Pay',$4)`, [this.db.companyId, i.lead_id, lead.stage_key, actor.id]);
+        }
+      }
       return { data: { client_id: clientId, inspection_code: code, external_ref: dto.external_ref ?? null, sales: out } };
     }, this.idem(ik));
   }

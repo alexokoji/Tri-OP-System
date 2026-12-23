@@ -258,6 +258,8 @@ Tri-OP holds the plot inventory. Tri-Pay holds the money. They stay in step like
 
 Answers: `200 processed`; `200 duplicate` for a repeat; `404` unknown `sale_ref`; `422` if the amount is larger than the outstanding balance. `payment.pending` (`payment_id`, `sale_ref`, `amount_kobo`) and `payment.rejected` (`payment_id`, `reason`) are optional.
 
+**A sale started by staff in Tri-OP.** When staff finish a client's subscription form and choose the plots, Tri-OP holds those plots for the client, saves the form as a subscription (its own `id`, an inspection code, the estate and the chosen plots) and opens Tri-Pay's checkout at `<checkout address>?id=<subscription id>`. This is the same hand-off as a website customer. Tri-Pay reads `GET /api/v1/subscriptions/{id}` (client, referral, chosen plots), the client picks the instalment plan, and Tri-Pay saves the sale by calling `POST /api/v1/purchases` (steps 1 and 2 above) with the subscription's `inspection_code`. Tri-OP then creates the sales, marks the lead as won, and payments carry on as in steps 3 and 4. Nothing needs to change on Tri-Pay's side for this: it is the checkout and purchase calls it already makes.
+
 **Reserved versus sold.** In Tri-OP a plot is off the market from step 2, as soon as the purchase is created, so nobody else can buy it while the first instalment is pending. It becomes fully paid at step 4. If you want a plot to stay free until the first instalment is confirmed, call `POST /purchases` only at that moment.
 
 **Reading availability.** `GET /api/v1/plots?estate_id=…&status=available` (scope `inventory:read`), or `GET /api/v1/plots/{id}`. To be told instead of asking, add a webhook for `plot.status_changed` (same shape as 3.2, `data.current.status`).

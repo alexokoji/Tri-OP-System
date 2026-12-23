@@ -33,6 +33,9 @@ class ConvertDto extends createZodDto(z.object({
   plot_id: z.string().uuid(), plan_ref: z.string().optional(), plan_name: z.string().optional(),
   price_kobo: z.number().int().min(0).optional(), deposit_kobo: z.number().int().min(0).optional(), realtor_ref: z.string().optional(),
 })) {}
+class CheckoutDto extends createZodDto(z.object({
+  lead_id: z.string().uuid().optional(), client_id: z.string().uuid().optional(), estate_id: z.string().uuid(), plot_ids: z.array(z.string().uuid()).min(1).max(20), officer_id: z.string().uuid().optional(),
+})) {}
 class ImportDto extends createZodDto(z.object({ csv: z.string().min(5) })) {}
 const saleShape = z.object({
   plot_id: z.string().uuid(), plan_ref: z.string().optional(), plan_name: z.string().optional(),
@@ -198,6 +201,14 @@ export class CrmController {
     await this.scopedLead(u, id, 'convert');
     if (dto.price_kobo !== undefined) this.policy.require(u, 'crm', 'edit');
     return this.svc.convert(id, dto, u.id);
+  }
+
+  /** Sends a finished subscription to Tri-Pay: holds the plots and returns the Tri-Pay checkout link, where the payment plan is chosen and the sale is saved. */
+  @Post('sales/checkout') @Can('crm', 'convert')
+  async checkout(@Body() dto: CheckoutDto, @CurrentUser() u: AuthUser) {
+    if (dto.lead_id) await this.scopedLead(u, dto.lead_id, 'convert');
+    if (dto.officer_id && dto.officer_id !== u.id) this.policy.require(u, 'crm', 'assign');
+    return this.svc.startCheckout(dto, u.id);
   }
 
   // Clients and sales

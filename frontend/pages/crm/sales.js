@@ -47,14 +47,13 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
     ...(lead ? [{ n: 'cname', l: 'Client', ro: true, t: 'text' }] : [{ n: 'clientId', l: 'Client', t: 'select', req: true, o: DB.q('clients').map(c => [c.id, c.name + ' · ' + c.phone]).concat(clientId ? [] : DB.q('leads').filter(l => !['Won', 'Lost'].includes(l.stage)).map(l => ['lead:' + l.id, 'Lead · ' + l.name + ' · ' + l.phone])), hint: clientId ? '' : 'Choosing a lead reserves the plot for them; convert the lead to a sale once the deposit is in.' }]),
     { n: 'estateId', l: 'Estate', t: 'select', req: true, reform: true, o: DB.q('estates').map(e => [e.id, e.name]) },
     { n: 'plotIds', l: 'Plot(s)', t: 'multi', req: true, reform: true, o: v => DB.q('plots').filter(p => p.estate === v.estateId && (p.status === 'available' || p.id === plotId || (lead && p.status === 'reserved' && DB.q('reservations').some(r => r.plotId === p.id && r.leadId === lead.id)))).sort(by(p => +p.no)).map(p => [p.id, p.block + p.no + ' · ' + p.sqm + ' sqm · ' + moneyShort(p.price)]), hint: 'Only available plots are listed. A plot can belong to one active sale.' },
-    { n: 'planId', l: 'Payment plan', t: 'select', reform: true, blank: 'Set in Tri-Pay', o: v => (DB.get('estates', v.estateId)?.plans || []).map(p => [p.id, p.name + (p.months ? ' · ' + p.depositPct + '% deposit' : '')]) },
+    { n: 'planId', l: 'Payment plan', t: 'select', reform: true, blank: 'Choose it in Tri-Pay', hint: 'Leave this empty to choose the installment plan in Tri-Pay, which opens when you continue.', o: v => (DB.get('estates', v.estateId)?.plans || []).map(p => [p.id, p.name + (p.months ? ' · ' + p.depositPct + '% deposit' : '')]) },
     { n: 'sum', t: 'html', html: v => { const e = DB.get('estates', v.estateId); const plan = e?.plans.find(p => p.id === v.planId); const ps = (v.plotIds || []).map(i => DB.get('plots', i)).filter(Boolean); if (ps.length && !(e?.plans || []).length) return `<div class="alert info"><span><b>${money(sum(ps, p => p.price))}</b> total. The payment plan and schedule are set in Tri-Pay and appear on the sale once published.</span></div>`; if (!plan || !ps.length) return '<div class="alert info">Choose plots and a plan to preview the schedule.</div>'; const total = Math.round(sum(ps, p => p.price) * (1 + plan.uplift / 100)); const sch = buildSchedule(total, plan, today()); return `<div class="alert ok"><span><b>${money(total)}</b> total · deposit <b>${money(sch[0].amount)}</b> · ${plan.months ? plan.months + ' instalments of about ' + money(sch[1].amount) : 'paid in full'}. The reservation holds for ${DB.setting('reservationDays')} days until the deposit is confirmed.</span></div>`; } },
     { n: 'realtorId', l: 'Realtor (if any)', t: 'select', o: inducted.map(r => [r.id, r.name + ' · ' + r.level]), blank: 'No realtor' },
     { n: 'officer', l: 'Sales officer', t: 'select', o: salesOfficers().map(u => [u.id, u.name]), blank: false }
   ];
   const vals = { cname: lead?.name || '', clientId: clientId || '', estateId: plot0?.estate || lead?.estateId || '', plotIds: plotId ? [plotId] : [], realtorId: crmRealtor(lead?.realtorId)?.id || '', officer: lead?.officer || (salesOfficers().find(u => u.id === SESS.uid) ? SESS.uid : salesOfficers()[0]?.id) };
-  openForm({ title: 'Create sale', wide: true, fields, vals, submit: stage === 'Reserved' ? 'Reserve plot' : 'Create sale and reserve', onSubmit: v => {
-    if ((DB.get('estates', v.estateId)?.plans || []).length && !v.planId) { toast('Choose a payment plan.', 'warn'); return false; }
+  openForm({ title: 'Create sale', wide: true, fields, vals, submit: stage === 'Reserved' ? 'Reserve plot' : 'Continue to payment', onSubmit: v => {
     const pick = !lead && String(v.clientId).startsWith('lead:') ? DB.get('leads', v.clientId.slice(5)) : null;
     const reload = ['sales', 'leads', 'clients', 'plots', 'estates', 'reservations'];
     if (stage === 'Reserved' || pick) {
@@ -68,9 +67,27 @@ function saleFormOpen({ leadId, clientId, plotId, stage } = {}) {
       toast('Fill in ' + cl.name + '\'s subscription form first. Still to fill: ' + subFormMissing(cl).slice(0, 5).join(', ') + (subFormMissing(cl).length > 5 ? ' and more' : '') + '.', 'warn');
       SUBF_NEXT = { id: cl.id, fn: () => saleFormOpen({ clientId: cl.id, plotId: v.plotIds[0] }) }; setTimeout(() => ACT['cxc.edit']({ dataset: { id: cl.id } }), 60); return false;
     }
+    /* The installment plan is chosen in Tri-Pay: the plots are held, Tri-Pay's checkout opens, and Tri-Pay saves the sale here when it is done.
+       Only when Tri-Pay is not connected (or a plan was chosen here) is the sale booked in Tri-OP itself. */
+    if (!v.planId) {
+      apiAct(async () => {
+        const r = await API.post('/sales/checkout', { lead_id: leadId || (pick && pick.id) || undefined, client_id: leadId || pick ? undefined : v.clientId, estate_id: v.estateId, plot_ids: v.plotIds, officer_id: v.officer || undefined });
+        if (r.connected) { openTriPay(r); return r; }
+        if ((DB.get('estates', v.estateId)?.plans || []).length) throw new Error('Tri-Pay is not connected, so choose a payment plan here.');
+        const out = await createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId });
+        toast((out.length > 1 ? out.length + ' sales created' : 'Sale ' + out[0].sale_no + ' created'), 'ok'); return r;
+      }, { reload });
+      return;
+    }
     apiAct(() => createSale({ clientId: v.clientId, plotIds: v.plotIds, planId: v.planId, officer: v.officer, realtorId: v.realtorId, leadId: leadId || '', estateId: v.estateId }), { reload, ok: r => (r.length > 1 ? r.length + ' sales (one per plot): ' + r.map(x => x.sale_no).join(', ') : 'Sale ' + r[0].sale_no) + ' created. Plan published to Tri-Pay.' })
       .then(r => { if (r && r[0]) setTimeout(async () => { openSale(r[0].id); if (leadId) { await DB.ensure(['clients']); const sl = DB.get('sales', r[0].id), ncl = sl && DB.get('clients', sl.clientId); if (ncl && subFormMissing(ncl).length) toast('Fill in ' + ncl.name + '\'s subscription form on their client page. ' + subFormMissing(ncl).length + ' items are still to fill.', 'warn'); } }, 50); });
   } });
+}
+/* Opens Tri-Pay's checkout for a subscription that was just saved. A browser may block the new tab, so the link is also shown. */
+function openTriPay(r) {
+  const w = window.open(r.checkout_url, '_blank'); if (w) w.opener = null;
+  openModal({ title: 'Continue in Tri-Pay', body: '<p>The plot' + (r.plots > 1 ? 's are' : ' is') + ' held for the client for ' + r.held_days + ' days.</p><p>Tri-Pay is where the installment plan is chosen. When it is saved there, the sale appears here automatically and the lead is marked won.</p>'
+    + '<p><a class="btn pri" href="' + esc(r.checkout_url) + '" target="_blank" rel="noopener">Open Tri-Pay</a></p><p class="muted small">Subscription ' + esc(r.inspection_code) + '</p>' });
 }
 /* Also opened from the plot drawer in inventory, where clients and leads are not loaded yet. */
 ACT['sale.new'] = async el => { const d = { clientId: el?.dataset?.client, plotId: el?.dataset?.plot }; await DB.ensure(['clients', 'leads', 'estates', 'plots', 'reservations', 'realtors']); saleForm(d); };

@@ -1,0 +1,65 @@
+import { boot, Ctx } from './helpers';
+
+const ADMIN = 'admin@triconna.demo', PM = 'property@triconna.demo';
+
+/** Lead -> subscription form -> plots chosen -> Tri-Pay checkout (plan chosen there) -> Tri-Pay saves the sale here -> lead won. */
+describe('Sending a sale to Tri-Pay for the payment plan', () => {
+  let c: Ctx; let payKey: string; let estate: any, plots: any[]; const real = process.env.TRIPAY_CHECKOUT_URL;
+  const pay = (method: 'get' | 'post', path: string, body?: object) => { const r = (c.http as any)[method]('/api/v1' + path).set('authorization', `Bearer ${payKey}`); return body ? r.send(body) : r; };
+
+  beforeAll(async () => {
+    c = await boot();
+    payKey = (await c.post(ADMIN, '/integrations/api-keys', { name: 'Tri-Pay', scopes: ['inspections:read', 'sales:write', 'inventory:read'] })).body.key;
+    estate = (await c.get(PM, '/estates')).body.data[0];
+    plots = (await c.get(PM, `/plots?estate_id=${estate.id}&status=available`)).body.data;
+  });
+  afterAll(async () => { real === undefined ? delete process.env.TRIPAY_CHECKOUT_URL : (process.env.TRIPAY_CHECKOUT_URL = real); await c.app.close(); });
+
+  it('changes nothing and says so when Tri-Pay checkout is not set up', async () => {
+    delete process.env.TRIPAY_CHECKOUT_URL;
+    const lead = (await c.post(ADMIN, '/leads', { name: 'No Checkout', phone: '08055550001' })).body;
+    const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [plots[0].id] });
+    expect(r.status).toBe(201); expect(r.body).toEqual({ connected: false });
+    expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [plots[0].id])).rows[0]).toMatchObject({ status: 'available' });
+  });
+
+  it('holds the plots, returns the Tri-Pay link, and Tri-Pay\'s purchase makes the sale and wins the lead', async () => {
+    process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    const lead = (await c.post(ADMIN, '/leads', { name: 'Checkout Buyer', phone: '08055550002' })).body;
+    const [p1, p2] = plots.slice(0, 2);
+    const r = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [p1.id, p2.id] });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ connected: true, plots: 2 });
+    expect(r.body.checkout_url).toBe(`https://tripay.example/checkout?id=${r.body.subscription_id}`);
+    expect((await c.db.system(`SELECT count(*)::int n FROM plots WHERE id = ANY($1::uuid[]) AND status = 'reserved'`, [[p1.id, p2.id]])).rows[0]).toMatchObject({ n: 2 });
+    expect((await c.db.system(`SELECT count(*)::int n FROM sales WHERE lead_id = $1`, [lead.id])).rows[0]).toMatchObject({ n: 0 });   // no sale until Tri-Pay saves it
+
+    // pressing the button again re-uses the same subscription
+    const again = await c.post(ADMIN, '/sales/checkout', { lead_id: lead.id, estate_id: estate.id, plot_ids: [p2.id, p1.id] });
+    expect(again.body.subscription_id).toBe(r.body.subscription_id);
+
+    // what Tri-Pay's checkout reads
+    const sub = await pay('get', `/subscriptions/${r.body.subscription_id}`);
+    expect(sub.status).toBe(200);
+    expect(sub.body.data).toMatchObject({ can_proceed_to_payment: true, client_id: r.body.client_id });
+    expect(sub.body.data.chosen_plots.map((p: any) => p.id).sort()).toEqual([p1.id, p2.id].sort());
+
+    // Tri-Pay saves the sale after the plan is chosen
+    const buy = await pay('post', '/purchases', { inspection_code: r.body.inspection_code, plots: [{ plot_id: p1.id }, { plot_id: p2.id }], external_ref: 'TP-PUR-77' });
+    expect(buy.status).toBe(201);
+    expect(buy.body.data.sales).toHaveLength(2);
+    expect((await c.db.system(`SELECT stage_key, client_id FROM leads WHERE id = $1`, [lead.id])).rows[0]).toMatchObject({ stage_key: 'won', client_id: r.body.client_id });
+    expect((await c.db.system(`SELECT count(*)::int n FROM sales WHERE client_id = $1 AND tripay_ref = 'TP-PUR-77'`, [r.body.client_id])).rows[0]).toMatchObject({ n: 2 });
+    expect((await c.db.system(`SELECT status FROM plots WHERE id = $1`, [p1.id])).rows[0]).toMatchObject({ status: 'allocated' });
+  });
+
+  it('refuses plots that are held for someone else', async () => {
+    process.env.TRIPAY_CHECKOUT_URL = 'https://tripay.example/checkout';
+    const a = (await c.post(ADMIN, '/leads', { name: 'First Holder', phone: '08055550003' })).body;
+    const b = (await c.post(ADMIN, '/leads', { name: 'Second Holder', phone: '08055550004' })).body;
+    const p = plots[5];
+    expect((await c.post(ADMIN, '/sales/checkout', { lead_id: a.id, estate_id: estate.id, plot_ids: [p.id] })).status).toBe(201);
+    const clash = await c.post(ADMIN, '/sales/checkout', { lead_id: b.id, estate_id: estate.id, plot_ids: [p.id] });
+    expect(clash.status).toBe(409); expect(JSON.stringify(clash.body)).toContain('reserved for someone else');
+  });
+});

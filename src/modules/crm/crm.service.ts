@@ -10,6 +10,8 @@ import { InventoryService } from '../inventory/inventory.service';
 import { LedgerService } from '../finance/ledger.service';
 import { EstatePlansService } from '../inventory/estate-plans.service';
 import { buildSchedule, planTotal } from '../inventory/plans';
+import { randomBytes } from 'node:crypto';
+import { cfg } from '../../config';
 
 export interface LeadInput {
   name: string; phone?: string; email?: string; source?: string; campaign?: string; budget_kobo?: number;
@@ -113,6 +115,67 @@ export class CrmService {
     await this.db.query(`UPDATE leads SET stage_key = 'won', client_id = $2, last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
     await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, actor_id) VALUES ($1,$2,$3,'won',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
     return { sale, client };
+  }
+
+  /**
+   * Hands a sale over to Tri-Pay: the person is made a client if they are still a lead, the chosen plots are held for them, and a "subscription"
+   * (the form, the estate and the plots they chose) is saved under its own id. Tri-Pay's checkout opens on that id; the payment plan is chosen there,
+   * Tri-Pay saves the sale and calls back with POST /api/v1/purchases, and only then do the sales exist here (and the lead is marked won).
+   * Answers connected:false, and changes nothing, when Tri-Pay's checkout address is not set, so the caller can book the sale here instead.
+   */
+  async startCheckout(input: { lead_id?: string; client_id?: string; estate_id: string; plot_ids: string[]; officer_id?: string }, actorId: string) {
+    const base = cfg.tripayCheckoutUrl;
+    if (!base) return { connected: false as const };
+    if (!input.lead_id && !input.client_id) throw new BadRequestException('Choose a lead or a client');
+    const lead = input.lead_id ? await this.db.one(`SELECT * FROM leads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, [input.lead_id]) : null;
+    if (input.lead_id && !lead) throw new NotFoundException('Lead not found');
+    if (lead?.stage_key === 'won') throw new ConflictException('This lead has already been converted');
+    if (lead?.stage_key === 'lost') throw new ConflictException('A lost lead cannot be sold to; reopen it first');
+    let client = input.client_id ? await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [input.client_id]) : lead?.client_id ? await this.db.one(`SELECT * FROM clients WHERE id = $1 AND deleted_at IS NULL`, [lead.client_id]) : null;
+    if (input.client_id && !client) throw new NotFoundException('Client not found');
+    client ??= lead.phone_norm ? await this.db.one(`SELECT * FROM clients WHERE phone_norm = $1 AND deleted_at IS NULL`, [lead.phone_norm]) : null;
+    client ??= await this.db.one(`INSERT INTO clients (company_id, name, phone, phone_norm, email, assigned_officer_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [this.db.companyId, lead.name, lead.phone, lead.phone_norm, lead.email, lead.assigned_to ?? actorId]);
+    const plotIds = [...new Set(input.plot_ids)];
+    if (!plotIds.length) throw new BadRequestException('Choose at least one plot');
+    const days = Number((await this.db.one(`SELECT settings FROM companies WHERE id = $1`, [this.db.companyId]))?.settings?.reservation_days ?? 7);
+    for (const id of plotIds) {
+      const plot = await this.db.one(`SELECT * FROM plots WHERE id = $1 FOR UPDATE`, [id]);
+      if (!plot) throw new NotFoundException('Plot not found');
+      if (plot.estate_id !== input.estate_id) throw new BadRequestException('All plots must be in the same estate');
+      const hold = await this.db.one(`SELECT * FROM reservations WHERE plot_id = $1 AND status = 'active'`, [id]);
+      if (hold) {
+        const mine = hold.client_id === client.id || (!!lead && hold.lead_id === lead.id);
+        if (!mine) throw new ConflictException(`Plot ${plot.plot_number} is reserved for someone else`);
+        await this.db.query(`UPDATE reservations SET client_id = $2, expires_at = greatest(expires_at, now() + ($3 || ' days')::interval) WHERE id = $1`, [hold.id, client.id, String(days)]);
+      } else {
+        await this.inventory.reserve(id, { client_id: client.id, days }, actorId);
+      }
+    }
+    // the same form is reused while it is still unsold, so pressing the button twice never makes two
+    const same = await this.db.one(
+      `SELECT i.id, i.inspection_code FROM site_inspections i WHERE i.client_id = $1 AND i.estate_id = $2 AND i.source = 'tri-op' AND i.status = 'completed'
+          AND i.interest_plot_ids @> $3::uuid[] AND i.interest_plot_ids <@ $3::uuid[] AND i.created_at > now() - interval '30 days' ORDER BY i.created_at DESC LIMIT 1`, [client.id, input.estate_id, plotIds]);
+    let sub = same;
+    if (!sub) {
+      let code = '';
+      for (let n = 0; n < 20 && !code; n++) {
+        const pick = (k: number) => Array.from(randomBytes(k), (b) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
+        const c = `INS-${pick(4)}-${pick(4)}`; if (!(await this.db.one(`SELECT 1 FROM site_inspections WHERE inspection_code = $1`, [c]))) code = c;
+      }
+      if (!code) throw new ConflictException('Could not make a subscription code. Try again.');
+      sub = await this.db.one(
+        `INSERT INTO site_inspections (company_id, lead_id, client_id, estate_id, scheduled_date, scheduled_time, officer_id, status, result, outcome, created_by, completed_at, completed_by, inspection_code, mode, source, interest_plot_ids)
+         VALUES ($1,$2,$3,$4,$5,'10:00',$6,'completed','interested','Subscription form completed in Tri-OP, sent to Tri-Pay for payment',$7,now(),$7,$8,'physical','tri-op',$9) RETURNING id, inspection_code`,
+        [this.db.companyId, lead?.id ?? null, client.id, input.estate_id, today(), input.officer_id ?? lead?.assigned_to ?? client.assigned_officer_id ?? actorId, actorId, code, plotIds]);
+    }
+    if (lead) {
+      await this.db.query(`UPDATE leads SET client_id = $2, stage_key = 'reserved', last_activity_at = now() WHERE id = $1`, [lead.id, client.id]);
+      if (lead.stage_key !== 'reserved') await this.db.query(`INSERT INTO lead_stage_history (company_id, lead_id, from_stage, to_stage, reason, actor_id) VALUES ($1,$2,$3,'reserved','Sent to Tri-Pay to choose the payment plan',$4)`, [this.db.companyId, lead.id, lead.stage_key, actorId]);
+    }
+    await this.audit.record({ action: 'sale.sent_to_tripay', entity: 'client', entityId: client.id, meta: { subscription_id: sub.id, estate_id: input.estate_id, plots: plotIds.length, lead_id: lead?.id ?? null } });
+    const checkout_url = `${base.replace(/[?&]$/, '')}${base.includes('?') ? '&' : '?'}id=${sub.id}`;
+    return { connected: true as const, subscription_id: sub.id, inspection_code: sub.inspection_code, client_id: client.id, checkout_url, held_days: days, plots: plotIds.length };
   }
 
   /** A sale for an existing client (no lead to convert): same booking as a conversion. */
