@@ -19,6 +19,7 @@ import { HrService } from '../../modules/hr/hr.service';
 import { InventoryService } from '../../modules/inventory/inventory.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { WhatsappService } from '../channels/whatsapp.service';
+import { TriPayPullService } from '../../integrations/tripay/tripay-pull.service';
 
 /** Scheduled work: reservation expiry, stale-lead reassignment, collections follow-up, outbox relay. Safe to run repeatedly. */
 @Injectable()
@@ -28,7 +29,7 @@ export class JobsService implements OnModuleDestroy {
   private last = 0;
   private running = false;
 
-  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private accRecurring: RecurringEntriesService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService, private whatsapp: WhatsappService, private webhooks: WebhooksService) {}
+  constructor(private db: DbService, private inventory: InventoryService, private crm: CrmService, private finance: FinanceService, private accRecurring: RecurringEntriesService, private realtors: RealtorsService, private performance: PerformanceService, private reporting: ReportingService, private learning: LearningService, private chat: ChatService, private files: FilesService, private messaging: MessagingService, private recurringTasks: RecurringService, private tasks: TasksService, private cx: CxService, private hr: HrService, private attendance: AttendanceService, private outbox: OutboxService, private whatsapp: WhatsappService, private webhooks: WebhooksService, private tripayPull: TriPayPullService) {}
 
   start(everyMs = 60_000) {
     this.timer = setInterval(() => this.tick().catch((e) => this.log.error(e?.stack || String(e))), everyMs);
@@ -66,6 +67,7 @@ export class JobsService implements OnModuleDestroy {
           cx: await this.cx.runJobs(),
           hr: await this.hr.runJobs(),
           attendance: await this.attendance.runJobs(),
+          tripay_pull: await this.tripayPull.runJobs(),
         }));
       }
       result.outbox = await this.outbox.relayOnce();

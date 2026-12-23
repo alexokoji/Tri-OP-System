@@ -111,7 +111,7 @@ function admTriPayCard() {
     ['Tri-Pay API key', t.has_api_key ? 'Saved (hidden)' : t.source.api_key === 'server' ? 'Set on the server' : '<span class="muted">Not set</span>'],
     ['Events received from Tri-Pay', t.events_received ? t.events_received + ' · last ' + esc(fmtDT(Date.parse(t.last_event_at))) : '<span class="muted">None yet</span>']];
   const body = `<p class="muted" style="margin-bottom:10px">Everything Tri-Pay needs to talk to Tri-OP, and Tri-OP to Tri-Pay, is kept here. Keys are stored scrambled and never shown again. Realtors who sign up in Tri-Pay arrive in Realtors for onboarding, and realtors created in Tri-Pay are told to Tri-Pay the moment they are created here. They cannot earn until their onboarding is approved here.</p>` + kv(rows);
-  return `<div class="adm-gap">${card('Tri-Pay connection', body, { ic: 'link', acts: `<button class="btn sm primary" data-act="tp.edit">${icon('edit', 'sm')} Change</button><button class="btn sm" data-act="tp.secret">${icon('refresh', 'sm')} New webhook secret</button><button class="btn sm" data-act="tp.conn">${icon('check', 'sm')} Test connection</button><button class="btn sm" data-act="tp.sync">${icon('send', 'sm')} Send realtors to Tri-Pay</button><button class="btn sm" data-act="tp.test">${icon('check', 'sm')} Test a referral code</button>` })}</div>`;
+  return `<div class="adm-gap">${card('Tri-Pay connection', body, { ic: 'link', acts: `<button class="btn sm primary" data-act="tp.edit">${icon('edit', 'sm')} Change</button><button class="btn sm" data-act="tp.secret">${icon('refresh', 'sm')} New webhook secret</button><button class="btn sm" data-act="tp.conn">${icon('check', 'sm')} Test connection</button><button class="btn sm" data-act="tp.sync">${icon('send', 'sm')} Send realtors to Tri-Pay</button><button class="btn sm" data-act="tp.discover">${icon('search', 'sm')} Check what Tri-Pay shares</button><button class="btn sm" data-act="tp.pull">${icon('refresh', 'sm')} Pull from Tri-Pay now</button><button class="btn sm" data-act="tp.test">${icon('check', 'sm')} Test a referral code</button>` })}</div>`;
 }
 const dash0 = () => '<span class="muted">—</span>';
 COLL.tripayCfg = async () => perm('admin', 'manage_settings') ? await API.maybe('/integrations/tripay/settings') : null;
@@ -132,6 +132,27 @@ ACT['tp.secret'] = () => confirmDlg('Make a new webhook secret? The old one stop
   });
 }, { yes: 'Make a new secret', danger: true });
 ACT['tp.sync'] = () => confirmDlg('Tell Tri-Pay about every realtor it does not know yet? Realtors created in Tri-OP are sent automatically. This is for realtors who were created before the connection was set up. It is safe to press again.', () => apiAct(() => API.post('/integrations/tripay/realtors/sync', {}), { render: false, reload: ['tripayOutbox'] }).then(r => { if (r) toast(r.queued ? r.queued + ' realtor' + (r.queued === 1 ? '' : 's') + ' queued for Tri-Pay' : 'Tri-Pay has already been told about every realtor'); }), { yes: 'Send them' });
+/* Reads from Tri-Pay with the saved key: first what it makes available, then the payments and purchases themselves. */
+ACT['tp.discover'] = () => apiAct(() => API.post('/integrations/tripay/discover', {}), { render: false }).then(r => {
+  if (!r) return;
+  if (!r.ready) return toast(r.message, 'warn');
+  const rows = r.found.map(f => `<tr><td><code>${esc(f.path)}</code></td><td>${spill('Available', 'ok')}</td><td>${f.kind === 'list' ? (f.count + ' records' + (f.total ? ' of ' + f.total : '')) : 'one record'}</td><td class="small">${esc((f.fields || []).slice(0, 14).join(', '))}</td></tr>`).join('');
+  const refused = (r.refused || []).map(p => `<tr><td><code>${esc(p)}</code></td><td>${spill('Key not allowed', 'bad')}</td><td colspan="2" class="small">Tri-Pay has this list but this API key may not read it. Ask Tri-Pay to allow it.</td></tr>`).join('');
+  openModal({ title: 'What Tri-Pay shares with Tri-OP', wide: true, live: false, body: `<p class="muted" style="margin-bottom:10px">Tri-OP asked Tri-Pay for ${r.tried} likely lists using your API key (read only, nothing was changed). ${r.found.length ? '<b>' + r.found.length + ' answered.</b>' : '<b>None answered.</b> Tri-Pay does not make payments or purchases available through its API yet: ask the Tri-Pay developer to provide them.'} ${r.refused.length ? r.refused.length + ' refused the key. ' : ''}${r.not_available} are not there.</p>`
+    + ((rows || refused) ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Address</th><th>Answer</th><th>Size</th><th>Fields it carries</th></tr></thead><tbody>${rows}${refused}</tbody></table></div>` : '')
+    + `<div class="alert info" style="margin-top:12px"><span>Payments list: <b>${esc(r.in_use.payments || 'none found')}</b> · Purchases list: <b>${esc(r.in_use.purchases || 'none found')}</b>. ${r.in_use.payments || r.in_use.purchases ? 'Press "Pull from Tri-Pay now" to bring them in.' : ''}</span></div>`,
+    foot: `<button class="btn" data-act="tp.paths">Choose the lists</button><button class="btn primary" data-act="ov.close">Close</button>` });
+});
+ACT['tp.paths'] = async () => { let c; try { c = await API.get('/integrations/tripay/pulled'); } catch (e) { return toast(e.message, 'bad'); } const p = c.paths || {};
+  openForm({ title: 'Which Tri-Pay lists to read', submit: 'Save', vals: { payments: p.payments || '', purchases: p.purchases || '' }, fields: [
+    { n: 'payments', l: 'Payments list address', ph: '/api/payments', hint: 'The address under Tri-Pay that lists payments, with their status (awaiting, paid, failed).' },
+    { n: 'purchases', l: 'Purchases list address', ph: '/api/purchases', hint: 'The address that lists purchases (what was bought and what is still owed).' }],
+    onSubmit: v => { apiAct(() => API.put('/integrations/tripay/pull-paths', { payments: (v.payments || '').trim(), purchases: (v.purchases || '').trim() }), { ok: 'Saved' }); } }); };
+ACT['tp.pull'] = () => apiAct(() => API.post('/integrations/tripay/pull', {}), { render: false }).then(r => {
+  if (!r) return; if (!r.ready || r.message) return toast(r.message, 'warn');
+  if (r.errors && r.errors.length) return toast('Tri-Pay answered with a problem: ' + r.errors[0], 'bad');
+  toast('Pulled ' + r.pulled.payments + ' payments and ' + r.pulled.purchases + ' purchases from Tri-Pay. See Finance → Tri-Pay.', 'ok'); DB.invalidate(['tripayPulled']);
+});
 ACT['tp.conn'] = () => apiAct(() => API.post('/integrations/tripay/settings/test', {}), { render: false }).then(r => {
   if (!r) return;
   const row = (ok, txt) => `<div class="mtest ${ok ? 'ok' : 'bad'}">${icon(ok ? 'check' : 'x', 'sm')}<span>${txt}</span></div>`;

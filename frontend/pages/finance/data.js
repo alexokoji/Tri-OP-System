@@ -107,6 +107,8 @@ if (typeof APPROVAL_LABEL !== 'undefined') Object.assign(APPROVAL_LABEL, { invoi
 if (typeof APPR_COLL !== 'undefined') Object.assign(APPR_COLL, { invoice_payment: 'invoices', budget_change: 'budgets' });
 /* Tri-Pay message log: events received from Tri-Pay and messages Tri-OP sends to it. */
 const WH_STATUS = { processed: 'delivered', sent: 'delivered', failed: 'failed', received: 'retrying', pending: 'retrying' };
+/* What Tri-OP has read from Tri-Pay's API: payments and purchases with their status. */
+COLL.tripayPulled = async () => (perm('integrations', 'view') || perm('finance', 'view')) ? ((await API.maybe('/integrations/tripay/pulled')) || { data: [], counts: [], paths: {}, last_pull: null, ready: false }) : { data: [], counts: [], paths: {}, last_pull: null, ready: false };
 COLL.webhooks = async () => {
   if (!perm('integrations', 'view') && !perm('finance', 'view')) return [];
   const [inb, out] = await Promise.all([API.list('/integrations/inbound'), API.list('/integrations/outbox')]);
@@ -118,7 +120,7 @@ NEEDS.finance = (parts) => {
   const tab = parts[0] || 'confirm'; const base = ['payments', 'sales', 'clients'];
   return base.concat({
     confirm: ['plots'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
-    expenses: ['expenses', 'approvals', 'expLimits', 'xpAccounts', 'mySuppliers'], claims: xpNeeds(parts[1]), budgets: ['budgets', 'budChanges', 'approvals'], reports: ['accounts', 'journals', 'commissions', 'realtors'], tripay: ['webhooks', 'journals'],
+    expenses: ['expenses', 'approvals', 'expLimits', 'xpAccounts', 'mySuppliers'], claims: xpNeeds(parts[1]), budgets: ['budgets', 'budChanges', 'approvals'], reports: ['accounts', 'journals', 'commissions', 'realtors'], tripay: ['webhooks', 'journals', 'tripayPulled'],
   }[tab] || []);
 };
 

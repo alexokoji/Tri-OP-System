@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Post, Put, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, HttpCode, NotFoundException, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createZodDto } from 'nestjs-zod';
@@ -11,6 +11,7 @@ import { MockTriPayClient } from '../../platform/outbox/outbox.service';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { TriPayIngestService } from './tripay.service';
 import { TriPaySettingsService, triPayDiag } from './tripay-settings.service';
+import { TriPayPullService } from './tripay-pull.service';
 import { ReferralService } from '../../modules/workspace/referral.service';
 import { RealtorsService } from '../../modules/realtors/realtors.service';
 
@@ -22,6 +23,7 @@ class TriPaySettingsDto extends createZodDto(z.object({
   base_url: z.string().max(300).optional(), referral_url: z.string().max(400).optional(), checkout_url: z.string().max(400).optional(),
   api_key: z.string().max(500).optional(), clear_api_key: z.boolean().optional(), webhook_secret: z.string().max(200).optional(), generate_webhook_secret: z.boolean().optional(),
 })) {}
+class PullPathsDto extends createZodDto(z.object({ payments: z.string().max(300).optional(), purchases: z.string().max(300).optional() })) {}
 class TriPayTestDto extends createZodDto(z.object({ code: z.string().trim().min(1).max(40) })) {}
 const originOf = (req: any) => `${req.headers['x-forwarded-proto'] ?? req.protocol ?? 'https'}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
 
@@ -33,7 +35,7 @@ class SimCommissionDto extends createZodDto(z.object({ sale_ref: z.string(), rea
 
 @ApiTags('Integrations: Tri-Pay') @Controller('integrations')
 export class TriPayController {
-  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService, private settings: TriPaySettingsService, private referrals: ReferralService, private realtors: RealtorsService) {}
+  constructor(private ingest: TriPayIngestService, private db: DbService, private mock: MockTriPayClient, private policy: PolicyService, private settings: TriPaySettingsService, private pulls: TriPayPullService, private referrals: ReferralService, private realtors: RealtorsService) {}
 
   /** Integration staff, or Finance (who work the embedded Tri-Pay screens), may see the log and play Tri-Pay in demo mode. */
   private allow(user: AuthUser, integrations: string, finance: string) {
@@ -53,6 +55,16 @@ export class TriPayController {
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) reject('Bad signature', 'An event arrived with a signature that does not match. Tri-Pay and Tri-OP are not using the same webhook secret: make a new one here and give it to Tri-Pay.');
     return this.ingest.ingest(req.body);
   }
+
+  /** Reads from Tri-Pay's API with the saved key: which lists it makes available, the pull itself, and what has been pulled. */
+  @ApiBearerAuth() @Post('tripay/discover') @HttpCode(200) @Can('admin', 'manage_settings')
+  discover() { return this.pulls.discover(); }
+  @ApiBearerAuth() @Put('tripay/pull-paths') @Can('admin', 'manage_settings')
+  pullPaths(@Body() dto: PullPathsDto) { return this.pulls.setPaths(dto); }
+  @ApiBearerAuth() @Post('tripay/pull') @HttpCode(200) @Can('admin', 'manage_settings')
+  pull() { return this.pulls.pull(); }
+  @ApiBearerAuth() @Get('tripay/pulled')
+  pulled(@CurrentUser() u: AuthUser, @Query('kind') kind?: string, @Query('bucket') bucket?: string) { this.allow(u, 'view', 'view'); return this.pulls.list({ kind, bucket }); }
 
   /** The Tri-Pay connection entered in the Admin console. Keys are never returned. */
   @ApiBearerAuth() @Get('tripay/settings') @Can('admin', 'manage_settings')
