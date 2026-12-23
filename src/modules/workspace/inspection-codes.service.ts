@@ -1,3 +1,4 @@
+import { normalizePhone } from '../../common/util';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { cfg } from '../../config';
 import { DbService } from '../../db/db.service';
@@ -21,6 +22,24 @@ export class InspectionCodesService {
    * The submitted subscription form, by its unique id (the id Tri-Pay receives on the checkout link). Everything the customer gave, what they chose,
    * their referral code, and whether they may pay. The same answer as the inspection code lookup, with the form's own id and checkout link added.
    */
+  /** Phone numbers leave Tri-OP as +234…, however they were typed. */
+  static e164(v: any) { return typeof v === 'string' && v.trim() ? (normalizePhone(v) ?? v) : v ?? null; }
+
+  /**
+   * The person's details the way Tri-Pay's checkout reads them: blank answers as null, phone numbers as +234…, and the means of identification as a type and a masked number.
+   * A client whose only identification is the NIN (the usual case when staff fill the form) shows as type "nin" with the NIN's masked number.
+   */
+  static checkoutProfile(p: any) {
+    const out: any = InspectionCodesService.blanksToNull(p);
+    out.alternate_phone = InspectionCodesService.e164(out.alternate_phone);
+    if (out.next_of_kin) out.next_of_kin = { ...out.next_of_kin, phone: InspectionCodesService.e164(out.next_of_kin.phone) };
+    const labels: Record<string, string> = { 'national id (nin slip)': 'nin', "driver's licence": 'drivers_license', 'international passport': 'passport', "voter's card": 'voters_card', other: 'other' };
+    if (out.id_type) out.id_type = labels[String(out.id_type).toLowerCase()] ?? out.id_type;
+    if (!out.id_number_masked && out.nin_masked) { out.id_number_masked = out.nin_masked; out.id_type = 'nin'; }
+    else if (!out.id_type && out.nin_masked) out.id_type = 'nin';
+    return out;
+  }
+
   /** A form filled in by staff keeps unanswered fields as empty text; the website form leaves them out. Tri-Pay reads both the same way: empty means "not given" (null). */
   static blanksToNull<T>(v: T): T {
     if (v === '') return null as any;
@@ -28,7 +47,18 @@ export class InspectionCodesService {
     return Object.fromEntries(Object.entries(v as any).map(([k, x]) => [k, InspectionCodesService.blanksToNull(x)])) as T;
   }
 
-  static dropBlanks(extra: Record<string, any> | null | undefined) { return extra ? Object.fromEntries(Object.entries(extra).filter(([, x]) => x !== '' && x !== undefined)) : extra ?? null; }
+  static dropBlanks(extra: Record<string, any> | null | undefined) {
+    if (!extra) return extra ?? null;
+    const out: Record<string, any> = Object.fromEntries(Object.entries(extra).filter(([, x]) => x !== '' && x !== undefined));
+    if (out.work_phone) out.work_phone = InspectionCodesService.e164(out.work_phone);
+    return out;
+  }
+
+  /** The initial deposit chosen for this purchase, in the form's extra answers too (initial_deposit_pct, initial_deposit_kobo). */
+  static withDeposit(extra: Record<string, any> | null | undefined, i: any) {
+    if (i.initial_deposit_pct == null) return extra ?? null;
+    return { ...(extra ?? {}), initial_deposit_pct: Number(i.initial_deposit_pct), initial_deposit_kobo: Number(i.initial_deposit_kobo ?? 0) };
+  }
 
   /** An older form was saved before the chosen plots were written into it: fill them in from the plots the subscription holds, in the same keys the website form uses. */
   static withPlots(extra: Record<string, any> | null | undefined, plots: any[], referral: any) {
@@ -74,15 +104,16 @@ export class InspectionCodesService {
     const checklist = client ? registrationChecklist(p) : { client_registered: false, identification: false, next_of_kin: false, passport_photo: false, id_document: false, terms_signed: false };
     const inspected = i.status === 'completed';
     return { data: {
+      initial_deposit: i.initial_deposit_pct != null ? { pct: Number(i.initial_deposit_pct), kobo: Number(i.initial_deposit_kobo ?? 0), total_kobo: plots.reduce((t: number, pl: any) => t + Number(pl.price_kobo), 0), balance_kobo: plots.reduce((t: number, pl: any) => t + Number(pl.price_kobo), 0) - Number(i.initial_deposit_kobo ?? 0) } : null,
       subscription_id: i.id, client_id: client?.id ?? null, checkout_url: InspectionCodesService.checkoutUrl(i.id), submitted_at: i.created_at,
       code, inspected, can_proceed_to_payment: inspected,
       inspection: { id: i.id, status: i.status, result: i.result, mode: i.mode, source: i.source, scheduled_date: i.scheduled_date, scheduled_time: i.scheduled_time, completed_at: i.completed_at, cancel_reason: i.cancel_reason, officer_name: i.officer_name, notes_for_client: null },
       person: client
-        ? { type: 'client', id: client.id, name: client.name, phone: client.phone, email: client.email || null, address: client.address || null,
-            profile: InspectionCodesService.blanksToNull({ title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null }) }
+        ? { type: 'client', id: client.id, name: client.name, phone: InspectionCodesService.e164(client.phone), email: client.email || null, address: client.address || null,
+            profile: InspectionCodesService.checkoutProfile({ title: p.title, gender: p.gender, date_of_birth: p.date_of_birth, marital_status: p.marital_status, nationality: p.nationality, state_of_origin: p.state_of_origin, occupation: p.occupation, employer: p.employer, alternate_phone: p.alternate_phone, id_type: p.id_type, id_number_masked: p.id_number_masked, nin_masked: p.nin_masked, next_of_kin: p.next_of_kin ?? null }) }
         : { type: 'lead', id: lead?.id ?? null, name: lead?.name ?? null, phone: lead?.phone ?? null, email: lead?.email ?? null, location: lead?.location ?? null, profile: null },
       referral: p.referral ? { code: p.referral.code ?? null, realtor_id: p.referral.realtor_id ?? null, tripay_realtor_ref: refRealtor?.tripay_realtor_ref ?? null, realtor_name: p.referral.name ?? null } : null,
-      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withPlots(InspectionCodesService.dropBlanks(p.website_form.extra), plots, p.referral) } : null,
+      form: p.website_form ? { terms_accepted: !!p.website_form.terms_accepted, signature_name: p.website_form.signature_name ?? null, signed_on: p.website_form.signed_on ?? null, extra: InspectionCodesService.withDeposit(InspectionCodesService.withPlots(InspectionCodesService.dropBlanks(p.website_form.extra), plots, p.referral), i) } : null,
       registration: checklist,
       estate,
       chosen_plots: plots,

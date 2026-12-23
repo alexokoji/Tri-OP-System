@@ -257,7 +257,7 @@ export class PublicApiWritesController {
         const plot: any = await this.db.one(`SELECT id, estate_id FROM plots WHERE id = $1`, [pl.plot_id]);
         if (!plot) throw new NotFoundException(`Plot ${pl.plot_id} not found`);
         if (plot.estate_id !== i.estate_id) throw new UnprocessableEntityException('That plot is not in the estate that was inspected');
-        const { sale } = await this.crm.saleForClient(clientId, { plot_id: pl.plot_id, plan_ref: pl.plan_ref ?? dto.plan_ref, deposit_kobo: dto.deposit_kobo, realtor_ref: dto.realtor_ref }, officer);
+        const { sale } = await this.crm.saleForClient(clientId, { plot_id: pl.plot_id, plan_ref: pl.plan_ref ?? dto.plan_ref, deposit_kobo: dto.deposit_kobo, deposit_pct: i.initial_deposit_pct != null ? Number(i.initial_deposit_pct) : undefined, realtor_ref: dto.realtor_ref }, officer);
         if (dto.external_ref) await this.db.query(`UPDATE sales SET tripay_ref = $2 WHERE id = $1`, [sale.id, dto.external_ref]);
         await this.audit.record({ action: 'sale.created_via_api', entity: 'sale', entityId: sale.id, meta: { inspection_code: code, external_ref: dto.external_ref ?? null } });
         const installments = await this.db.rows(`SELECT seq, due_date, amount_kobo FROM sale_installments WHERE sale_id = $1 ORDER BY seq`, [sale.id]);
