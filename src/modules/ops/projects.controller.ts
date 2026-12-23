@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
@@ -47,6 +47,12 @@ export class ProjectsController {
 
   @Patch('projects/:id') @Can('projects', 'view')
   update(@Param('id') id: string, @Body() dto: ProjectPatchDto, @CurrentUser() u: AuthUser) { return this.svc.update(id, dto, u); }
+
+  @Post('projects/:id/archive') @Can('projects', 'view')
+  archive(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.archive(id, u); }
+
+  @Delete('projects/:id') @Can('projects', 'view')
+  remove(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.remove(id, u); }
 
   @Post('projects/:id/status') @Can('projects', 'view')
   status(@Param('id') id: string, @Body() dto: StatusDto, @CurrentUser() u: AuthUser) { return this.svc.setStatus(id, dto.status, dto.force, u); }

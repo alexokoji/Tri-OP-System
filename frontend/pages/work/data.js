@@ -33,7 +33,7 @@ COLL.projects = async () => {
   return ps.map(p => ({
     id: p.id, code: p.code, name: p.name, desc: p.description || '', owner: p.owner_id, dept: p.department || '', deptId: p.department_id || '', status: PRJ_ST_IN[p.status] || capWords(p.status),
     start: day(p.start_date), due: day(p.due_date), team: p.member_ids || [], template: false, kind: p.linked_type === ESTATE_DEV || (!p.linked_type && p.budget_kobo != null) ? 'estate-dev' : '', estate: p.linked_type === ESTATE_DEV ? p.linked_id || '' : '',
-    budget: naira(p.budget_kobo), nTasks: p.tasks, nDone: p.done, nOver: p.overdue, cby: p.created_by || '', created: ms(p.created_at),
+    budget: naira(p.budget_kobo), archived: !!p.archived, nTasks: p.tasks, nDone: p.done, nOver: p.overdue, cby: p.created_by || '', created: ms(p.created_at),
   })).concat(tpls.map(t => {
     const s = t.structure || {}; const tasks = s.tasks || [];
     return { id: t.id, name: t.name, desc: t.description || '', template: true, owner: '', dept: '', status: 'Planned', kind: '', team: [],

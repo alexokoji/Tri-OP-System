@@ -24,7 +24,7 @@ export class ProjectsService {
 
   async requireProject(user: AuthUser, id: string) {
     const v = this.tasks.projectVisibility(user, 'p', 2);
-    const p = await this.db.one(`SELECT p.* FROM projects p WHERE p.id = $1 AND ${v.sql}`, [id, ...v.params]);
+    const p = await this.db.one(`SELECT p.* FROM projects p WHERE p.id = $1 AND p.deleted_at IS NULL AND ${v.sql}`, [id, ...v.params]);
     if (!p) throw new NotFoundException('Project not found');
     return p;
   }
@@ -82,7 +82,7 @@ export class ProjectsService {
 
   async list(user: AuthUser, q: Record<string, string>) {
     const v = this.tasks.projectVisibility(user, 'p', 1);
-    const p = [...v.params]; const w = [v.sql];
+    const p = [...v.params]; const w = [v.sql, 'p.deleted_at IS NULL'];
     if (q.status) { p.push(q.status); w.push(`p.status = ANY(string_to_array($${p.length}, ','))`); }
     if (q.owner_id) { p.push(q.owner_id); w.push(`p.owner_id = $${p.length}`); }
     if (q.department_id) { p.push(q.department_id); w.push(`p.department_id = $${p.length}`); }
@@ -90,7 +90,8 @@ export class ProjectsService {
     if (q.q) { p.push(`%${q.q}%`); w.push(`(p.name ILIKE $${p.length} OR p.code ILIKE $${p.length})`); }
     return this.db.rows(
       `SELECT p.id, p.code, p.name, p.status, p.start_date, p.due_date, p.owner_id, u.full_name AS owner, d.name AS department, p.budget_kobo,
-              p.description, p.department_id, p.linked_type, p.linked_id, p.created_by, p.created_at,
+              p.description, p.department_id, p.linked_type, p.linked_id, p.created_by, p.created_at, p.completed_at, p.archived_at,
+              (p.status IN ('completed','cancelled') AND (p.archived_at IS NOT NULL OR p.completed_at < now() - interval '30 days')) AS archived,
               coalesce((SELECT array_agg(m.user_id) FROM project_members m WHERE m.project_id = p.id), '{}') AS member_ids,
               count(t.id) FILTER (WHERE t.status <> 'cancelled')::int AS tasks, count(t.id) FILTER (WHERE t.status = 'done')::int AS done,
               count(t.id) FILTER (WHERE t.status IN ('open','in_progress','in_review','blocked') AND t.due_at < now())::int AS overdue
@@ -132,6 +133,26 @@ export class ProjectsService {
     return after;
   }
 
+  /** Moves a completed or cancelled project to the Archive now (they also move by themselves, 30 days after completion). Setting any status again restores it. */
+  async archive(id: string, user: AuthUser) {
+    const p = await this.requireEditor(user, id);
+    if (!['completed', 'cancelled'].includes(p.status)) throw new ConflictException('Only a completed or cancelled project can be archived');
+    await this.db.query(`UPDATE projects SET archived_at = now() WHERE id = $1`, [id]);
+    await this.audit.record({ action: 'project.archived', entity: 'project', entityId: id, before: { status: p.status } });
+    return { id, archived: true };
+  }
+
+  /** Deletes a project from the Archive: the project and its tasks are hidden everywhere and kept in the database (deleted_at, deleted_by), not erased. */
+  async remove(id: string, user: AuthUser) {
+    const p = await this.requireEditor(user, id);
+    const a: any = await this.db.one(`SELECT (status IN ('completed','cancelled') AND (archived_at IS NOT NULL OR completed_at < now() - interval '30 days')) AS archived FROM projects WHERE id = $1`, [id]);
+    if (!a?.archived) throw new ConflictException('Only a project in the Archive can be deleted. Archive it first.');
+    await this.db.query(`UPDATE tasks SET deleted_at = coalesce(deleted_at, now()), deleted_by = coalesce(deleted_by, $2) WHERE project_id = $1`, [id, user.id]);
+    await this.db.query(`UPDATE projects SET deleted_at = now(), deleted_by = $2 WHERE id = $1`, [id, user.id]);
+    await this.audit.record({ action: 'project.deleted', entity: 'project', entityId: id, before: { name: p.name, code: p.code, status: p.status } });
+    return { deleted: true };
+  }
+
   async setStatus(id: string, status: string, force: boolean, user: AuthUser) {
     const p = await this.requireEditor(user, id);
     if (!['planning', 'active', 'on_hold', 'completed', 'cancelled'].includes(status)) throw new BadRequestException('Unknown status');
@@ -139,7 +160,7 @@ export class ProjectsService {
       const open = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM tasks WHERE project_id = $1 AND deleted_at IS NULL AND status IN ('open','in_progress','in_review','blocked')`, [id]);
       if (open!.n) throw new ConflictException({ statusCode: 409, message: `${open!.n} task(s) are still open. Finish them, or complete the project anyway.`, open_tasks: open!.n });
     }
-    await this.db.query(`UPDATE projects SET status = $2, completed_at = CASE WHEN $2 = 'completed' THEN now() END WHERE id = $1`, [id, status]);
+    await this.db.query(`UPDATE projects SET status = $2, completed_at = CASE WHEN $2 = 'completed' THEN now() END, archived_at = NULL WHERE id = $1`, [id, status]);
     await this.audit.record({ action: 'project.status_changed', entity: 'project', entityId: id, before: { status: p.status }, after: { status }, meta: { forced: force } });
     const members = await this.db.rows<{ user_id: string }>(`SELECT user_id FROM project_members WHERE project_id = $1`, [id]);
     await this.notifications.notify(members.map((m) => m.user_id).filter((x) => x !== user.id), { type: 'project.status', title: `Project ${p.code} is now ${status.replace('_', ' ')}`, link: { project_id: id } });
