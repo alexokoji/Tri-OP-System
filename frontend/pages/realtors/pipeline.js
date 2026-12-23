@@ -38,9 +38,11 @@ function moveRealtor(id, stage) {
 }
 function inductRealtor(id) {
   const r = DB.get('realtors', id); if (!isTarpAdmin()) return toast('Only the TARP Admin can approve Form C and induct a realtor.', 'bad');
-  if (r.inductionRequested) return toast('Form C is already approved. Tri-Pay is creating the Associate account.', 'warn');
+  if (r.inductionRequested) return toast(r.createdIn === 'tri-pay' ? 'Form C is already approved. Tri-Pay is creating the Associate account.' : 'Form C is already approved.', 'warn');
   const missing = RLT_CHECK.filter(([k]) => k !== 'formC' && !r.checklist?.[k]?.done); if (missing.length) return toast('Still to complete: ' + missing.map(m => m[1]).join(', '), 'warn');
-  confirmDlg(`Approve Form C for <b>${esc(r.name)}</b> and send them to Tri-Pay? Tri-Pay creates their Associate account and referral code.`, () => { apiAct(async () => { if (!r.checklist?.formC?.done) await rltSetItem(id, 'formC', true); return API.post('/realtors/' + id + '/induct'); }, { reload: ['realtors'], ok: 'Form C approved. Tri-Pay will create the Associate account and referral code.' }); }, { title: 'Approve Form C and induct', yes: 'Induct realtor' });
+  const fromTp = r.createdIn === 'tri-pay';
+  confirmDlg(fromTp ? `Approve Form C for <b>${esc(r.name)}</b> and send them to Tri-Pay? Tri-Pay creates their Associate account and referral code.` : `Approve Form C for <b>${esc(r.name)}</b> and induct them? They become an Associate now and get their referral code right away. Tri-Pay is told.`,
+    () => { apiAct(async () => { if (!r.checklist?.formC?.done) await rltSetItem(id, 'formC', true); return API.post('/realtors/' + id + '/induct'); }, { reload: ['realtors'], ok: res => fromTp ? 'Form C approved. Tri-Pay will create the Associate account and referral code.' : r.name + ' is now an Associate. Referral code ' + ((res && res.referral_code) || '') + '.' }); }, { title: 'Approve Form C and induct', yes: 'Induct realtor' });
 }
 function promoteRealtor(id) { const r = DB.get('realtors', id); toast('Realtor levels are set in Tri-Pay, not here. When Tri-Pay promotes ' + (r ? r.name : 'this realtor') + ' to Maverick, the new level shows on this screen by itself.', 'warn'); }
 async function openRealtor(id) {

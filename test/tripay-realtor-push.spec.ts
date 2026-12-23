@@ -53,8 +53,13 @@ describe('Realtors created in Tri-OP are sent to Tri-Pay', () => {
     expect((await c.post(TARP, `/realtors/${r.id}/induct`)).status).toBeLessThan(300);
     await relay();
     expect(got.find((g) => g.topic === 'realtor.inducted' && g.payload.realtor_ref === r.id).payload.tripay_realtor_ref).toBe('TP-PUSH-1');
-    expect((await c.webhook('associate.created', { realtor_ref: r.id, tripay_realtor_ref: 'TP-PUSH-1', referral_code: 'PUSH-0001' })).status).toBe(200);
-    expect((await c.get(TARP, `/realtors/${r.id}`)).body).toMatchObject({ stage: 'inducted', referral_code: 'PUSH-0001' });
+    // inducted in Tri-OP the moment Form C was approved, with a code made here; Tri-Pay was told the code
+    const after = (await c.get(TARP, `/realtors/${r.id}`)).body;
+    expect(after).toMatchObject({ stage: 'inducted', referral_code: expect.stringMatching(/^[A-Z]{2}\d{6}$/) });
+    expect(got.find((g) => g.topic === 'realtor.inducted' && g.payload.realtor_ref === r.id).payload).toMatchObject({ referral_code: after.referral_code, created_in: 'tri-op', inducted: true });
+    // Tri-Pay's associate account arrives later with the same code (or even a different one): the realtor stays inducted and keeps the code Tri-OP issued
+    expect((await c.webhook('associate.created', { realtor_ref: r.id, tripay_realtor_ref: 'TP-PUSH-1', referral_code: 'OTHER-0001' })).status).toBe(200);
+    expect((await c.get(TARP, `/realtors/${r.id}`)).body).toMatchObject({ stage: 'inducted', referral_code: after.referral_code, tripay_realtor_ref: 'TP-PUSH-1' });
   });
 
   it('when Tri-Pay confirms later with its own realtor.registered, the induction waits and then goes with the same ID', async () => {
