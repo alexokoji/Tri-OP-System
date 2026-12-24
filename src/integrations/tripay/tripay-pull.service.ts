@@ -109,8 +109,9 @@ export class TriPayPullService {
     return p;
   }
 
+  private lastNote = '';
   private async readAll(path: string, since?: string) {
-    const rows: any[] = []; let next: string | null = null; let seenFirst: string | null = null;
+    const rows: any[] = []; this.lastNote = ''; let next: string | null = null; let seenFirst: string | null = null;
     for (let page = 1; page <= 50; page++) {
       const u = next ? this.url(next) : this.url(path, { page: String(page), page_size: '100', ...(since ? { updated_since: since } : {}) });
       const res = await fetch(u, { headers: this.headers(), signal: AbortSignal.timeout(15000) });
@@ -119,6 +120,7 @@ export class TriPayPullService {
       if (res.status === 429) throw new Error(`${path}: Tri-Pay asked us to slow down (429); the next scheduled read will continue`);
       if (!res.ok) throw new Error(`${path} answered ${res.status}`);
       const body: any = await res.json().catch(() => null); const list = extractList(body);
+      if (page === 1) this.lastNote = JSON.stringify(body ?? null).slice(0, 220);
       if (!list) throw new Error(`${path} did not answer with a list`);
       const first = list[0] ? JSON.stringify(list[0]).slice(0, 200) : null;
       if (page > 1 && !next && first && first === seenFirst) break;              // the address ignores paging and repeats itself
@@ -164,12 +166,13 @@ export class TriPayPullService {
     const paths = co?.p?.paths ?? {}; const checkpoint: string | undefined = opts.full ? undefined : co?.p?.checkpoint;
     const since = checkpoint ? new Date(new Date(checkpoint).getTime() - 5 * 60_000).toISOString() : undefined;
     const startedAt = new Date().toISOString();
+    let me: any = null; try { const mr = await fetch(this.url('/api/v1/me'), { headers: this.headers(), signal: AbortSignal.timeout(8000) }); if (mr.ok) { const mb: any = await mr.json().catch(() => null); me = mb?.data ?? mb; } } catch { /* optional */ }
     const counts: Record<string, number> = {}; const errors: string[] = []; const skipped: string[] = []; let applied = 0; const lists: { key: string; path: string; count: number | null; error: string | null }[] = [];
     for (const [kind, key] of PULLS) {
       const path = paths[key] || `/api/v1/${key}`;
       try {
-        const rows = await this.readAll(path, key === 'plans' ? undefined : since);
-        counts[key] = 0; lists.push({ key, path, count: rows.length, error: null });
+        const rows = await this.readAll(path, key === 'plans' ? undefined : since); const note = this.lastNote;
+        counts[key] = 0; lists.push({ key, path, count: rows.length, error: null, ...(rows.length === 0 ? { answer: note } : {}) } as any);
         for (const raw of rows) {
           if (await this.save(kind, raw)) {
             counts[key]++;
@@ -184,7 +187,7 @@ export class TriPayPullService {
     const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors, commissions_applied: applied, commissions_skipped: skipped.slice(0, 10) };
     await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`,
       [this.db.companyId, JSON.stringify({ last_pull: done, ...(errors.length ? {} : { checkpoint: startedAt }) })]);
-    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) } };
+    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) }, mode: since ? `Only what changed since ${checkpoint}` : 'Everything', me: me ? { name: me.name ?? me.key_name ?? null, scopes: me.scopes ?? null } : null };
   }
 
   /** Scheduled: every ten minutes, when a key and list addresses are saved. */

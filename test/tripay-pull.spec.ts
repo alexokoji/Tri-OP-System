@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { boot, Ctx } from './helpers';
+import { TriPayPullService } from '../src/integrations/tripay/tripay-pull.service';
 
 const ADMIN = 'admin@triconna.demo', FIN1 = 'finance1@triconna.demo';
 const KEY = 'tp_pull_key_0123456789';
@@ -79,14 +80,18 @@ describe('Reading from Tri-Pay\'s API', () => {
     expect(row.sale_no).toBe(sale.sale_no);
   });
 
-  it('once every list has been read, the next read asks only for what changed', async () => {
+  it('a scheduled read asks only for what changed; a read started by hand takes everything again', async () => {
     eventsOn = true; sinceSeen = null;
     const first = (await c.post(ADMIN, '/integrations/tripay/pull', {})).body;
-    expect(first.errors).toEqual([]); expect(first.pulled.events).toBe(1);
-    expect(sinceSeen).toBeNull();                                  // this read still took everything (no checkpoint yet)
-    const second = (await c.post(ADMIN, '/integrations/tripay/pull', {})).body;
-    expect(second.errors).toEqual([]);
-    expect(sinceSeen).toMatch(/^\d{4}-\d{2}-\d{2}T/);               // now it sends updated_since, a few minutes before the last read
+    expect(first.errors).toEqual([]); expect(first.pulled.events).toBe(1); expect(first.mode).toBe('Everything');
+    expect(sinceSeen).toBeNull();
+    const svc = c.app.get(TriPayPullService);
+    const run = await c.db.runInTenant((await c.db.system(`SELECT id FROM companies LIMIT 1`)).rows[0].id, undefined, () => svc.pull());
+    expect((run as any).errors).toEqual([]);
+    expect(sinceSeen).toMatch(/^\d{4}-\d{2}-\d{2}T/);               // the scheduled kind sends updated_since, a few minutes before the last complete read
+    sinceSeen = null;
+    const again = (await c.post(ADMIN, '/integrations/tripay/pull', {})).body;
+    expect(again.mode).toBe('Everything'); expect(sinceSeen).toBeNull();     // by hand: everything, whatever the checkpoint says
     const ev = (await c.get(FIN1, '/integrations/tripay/pulled?kind=event')).body.data[0];
     expect(ev).toMatchObject({ external_id: 'EVT-1', status: 'failed', bucket: 'failed' });
   });

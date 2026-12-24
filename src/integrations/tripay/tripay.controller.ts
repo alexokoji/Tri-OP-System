@@ -62,7 +62,7 @@ export class TriPayController {
   @ApiBearerAuth() @Put('tripay/pull-paths') @Can('admin', 'manage_settings')
   pullPaths(@Body() dto: PullPathsDto) { return this.pulls.setPaths(dto); }
   @ApiBearerAuth() @Post('tripay/pull') @HttpCode(200) @Can('admin', 'manage_settings')
-  pull() { return this.pulls.pull(); }
+  pull() { return this.pulls.pull({ full: true }); }       // pressed by hand: read everything again, so nothing an earlier read missed stays missing
   @ApiBearerAuth() @Get('tripay/pulled')
   pulled(@CurrentUser() u: AuthUser, @Query('kind') kind?: string, @Query('bucket') bucket?: string) { this.allow(u, 'view', 'view'); return this.pulls.list({ kind, bucket }); }
 

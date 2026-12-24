@@ -152,9 +152,9 @@ ACT['tp.pull'] = () => apiAct(() => API.post('/integrations/tripay/pull', {}), {
   if (!r) return; if (!r.ready || r.message) return toast(r.message, 'warn');
   DB.invalidate(['tripayPulled', 'commissions', 'payments']);
   const names = { payments: 'Payments', purchases: 'Purchases', checkouts: 'Checkouts', commissions: 'Commissions', realtors: 'Realtors', plans: 'Plans', events: 'Events' };
-  const rows = (r.lists || []).map(l => `<tr><td>${esc(names[l.key] || l.key)}</td><td><code>${esc(l.path)}</code></td><td>${l.error ? spill('Problem', 'bad') : spill('Read', 'ok')}</td><td class="small">${l.error ? esc(l.error) : l.count + ' records'}</td></tr>`).join('');
+  const rows = (r.lists || []).map(l => `<tr><td>${esc(names[l.key] || l.key)}</td><td><code>${esc(l.path)}</code></td><td>${l.error ? spill('Problem', 'bad') : spill('Read', 'ok')}</td><td class="small">${l.error ? esc(l.error) : l.count + ' records' + (l.count === 0 && l.answer ? '<br><span class="muted">Tri-Pay answered: <code>' + esc(l.answer) + '</code></span>' : '')}</td></tr>`).join('');
   const cm = r.commissions || { applied: 0, skipped: [] };
-  openModal({ title: 'Read from Tri-Pay', wide: true, live: false, body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>List</th><th>Address</th><th>Result</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  openModal({ title: 'Read from Tri-Pay', wide: true, live: false, body: `<p class="muted small" style="margin-bottom:8px">${esc(r.mode || '')}${r.me ? ' · Key: <b>' + esc(r.me.name || '') + '</b>' + (r.me.scopes ? ' · allowed: ' + esc([].concat(r.me.scopes).join(', ')) : '') : ''}</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>List</th><th>Address</th><th>Result</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>`
     + `<div class="alert ${cm.skipped.length ? 'warn' : 'info'}" style="margin-top:12px"><span><b>Commissions:</b> ${cm.applied} recorded in Tri-OP${cm.skipped.length ? ', ' + cm.skipped.length + ' left out: ' + esc(cm.skipped.slice(0, 3).join(' · ')) : ''}.</span></div>`
     + `<p class="muted small" style="margin-top:10px">Everything read is listed under Finance → Tri-Pay, and you can open any row to see exactly what Tri-Pay sent.</p>`, foot: '<button class="btn primary" data-act="ov.close">Close</button>' });
 });
