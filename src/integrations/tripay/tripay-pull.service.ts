@@ -130,11 +130,19 @@ export class TriPayPullService {
     return rows;
   }
 
-  /** A commission Tri-Pay reports becomes a commission in Tri-OP (Finance → Commissions, the realtor's network totals). */
-  private async applyCommission(raw: any) {
-    const realtor = raw?.realtor_ref ?? raw?.tripay_realtor_ref; const amount = raw?.amount_kobo;
-    if (!raw?.id || !realtor || !Number.isFinite(Number(amount)) || String(raw.status ?? '').toLowerCase() === 'reversed') return;
-    await this.finance.ingestTriPayCommission({ id: String(raw.id), realtor_ref: String(realtor), amount_kobo: Math.round(Number(amount)), sale_ref: raw.sale_ref ?? raw.purchase_ref ?? raw.external_ref ?? raw.purchase_id ?? null, status: raw.status });
+  /** A commission Tri-Pay reports becomes a commission in Tri-OP (Finance → Commissions, the realtor's network totals). Returns why it was left out, if it was. */
+  private async applyCommission(raw: any): Promise<string | null> {
+    const first = (keys: string[]) => { for (const k of keys) if (raw?.[k] !== undefined && raw?.[k] !== null && raw?.[k] !== '') return raw[k]; return undefined; };
+    const id = first(['id', 'commission_id']);
+    const realtor = first(['realtor_ref', 'tripay_realtor_ref', 'realtor_id', 'associate_ref', 'beneficiary_ref', 'payee_ref']);
+    let amount = first(['amount_kobo', 'commission_kobo', 'commission_amount_kobo', 'payout_kobo', 'total_kobo']);
+    if (amount === undefined) { const k = Object.keys(raw ?? {}).find((x) => /_kobo$/.test(x) && Number.isFinite(Number(raw[x]))); if (k) amount = raw[k]; }
+    if (!id) return 'no id';
+    if (!realtor) return `no realtor reference (fields seen: ${Object.keys(raw ?? {}).slice(0, 12).join(', ')})`;
+    if (!Number.isFinite(Number(amount))) return `no amount in kobo (fields seen: ${Object.keys(raw ?? {}).slice(0, 12).join(', ')})`;
+    if (String(raw.status ?? '').toLowerCase() === 'reversed') return 'reversed in Tri-Pay';
+    await this.finance.ingestTriPayCommission({ id: String(id), realtor_ref: String(realtor), amount_kobo: Math.round(Number(amount)), sale_ref: first(['sale_ref', 'purchase_ref', 'external_ref', 'purchase_id', 'sale_no']) ?? null, status: raw.status });
+    return null;
   }
 
   private async save(kind: string, raw: any) {
@@ -156,27 +164,27 @@ export class TriPayPullService {
     const paths = co?.p?.paths ?? {}; const checkpoint: string | undefined = opts.full ? undefined : co?.p?.checkpoint;
     const since = checkpoint ? new Date(new Date(checkpoint).getTime() - 5 * 60_000).toISOString() : undefined;
     const startedAt = new Date().toISOString();
-    const counts: Record<string, number> = {}; const errors: string[] = [];
+    const counts: Record<string, number> = {}; const errors: string[] = []; const skipped: string[] = []; let applied = 0; const lists: { key: string; path: string; count: number | null; error: string | null }[] = [];
     for (const [kind, key] of PULLS) {
       const path = paths[key] || `/api/v1/${key}`;
       try {
         const rows = await this.readAll(path, key === 'plans' ? undefined : since);
-        counts[key] = 0;
+        counts[key] = 0; lists.push({ key, path, count: rows.length, error: null });
         for (const raw of rows) {
           if (await this.save(kind, raw)) {
             counts[key]++;
-            if (kind === 'commission') await this.applyCommission(raw).catch((e: any) => errors.push(`commission ${raw?.id}: ${String(e?.message ?? e).slice(0, 120)}`));
+            if (kind === 'commission') { const why = await this.applyCommission(raw).catch((e: any) => `error: ${String(e?.message ?? e).slice(0, 140)}`); if (why) skipped.push(`commission ${raw?.id ?? '?'}: ${why}`); else applied++; }
           }
           if (kind === 'purchase' && raw?.id) {
             try { for (const row of await this.readAll(`${path.replace(/\/$/, '')}/${raw.id}/instalments`)) await this.save('instalment', { purchase_id: raw.id, sale_ref: raw.external_ref ?? raw.id, ...row }); } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 160)); }
           }
         }
-      } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 200)); }
+      } catch (e: any) { const m = String(e?.message ?? e).slice(0, 200); errors.push(m); lists.push({ key, path, count: null, error: m }); }
     }
-    const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors };
+    const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors, commissions_applied: applied, commissions_skipped: skipped.slice(0, 10) };
     await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`,
       [this.db.companyId, JSON.stringify({ last_pull: done, ...(errors.length ? {} : { checkpoint: startedAt }) })]);
-    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors };
+    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) } };
   }
 
   /** Scheduled: every ten minutes, when a key and list addresses are saved. */

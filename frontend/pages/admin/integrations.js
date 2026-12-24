@@ -150,8 +150,13 @@ ACT['tp.paths'] = async () => { let c; try { c = await API.get('/integrations/tr
     onSubmit: v => { apiAct(() => API.put('/integrations/tripay/pull-paths', { payments: (v.payments || '').trim(), purchases: (v.purchases || '').trim() }), { ok: 'Saved' }); } }); };
 ACT['tp.pull'] = () => apiAct(() => API.post('/integrations/tripay/pull', {}), { render: false }).then(r => {
   if (!r) return; if (!r.ready || r.message) return toast(r.message, 'warn');
-  if (r.errors && r.errors.length) toast('Some lists could not be read: ' + r.errors.slice(0, 2).join(' · '), 'warn');
-  const p = r.pulled; toast('Read from Tri-Pay: ' + p.payments + ' payments, ' + p.purchases + ' purchases, ' + p.checkouts + ' checkouts, ' + p.commissions + ' commissions, ' + p.realtors + ' realtors, ' + p.plans + ' plans. See Finance → Tri-Pay.', 'ok'); DB.invalidate(['tripayPulled']);
+  DB.invalidate(['tripayPulled', 'commissions', 'payments']);
+  const names = { payments: 'Payments', purchases: 'Purchases', checkouts: 'Checkouts', commissions: 'Commissions', realtors: 'Realtors', plans: 'Plans', events: 'Events' };
+  const rows = (r.lists || []).map(l => `<tr><td>${esc(names[l.key] || l.key)}</td><td><code>${esc(l.path)}</code></td><td>${l.error ? spill('Problem', 'bad') : spill('Read', 'ok')}</td><td class="small">${l.error ? esc(l.error) : l.count + ' records'}</td></tr>`).join('');
+  const cm = r.commissions || { applied: 0, skipped: [] };
+  openModal({ title: 'Read from Tri-Pay', wide: true, live: false, body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>List</th><th>Address</th><th>Result</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table></div>`
+    + `<div class="alert ${cm.skipped.length ? 'warn' : 'info'}" style="margin-top:12px"><span><b>Commissions:</b> ${cm.applied} recorded in Tri-OP${cm.skipped.length ? ', ' + cm.skipped.length + ' left out: ' + esc(cm.skipped.slice(0, 3).join(' · ')) : ''}.</span></div>`
+    + `<p class="muted small" style="margin-top:10px">Everything read is listed under Finance → Tri-Pay, and you can open any row to see exactly what Tri-Pay sent.</p>`, foot: '<button class="btn primary" data-act="ov.close">Close</button>' });
 });
 ACT['tp.conn'] = () => apiAct(() => API.post('/integrations/tripay/settings/test', {}), { render: false }).then(r => {
   if (!r) return;
