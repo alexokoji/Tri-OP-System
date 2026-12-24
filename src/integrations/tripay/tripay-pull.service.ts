@@ -110,11 +110,11 @@ export class TriPayPullService {
   }
 
   private lastNote = '';
-  private async readAll(path: string, since?: string) {
+  private async readAll(path: string, since?: string, quick = false) {
     const rows: any[] = []; this.lastNote = ''; let next: string | null = null; let seenFirst: string | null = null;
-    for (let page = 1; page <= 50; page++) {
+    for (let page = 1; page <= (quick ? 3 : 50); page++) {
       const u = next ? this.url(next) : this.url(path, { page: String(page), page_size: '100', ...(since ? { updated_since: since } : {}) });
-      const res = await fetch(u, { headers: this.headers(), signal: AbortSignal.timeout(15000) });
+      const res = await fetch(u, { headers: this.headers(), signal: AbortSignal.timeout(quick ? 6000 : 15000) });
       if (res.status === 403) throw new Error(`${path}: this API key may not read it (403)`);
       if (res.status === 401) throw new Error(`${path}: Tri-Pay refused the API key (401)`);
       if (res.status === 429) throw new Error(`${path}: Tri-Pay asked us to slow down (429); the next scheduled read will continue`);
@@ -143,7 +143,9 @@ export class TriPayPullService {
     if (!realtor) return `no realtor reference (fields seen: ${Object.keys(raw ?? {}).slice(0, 12).join(', ')})`;
     if (!Number.isFinite(Number(amount))) return `no amount in kobo (fields seen: ${Object.keys(raw ?? {}).slice(0, 12).join(', ')})`;
     if (String(raw.status ?? '').toLowerCase() === 'reversed') return 'reversed in Tri-Pay';
-    await this.finance.ingestTriPayCommission({ id: String(id), realtor_ref: String(realtor), amount_kobo: Math.round(Number(amount)), sale_ref: first(['sale_ref', 'purchase_ref', 'external_ref', 'purchase_id', 'sale_no']) ?? null, status: raw.status });
+    await this.finance.ingestTriPayCommission({ id: String(id), realtor_ref: String(realtor), amount_kobo: Math.round(Number(amount)), sale_ref: first(['sale_ref', 'purchase_ref', 'external_ref', 'purchase_id', 'sale_no']) ?? null, status: raw.status,
+      kind: first(['kind', 'type', 'role', 'award']) ?? null, rate_pct: Number.isFinite(Number(first(['rate_pct', 'rate', 'percentage', 'percent']))) ? Number(first(['rate_pct', 'rate', 'percentage', 'percent'])) : null,
+      base_kobo: Number.isFinite(Number(first(['base_kobo', 'basis_kobo', 'payment_kobo', 'payment_amount_kobo']))) ? Number(first(['base_kobo', 'basis_kobo', 'payment_kobo', 'payment_amount_kobo'])) : null, source_realtor_ref: first(['source_realtor_ref', 'from_realtor_ref', 'downline_ref', 'referred_realtor_ref']) ?? null });
     return null;
   }
 
@@ -160,7 +162,7 @@ export class TriPayPullService {
    * Reads Tri-Pay's lists now and keeps them. The first read takes everything; later reads ask only for what changed since the last complete read
    * (with a short overlap). The instalment schedule is read again for every purchase that changed. The checkpoint moves only when every list succeeded.
    */
-  async pull(opts: { full?: boolean } = {}) {
+  async pull(opts: { full?: boolean; quick?: boolean } = {}) {
     if (!this.ready()) return { ready: false, message: 'Save the Tri-Pay address and API key first.' };
     const co: any = await this.db.one(`SELECT settings->'tripay_pull' AS p FROM companies WHERE id = $1`, [this.db.companyId]);
     const paths = co?.p?.paths ?? {}; const checkpoint: string | undefined = opts.full ? undefined : co?.p?.checkpoint;
@@ -171,7 +173,7 @@ export class TriPayPullService {
     for (const [kind, key] of PULLS) {
       const path = paths[key] || `/api/v1/${key}`;
       try {
-        const rows = await this.readAll(path, key === 'plans' ? undefined : since); const note = this.lastNote;
+        const rows = await this.readAll(path, key === 'plans' ? undefined : since, opts.quick); const note = this.lastNote;
         counts[key] = 0; lists.push({ key, path, count: rows.length, error: null, ...(rows.length === 0 ? { answer: note } : {}) } as any);
         for (const raw of rows) {
           if (await this.save(kind, raw)) {
@@ -179,7 +181,7 @@ export class TriPayPullService {
             if (kind === 'commission') { const why = await this.applyCommission(raw).catch((e: any) => `error: ${String(e?.message ?? e).slice(0, 140)}`); if (why) skipped.push(`commission ${raw?.id ?? '?'}: ${why}`); else applied++; }
           }
           if (kind === 'purchase' && raw?.id) {
-            try { for (const row of await this.readAll(`${path.replace(/\/$/, '')}/${raw.id}/instalments`)) await this.save('instalment', { purchase_id: raw.id, sale_ref: raw.external_ref ?? raw.id, ...row }); } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 160)); }
+            try { for (const row of await this.readAll(`${path.replace(/\/$/, '')}/${raw.id}/instalments`, undefined, opts.quick)) await this.save('instalment', { purchase_id: raw.id, sale_ref: raw.external_ref ?? raw.id, ...row }); } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 160)); }
           }
         }
       } catch (e: any) { const m = String(e?.message ?? e).slice(0, 200); errors.push(m); lists.push({ key, path, count: null, error: m }); }
@@ -190,9 +192,22 @@ export class TriPayPullService {
     return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) }, mode: since ? `Only what changed since ${checkpoint}` : 'Everything', me: me ? { name: me.name ?? me.key_name ?? null, scopes: me.scopes ?? null } : null };
   }
 
-  /** Scheduled: every ten minutes, when a key and list addresses are saved. */
+  /**
+   * Called when a screen that shows Tri-Pay's data is opened (commissions, the Tri-Pay screen): reads what changed in the last moments, at most once every
+   * 15 seconds, so opening or refreshing the page shows what Tri-Pay has now instead of what it had at the last scheduled read. Never fails the page.
+   */
+  async freshen(maxAgeMs = 15_000) {
+    if (!this.ready()) return;
+    try {
+      const co: any = await this.db.one(`SELECT settings->'tripay_pull'->'last_pull'->>'at' AS at FROM companies WHERE id = $1`, [this.db.companyId]);
+      if (co?.at && Date.now() - new Date(co.at).getTime() < maxAgeMs) return;
+      await this.pull({ quick: true });
+    } catch (e: any) { this.log.warn(`Quick read failed: ${e?.message}`); }
+  }
+
+  /** Scheduled: every two minutes, when a key is saved. */
   async runJobs() {
-    if (!this.ready() || Date.now() - this.lastRun < 10 * 60_000) return null;
+    if (!this.ready() || Date.now() - this.lastRun < 2 * 60_000) return null;
     this.lastRun = Date.now();
     try { return await this.pull(); } catch (e: any) { this.log.warn(`Pull failed: ${e?.message}`); return null; }
   }

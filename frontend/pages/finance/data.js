@@ -14,7 +14,10 @@ COLL.payments = async () => !perm('finance', 'view') ? [] : (await API.list('/fi
 COLL.commissions = async () => !perm('finance', 'view') ? [] : (await API.list('/finance/commissions')).map(c => {
   const base = naira(c.sale_price_kobo), amount = naira(c.amount_kobo);
   return { id: c.id, ref: c.external_ref, saleId: c.sale_id || '', saleNo: c.sale_no || '', realtorId: c.realtor_ref, realtorRef: c.realtor_ref, payeeName: c.realtor_name || c.realtor_ref,
-    type: 'Sales commission', base, rate: base ? Math.round(amount / base * 1000) / 10 : 0, amount, status: c.status, created: ms(c.created_at), approvedAt: ms(c.approved_at) };
+    type: c.kind === 'upline' ? 'Upline referral' : c.kind === 'direct' ? 'Sales commission' : 'Commission', kind: c.kind || '',
+    /* the rate and basis Tri-Pay worked it out on; when it did not say, no rate is shown (amount over the whole sale price would only be a guess, since commission follows what has been paid) */
+    base: c.base_kobo != null ? naira(c.base_kobo) : base, baseKnown: c.base_kobo != null, rate: c.rate_pct != null ? Number(c.rate_pct) : (c.base_kobo != null && Number(c.base_kobo) > 0 ? Math.round(Number(c.amount_kobo) / Number(c.base_kobo) * 10000) / 100 : null),
+    note: c.check_note || '', sourceRealtor: c.source_realtor_ref || '', amount, status: c.status, created: ms(c.created_at), approvedAt: ms(c.approved_at) };
 });
 /* Expense requisitions (FIN-08). The category is stored with the requisition; older rows fall back to their ledger account. */
 const FIN_EXP_ACCT = { 'Marketing': '6100', 'Salaries': '6010' };

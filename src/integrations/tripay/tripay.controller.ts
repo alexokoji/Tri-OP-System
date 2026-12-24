@@ -64,7 +64,7 @@ export class TriPayController {
   @ApiBearerAuth() @Post('tripay/pull') @HttpCode(200) @Can('admin', 'manage_settings')
   pull() { return this.pulls.pull({ full: true }); }       // pressed by hand: read everything again, so nothing an earlier read missed stays missing
   @ApiBearerAuth() @Get('tripay/pulled')
-  pulled(@CurrentUser() u: AuthUser, @Query('kind') kind?: string, @Query('bucket') bucket?: string) { this.allow(u, 'view', 'view'); return this.pulls.list({ kind, bucket }); }
+  async pulled(@CurrentUser() u: AuthUser, @Query('kind') kind?: string, @Query('bucket') bucket?: string) { this.allow(u, 'view', 'view'); await this.pulls.freshen(); return this.pulls.list({ kind, bucket }); }
 
   /** The Tri-Pay connection entered in the Admin console. Keys are never returned. */
   @ApiBearerAuth() @Get('tripay/settings') @Can('admin', 'manage_settings')

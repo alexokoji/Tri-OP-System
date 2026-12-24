@@ -10,6 +10,7 @@ import { Can, CurrentUser } from '../../platform/auth/decorators';
 import { PolicyService } from '../../platform/rbac/policy.service';
 import { FinanceService } from './finance.service';
 import { LedgerService } from './ledger.service';
+import { TriPayPullService } from '../../integrations/tripay/tripay-pull.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const kobo = z.number().int().positive();
@@ -38,7 +39,7 @@ class QuoteDto extends createZodDto(z.object({ file: z.string().regex(/^file:[0-
 
 @ApiTags('Finance') @ApiBearerAuth() @Controller()
 export class FinanceController {
-  constructor(private db: DbService, private fin: FinanceService, private ledger: LedgerService, private audit: AuditService, private policy: PolicyService) {}
+  constructor(private db: DbService, private fin: FinanceService, private ledger: LedgerService, private audit: AuditService, private policy: PolicyService, private tripayPull: TriPayPullService) {}
 
   // Client payments (state mirrored from Tri-Pay; confirmation happens on the embedded Tri-Pay screen)
   @Get('finance/payments') @Can('finance', 'view')
@@ -77,6 +78,7 @@ export class FinanceController {
 
   @Get('finance/commissions') @Can('finance', 'view')
   async commissions(@Query('status') status?: string) {
+    await this.tripayPull.freshen();                 // what Tri-Pay reports now, not what it reported at the last scheduled read
     return { data: await this.db.rows(
       `SELECT cp.*, s.sale_no, s.price_kobo AS sale_price_kobo, r.id AS realtor_id, r.name AS realtor_name
          FROM commission_payouts cp LEFT JOIN sales s ON s.id = cp.sale_id LEFT JOIN realtors r ON r.tripay_realtor_ref = cp.realtor_ref
