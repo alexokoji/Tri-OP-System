@@ -203,6 +203,26 @@ export class FinanceService implements OnModuleInit {
       [this.db.companyId, p.commission_id, sale?.id ?? null, p.realtor_ref, p.amount_kobo]);
   }
 
+  /**
+   * A commission read from Tri-Pay's API (not an event): keep it, then follow its status. calculated stays awaiting approval; approved posts the payable here;
+   * paid also records the payout, without telling Tri-Pay (it paid it). The sale is found by the sale number or by Tri-Pay's purchase reference; a
+   * multi-plot purchase links to its first sale. Safe to repeat.
+   */
+  async ingestTriPayCommission(p: { id: string; realtor_ref: string; amount_kobo: number; sale_ref?: string | null; status?: string | null }) {
+    const sale = p.sale_ref ? await this.db.one(`SELECT id FROM sales WHERE sale_no = $1 OR tripay_ref = $1 ORDER BY (sale_no = $1) DESC, sale_no LIMIT 1`, [p.sale_ref]) : null;
+    await this.db.query(
+      `INSERT INTO commission_payouts (company_id, external_ref, sale_id, realtor_ref, amount_kobo) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (company_id, external_ref) DO UPDATE SET amount_kobo = EXCLUDED.amount_kobo, sale_id = coalesce(commission_payouts.sale_id, EXCLUDED.sale_id) WHERE commission_payouts.status = 'calculated'`,
+      [this.db.companyId, p.id, sale?.id ?? null, p.realtor_ref, p.amount_kobo]);
+    const st = String(p.status ?? '').toLowerCase();
+    if (st === 'approved' || st === 'paid') await this.approveCommission({ commission_id: p.id, approved_by: 'tri-pay' });
+    if (st === 'paid') {
+      const c = await this.db.one(`SELECT id, status FROM commission_payouts WHERE external_ref = $1`, [p.id]);
+      if (c && c.status === 'approved') await this.payCommission(c.id, { fromTriPay: true });
+    }
+    return { id: p.id, status: st };
+  }
+
   /** Approved by the Operations Director on the embedded Tri-Pay screen; Tri-OP posts the payable. */
   async approveCommission(p: { commission_id: string; approved_by?: string }) {
     const c = await this.db.one(`SELECT * FROM commission_payouts WHERE external_ref = $1 FOR UPDATE`, [p.commission_id]);
@@ -216,14 +236,14 @@ export class FinanceService implements OnModuleInit {
     return { ...c, status: 'approved' };
   }
 
-  async payCommission(id: string) {
+  async payCommission(id: string, opts: { fromTriPay?: boolean } = {}) {
     const c = await this.db.one(`SELECT * FROM commission_payouts WHERE id = $1 FOR UPDATE`, [id]);
     if (!c) throw new NotFoundException('Commission not found');
     if (c.status !== 'approved') throw new ConflictException(`Only approved commissions can be paid (this one is ${c.status})`);
     await this.ledger.post({ memo: `Commission payout ${c.external_ref} to realtor ${c.realtor_ref}`, sourceType: 'commission_paid', sourceId: c.id,
       lines: [{ account_code: '2040', debit_kobo: c.amount_kobo }, { account_code: '1010', credit_kobo: c.amount_kobo }] });
     await this.db.query(`UPDATE commission_payouts SET status = 'paid' WHERE id = $1`, [id]);
-    await this.outbox.enqueue('commission.paid', { commission_id: c.external_ref, realtor_ref: c.realtor_ref, amount_kobo: c.amount_kobo, paid_on: today() }, `commission.paid:${c.id}`);
+    if (!opts.fromTriPay) await this.outbox.enqueue('commission.paid', { commission_id: c.external_ref, realtor_ref: c.realtor_ref, amount_kobo: c.amount_kobo, paid_on: today() }, `commission.paid:${c.id}`);
     await this.audit.record({ action: 'commission.paid', entity: 'commission', entityId: id, meta: { amount_kobo: c.amount_kobo } });
     return { id, status: 'paid' };
   }

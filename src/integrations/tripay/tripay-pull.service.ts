@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { cfg } from '../../config';
 import { DbService } from '../../db/db.service';
 import { AuditService } from '../../platform/audit/audit.service';
+import { FinanceService } from '../../modules/finance/finance.service';
 
 const RESOURCES = ['me', 'payments', 'purchases', 'checkouts', 'events', 'transactions', 'orders', 'installments', 'subscriptions', 'sales', 'invoices', 'receipts', 'associates', 'realtors', 'clients', 'estates', 'plans', 'plots', 'commissions'];
 const PREFIXES = ['/api', '/api/v1', '/v1'];
@@ -62,7 +63,7 @@ const shape = (body: any) => {
 export class TriPayPullService {
   private log = new Logger('TriPayPull');
   private lastRun = 0;
-  constructor(private db: DbService, private audit: AuditService) {}
+  constructor(private db: DbService, private audit: AuditService, private finance: FinanceService) {}
 
   private headers() { return { accept: 'application/json', ...(cfg.tripayApiKey ? { authorization: `Bearer ${cfg.tripayApiKey}` } : {}) }; }
   private url(path: string, q: Record<string, string> = {}) {
@@ -129,6 +130,13 @@ export class TriPayPullService {
     return rows;
   }
 
+  /** A commission Tri-Pay reports becomes a commission in Tri-OP (Finance → Commissions, the realtor's network totals). */
+  private async applyCommission(raw: any) {
+    const realtor = raw?.realtor_ref ?? raw?.tripay_realtor_ref; const amount = raw?.amount_kobo;
+    if (!raw?.id || !realtor || !Number.isFinite(Number(amount)) || String(raw.status ?? '').toLowerCase() === 'reversed') return;
+    await this.finance.ingestTriPayCommission({ id: String(raw.id), realtor_ref: String(realtor), amount_kobo: Math.round(Number(amount)), sale_ref: raw.sale_ref ?? raw.purchase_ref ?? raw.external_ref ?? raw.purchase_id ?? null, status: raw.status });
+  }
+
   private async save(kind: string, raw: any) {
     const n = normalize(raw, kind); if (!n.external_id || n.external_id.includes('undefined')) return false;
     await this.db.query(
@@ -155,7 +163,10 @@ export class TriPayPullService {
         const rows = await this.readAll(path, key === 'plans' ? undefined : since);
         counts[key] = 0;
         for (const raw of rows) {
-          if (await this.save(kind, raw)) counts[key]++;
+          if (await this.save(kind, raw)) {
+            counts[key]++;
+            if (kind === 'commission') await this.applyCommission(raw).catch((e: any) => errors.push(`commission ${raw?.id}: ${String(e?.message ?? e).slice(0, 120)}`));
+          }
           if (kind === 'purchase' && raw?.id) {
             try { for (const row of await this.readAll(`${path.replace(/\/$/, '')}/${raw.id}/instalments`)) await this.save('instalment', { purchase_id: raw.id, sale_ref: raw.external_ref ?? raw.id, ...row }); } catch (e: any) { errors.push(String(e?.message ?? e).slice(0, 160)); }
           }
