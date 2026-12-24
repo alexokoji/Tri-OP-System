@@ -211,13 +211,17 @@ export class FinanceService implements OnModuleInit {
   async ingestTriPayCommission(p: { id: string; realtor_ref: string; amount_kobo: number; sale_ref?: string | null; status?: string | null; kind?: string | null; rate_pct?: number | null; base_kobo?: number | null; source_realtor_ref?: string | null }) {
     const sale = p.sale_ref ? await this.db.one(`SELECT id FROM sales WHERE sale_no = $1 OR tripay_ref = $1 ORDER BY (sale_no = $1) DESC, sale_no LIMIT 1`, [p.sale_ref]) : null;
     const kind = /up|refer/i.test(p.kind ?? '') ? 'upline' : /direct|sale|own/i.test(p.kind ?? '') ? 'direct' : null;
-    const note = await this.commissionCheck(kind, p.realtor_ref, p.amount_kobo, p.rate_pct ?? null, p.base_kobo ?? null);
+    const note = await this.commissionCheck(kind, p.realtor_ref, p.amount_kobo, p.rate_pct ?? null, p.base_kobo ?? null, sale?.id ?? null, p.source_realtor_ref ?? null, p.id, p.sale_ref ?? null);
     await this.db.query(
-      `INSERT INTO commission_payouts (company_id, external_ref, sale_id, realtor_ref, amount_kobo, kind, rate_pct, base_kobo, source_realtor_ref, check_note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      `INSERT INTO commission_payouts (company_id, external_ref, sale_id, realtor_ref, amount_kobo, kind, rate_pct, base_kobo, source_realtor_ref, check_note, sale_ref) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (company_id, external_ref) DO UPDATE SET sale_id = coalesce(commission_payouts.sale_id, EXCLUDED.sale_id), kind = coalesce(EXCLUDED.kind, commission_payouts.kind), rate_pct = coalesce(EXCLUDED.rate_pct, commission_payouts.rate_pct),
-         base_kobo = coalesce(EXCLUDED.base_kobo, commission_payouts.base_kobo), source_realtor_ref = coalesce(EXCLUDED.source_realtor_ref, commission_payouts.source_realtor_ref), check_note = EXCLUDED.check_note,
+         base_kobo = coalesce(EXCLUDED.base_kobo, commission_payouts.base_kobo), source_realtor_ref = coalesce(EXCLUDED.source_realtor_ref, commission_payouts.source_realtor_ref), check_note = EXCLUDED.check_note, sale_ref = coalesce(commission_payouts.sale_ref, EXCLUDED.sale_ref),
          amount_kobo = CASE WHEN commission_payouts.status = 'calculated' THEN EXCLUDED.amount_kobo ELSE commission_payouts.amount_kobo END`,
-      [this.db.companyId, p.id, sale?.id ?? null, p.realtor_ref, p.amount_kobo, kind, p.rate_pct ?? null, p.base_kobo ?? null, p.source_realtor_ref ?? null, note]);
+      [this.db.companyId, p.id, sale?.id ?? null, p.realtor_ref, p.amount_kobo, kind, p.rate_pct ?? null, p.base_kobo ?? null, p.source_realtor_ref ?? null, note, p.sale_ref ?? null]);
+    if (kind === 'direct' && (sale?.id || p.sale_ref)) {      // an upline award that arrived before the realtor's own commission is checked again now that the level of the sale is known
+      const ups = await this.db.rows(`SELECT external_ref, realtor_ref, amount_kobo, rate_pct, base_kobo, source_realtor_ref, sale_ref FROM commission_payouts WHERE kind = 'upline' AND ((sale_id IS NOT NULL AND sale_id = $1) OR (sale_ref IS NOT NULL AND sale_ref = $2))`, [sale?.id ?? null, p.sale_ref ?? null]);
+      for (const u of ups) await this.db.query(`UPDATE commission_payouts SET check_note = $2 WHERE external_ref = $1`, [u.external_ref, await this.commissionCheck('upline', u.realtor_ref, Number(u.amount_kobo), u.rate_pct != null ? Number(u.rate_pct) : null, u.base_kobo != null ? Number(u.base_kobo) : null, sale?.id ?? null, u.source_realtor_ref, u.external_ref, u.sale_ref)]);
+    }
     const st = String(p.status ?? '').toLowerCase();
     if (st === 'approved' || st === 'paid') await this.approveCommission({ commission_id: p.id, approved_by: 'tri-pay' });
     if (st === 'paid') {
@@ -229,18 +233,32 @@ export class FinanceService implements OnModuleInit {
 
   /**
    * The policy: the realtor who made the sale earns their level's rate (Level 1, 2, 3) of the sale, and the upline who referred that realtor earns the referral rate
-   * IN ADDITION, from the same sale: the two are separate amounts and never share one rate. Returns a plain sentence when Tri-Pay's rate differs, else null.
+   * IN ADDITION, from the same sale: the two are separate amounts and never share one rate. Once the realtor is at Level 3 (the top rate) the upline earns nothing from them.
+   * Returns a plain sentence when Tri-Pay's commission differs from that, else null.
    */
-  async commissionCheck(kind: string | null, realtorRef: string, amountKobo: number, ratePct: number | null, baseKobo: number | null): Promise<string | null> {
+  async commissionCheck(kind: string | null, realtorRef: string, amountKobo: number, ratePct: number | null, baseKobo: number | null, saleId: string | null = null, sourceRef: string | null = null, ownId: string | null = null, saleRef: string | null = null): Promise<string | null> {
     const co: any = await this.db.one(`SELECT settings->'commission_rates' AS r FROM companies WHERE id = $1`, [this.db.companyId]);
     const rates = { level_1: Number(co?.r?.level_1 ?? 10), level_2: Number(co?.r?.level_2 ?? 12), level_3: Number(co?.r?.level_3 ?? 15), referral: Number(co?.r?.referral ?? 3) };
+    if (kind === 'upline') {
+      // an upline earns nothing from a realtor who has reached the top rate (Level 3): decided by the rate their own commission on that sale was paid at, else by their level now
+      const direct: any = (saleId || saleRef) ? await this.db.one(`SELECT rate_pct, realtor_ref FROM commission_payouts WHERE kind = 'direct' AND external_ref <> $1 AND ((sale_id IS NOT NULL AND sale_id = $2) OR (sale_ref IS NOT NULL AND sale_ref = $3)) ORDER BY created_at LIMIT 1`, [ownId ?? '', saleId, saleRef]) : null;
+      let atTop = false;
+      if (direct?.rate_pct != null) atTop = Number(direct.rate_pct) >= rates.level_3 - 0.01;
+      else { const src: any = (sourceRef ?? direct?.realtor_ref) ? await this.db.one(`SELECT tripay_level FROM realtors WHERE tripay_realtor_ref = $1`, [sourceRef ?? direct?.realtor_ref]) : null; atTop = Number(src?.tripay_level ?? 0) === 3; }
+      if (atTop) return `This upline commission should not exist: the realtor who made the sale is at ${rates.level_3}% (Level 3), and an upline earns nothing from a Level 3 realtor.`;
+    }
     const rate = ratePct ?? (baseKobo && baseKobo > 0 ? Math.round((amountKobo / baseKobo) * 10000) / 100 : null);
     if (rate === null || !kind) return null;
     let expected: number; let label: string;
     if (kind === 'upline') { expected = rates.referral; label = 'upline referral'; }
     else {
       const r: any = await this.db.one(`SELECT stage, tripay_level FROM realtors WHERE tripay_realtor_ref = $1`, [realtorRef]);
-      const lvl = Number(r?.tripay_level ?? (r?.stage === 'maverick' ? 2 : 1));
+      if (r?.tripay_level == null && r?.stage !== 'maverick') {
+        // Tri-OP does not know this realtor's level yet: any of the three level rates is acceptable, anything else is not
+        const ok = [rates.level_1, rates.level_2, rates.level_3].some((x) => Math.abs(rate - x) <= 0.01);
+        return ok ? null : `Tri-Pay used ${rate}%, which is not one of the level rates (${rates.level_1}%, ${rates.level_2}% or ${rates.level_3}%).`;
+      }
+      const lvl = Number(r?.tripay_level ?? 2);
       expected = lvl === 3 ? rates.level_3 : lvl === 2 ? rates.level_2 : rates.level_1; label = `Level ${lvl}`;
     }
     return Math.abs(rate - expected) > 0.01 ? `Tri-Pay used ${rate}% but the policy for ${label} is ${expected}%.` : null;

@@ -2,6 +2,7 @@ import http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { boot, Ctx } from './helpers';
 import { TriPayPullService } from '../src/integrations/tripay/tripay-pull.service';
+import { FinanceService } from '../src/modules/finance/finance.service';
 
 const ADMIN = 'admin@triconna.demo', FIN1 = 'finance1@triconna.demo';
 const KEY = 'tp_pull_key_0123456789';
@@ -19,7 +20,7 @@ describe('Reading from Tri-Pay\'s API', () => {
       if (u.pathname === '/api/v1/payments') { if (u.searchParams.get('updated_since')) sinceSeen = u.searchParams.get('updated_since'); const page = Number(u.searchParams.get('page') ?? 1), size = Number(u.searchParams.get('page_size') ?? 100); return res.end(JSON.stringify({ data: payments.slice((page - 1) * size, page * size), next: page * size < payments.length ? `/api/v1/payments?page=${page + 1}&page_size=${size}` : null })); }
       if (u.pathname === '/api/v1/purchases') return res.end(JSON.stringify({ data: purchases, next: null }));
       if (/^\/api\/v1\/purchases\/[^/]+\/instalments$/.test(u.pathname)) return res.end(JSON.stringify({ data: [{ no: 0, due_date: '2026-12-21', amount_kobo: 100_000_000, paid_kobo: 100_000_000, status: 'paid', payment_ids: ['PAY-1'] }, { no: 1, due_date: '2027-01-21', amount_kobo: 100_000_000, paid_kobo: 0, status: 'overdue', payment_ids: [] }], next: null }));
-      if (u.pathname === '/api/v1/commissions') return res.end(JSON.stringify({ data: [...(newCommission ? [{ id: 'COM-NEW', realtor_ref: 'TP-88', amount_kobo: 1_000_00, status: 'calculated', purchase_id: 'PUR-N' }] : []), { id: 'COM-1', realtor_ref: 'TP-88', sale_ref: 'SAL-1', amount_kobo: 5_000_00, status: 'approved', calculated_at: '2026-12-20T10:00:00Z' }, { id: 'COM-2', realtor_ref: 'TP-88', purchase_id: 'PUR-9', amount_kobo: 600_000_00, status: 'paid', calculated_at: '2026-12-23T10:00:00Z' }, { id: 'COM-3', tripay_realtor_ref: 'TP-99', commission_kobo: 100_000_00, status: 'approved', purchase_id: 'PUR-9' }, { id: 'COM-4', amount_kobo: 100_00, status: 'calculated' }, { id: 'COM-5', realtor_ref: 'TP-88', kind: 'direct', rate_pct: 8, base_kobo: 100_000_000, amount_kobo: 8_000_000, status: 'approved', purchase_id: 'PUR-5' }, { id: 'COM-6', realtor_ref: 'TP-77', kind: 'upline', rate_pct: 3, base_kobo: 100_000_000, amount_kobo: 3_000_000, status: 'approved', purchase_id: 'PUR-5', source_realtor_ref: 'TP-88' }], next: null }));
+      if (u.pathname === '/api/v1/commissions') return res.end(JSON.stringify({ data: [...(newCommission ? [{ id: 'COM-NEW', realtor_ref: 'TP-88', amount_kobo: 1_000_00, status: 'calculated', purchase_id: 'PUR-N' }] : []), { id: 'COM-1', realtor_ref: 'TP-88', sale_ref: 'SAL-1', amount_kobo: 5_000_00, status: 'approved', calculated_at: '2026-12-20T10:00:00Z' }, { id: 'COM-2', realtor_ref: 'TP-88', purchase_id: 'PUR-9', amount_kobo: 600_000_00, status: 'paid', calculated_at: '2026-12-23T10:00:00Z' }, { id: 'COM-3', tripay_realtor_ref: 'TP-99', commission_kobo: 100_000_00, status: 'approved', purchase_id: 'PUR-9' }, { id: 'COM-4', amount_kobo: 100_00, status: 'calculated' }, { id: 'COM-5', realtor_ref: 'TP-88', kind: 'direct', rate_pct: 8, base_kobo: 100_000_000, amount_kobo: 8_000_000, status: 'approved', purchase_id: 'PUR-5' }, { id: 'COM-7', realtor_ref: 'TP-55', kind: 'direct', rate_pct: 15, base_kobo: 100_000_000, amount_kobo: 15_000_000, status: 'approved', purchase_id: 'PUR-L3' }, { id: 'COM-8', realtor_ref: 'TP-44', kind: 'upline', rate_pct: 3, base_kobo: 100_000_000, amount_kobo: 3_000_000, status: 'approved', purchase_id: 'PUR-L3', source_realtor_ref: 'TP-55' }, { id: 'COM-6', realtor_ref: 'TP-77', kind: 'upline', rate_pct: 3, base_kobo: 100_000_000, amount_kobo: 3_000_000, status: 'approved', purchase_id: 'PUR-5', source_realtor_ref: 'TP-88' }], next: null }));
       if (u.pathname === '/api/v1/checkouts') return res.end(JSON.stringify({ data: [{ id: 'CHK-1', subscription_id: 'sub-1', status: 'open', last_step: 'plan_chosen', opened_at: '2026-12-21T10:00:00Z' }], next: null }));
       if (u.pathname === '/api/v1/realtors') return res.end(JSON.stringify({ data: [{ tripay_realtor_ref: 'TP-88', name: 'Ada', stage: 'inactive', induction_pending: true, sales_kobo: 0, created_at: '2026-12-01T10:00:00Z' }], next: null }));
       if (u.pathname === '/api/v1/events' && eventsOn) return res.end(JSON.stringify({ data: [{ id: 'EVT-1', type: 'payment.confirmed', delivery_status: 'failed', sent_at: '2026-12-21T10:00:00Z' }], next: null }));
@@ -52,8 +53,8 @@ describe('Reading from Tri-Pay\'s API', () => {
 
   it('pulls every list, keeps what it reads, groups it, reads only what changed next time, and is safe to repeat', async () => {
     const r = (await c.post(ADMIN, '/integrations/tripay/pull', {})).body;
-    expect(r.pulled).toEqual({ payments: 130, purchases: 2, checkouts: 1, commissions: 6, realtors: 1, plans: 1, events: 0 });
-    expect(r.commissions.applied).toBe(5); expect(r.commissions.skipped).toHaveLength(1); expect(r.commissions.skipped[0]).toContain('COM-4: no realtor reference');   // said plainly, with the fields seen
+    expect(r.pulled).toEqual({ payments: 130, purchases: 2, checkouts: 1, commissions: 8, realtors: 1, plans: 1, events: 0 });
+    expect(r.commissions.applied).toBe(7); expect(r.commissions.skipped).toHaveLength(1); expect(r.commissions.skipped[0]).toContain('COM-4: no realtor reference');   // said plainly, with the fields seen
     expect(r.lists.find((l: any) => l.key === 'events').error).toBeTruthy(); expect(r.lists.find((l: any) => l.key === 'payments')).toMatchObject({ count: 130, error: null });
     expect(r.errors.every((e: string) => e.includes('events'))).toBe(true);                // /events is not served by this stand-in: reported, the rest still read
     expect(sinceSeen).toBeNull();                                                          // the first read takes everything
@@ -64,7 +65,7 @@ describe('Reading from Tri-Pay\'s API', () => {
     expect(n('payment', 'awaiting')).toBe(87); expect(n('payment', 'paid')).toBe(43);       // awaiting_payment and pending_confirmation both wait
     expect(n('purchase', 'awaiting')).toBe(1); expect(n('purchase', 'paid')).toBe(1);
     expect(n('instalment', 'paid')).toBe(2); expect(n('instalment', 'overdue')).toBe(2);   // two purchases, two schedule rows each
-    expect(n('commission', 'awaiting')).toBe(5); expect(n('commission', 'paid')).toBe(1); expect(n('checkout', 'in_progress')).toBe(1);
+    expect(n('commission', 'awaiting')).toBe(7); expect(n('commission', 'paid')).toBe(1); expect(n('checkout', 'in_progress')).toBe(1);
     const awaiting = (await c.get(FIN1, '/integrations/tripay/pulled?kind=purchase&bucket=awaiting')).body.data;
     expect(awaiting[0]).toMatchObject({ external_id: 'PUR-1', ref: 'EXT-1', amount_kobo: 500000000, status: 'awaiting_deposit' });
     expect((await c.get(FIN1, '/integrations/tripay/pulled?kind=payment&bucket=paid')).body.data[0].in_triop).toBe(false);   // paid in Tri-Pay, not recorded in Tri-OP
@@ -111,7 +112,7 @@ describe('Reading from Tri-Pay\'s API', () => {
     const list = (await c.get(FIN1, '/finance/commissions')).body.data;
     const direct = list.find((x: any) => x.external_ref === 'COM-5'), upline = list.find((x: any) => x.external_ref === 'COM-6');
     expect(direct).toMatchObject({ kind: 'direct', realtor_ref: 'TP-88' }); expect(Number(direct.rate_pct)).toBe(8);
-    expect(direct.check_note).toBe('Tri-Pay used 8% but the policy for Level 1 is 10%.');       // the realtor was short-paid
+    expect(direct.check_note).toBe('Tri-Pay used 8%, which is not one of the level rates (10%, 12% or 15%).');       // the realtor was short-paid
     expect(upline).toMatchObject({ kind: 'upline', realtor_ref: 'TP-77', source_realtor_ref: 'TP-88', check_note: null });   // 3% is the referral rate, as it should be
     expect(Number(upline.base_kobo)).toBe(Number(direct.base_kobo));                           // the same sale, not a share of the 10%
   });
@@ -124,5 +125,24 @@ describe('Reading from Tri-Pay\'s API', () => {
     expect(after.length).toBe(before + 1); expect(after.some((x: any) => x.external_ref === 'COM-NEW')).toBe(true);
     const again = (await c.get(FIN1, '/finance/commissions')).body.data;                        // within 15 seconds: no second read
     expect(again.length).toBe(after.length);
+  });
+
+  it('an upline earns nothing from a realtor who has reached Level 3 (15%): the award is flagged, however the two commissions arrive', async () => {
+    const list = (await c.get(FIN1, '/finance/commissions')).body.data;
+    const l3 = list.find((x: any) => x.external_ref === 'COM-7'), up = list.find((x: any) => x.external_ref === 'COM-8');
+    expect(l3.check_note).toBeNull();                                         // the Level 3 realtor's own 15% is right
+    expect(up.check_note).toContain('an upline earns nothing from a Level 3 realtor');
+    const ok = list.find((x: any) => x.external_ref === 'COM-6');             // an upline of a 10% realtor still earns 3%
+    expect(ok.check_note).toBeNull();
+  });
+
+  it('and the same when the upline award arrives before the realtor\'s own commission', async () => {
+    const fin = c.app.get(FinanceService); const co = (await c.db.system(`SELECT id FROM companies LIMIT 1`)).rows[0] as any;
+    await c.db.runInTenant(co.id, undefined, async () => {
+      await fin.ingestTriPayCommission({ id: 'COM-U9', realtor_ref: 'TP-44', amount_kobo: 3_000_000, sale_ref: 'PUR-ORDER', status: 'calculated', kind: 'upline', rate_pct: 3, base_kobo: 100_000_000, source_realtor_ref: 'TP-66' });
+      expect((await c.db.one(`SELECT check_note FROM commission_payouts WHERE external_ref = 'COM-U9'`) as any).check_note).toBeNull();      // nothing yet says TP-66 is at the top rate
+      await fin.ingestTriPayCommission({ id: 'COM-D9', realtor_ref: 'TP-66', amount_kobo: 15_000_000, sale_ref: 'PUR-ORDER', status: 'calculated', kind: 'direct', rate_pct: 15, base_kobo: 100_000_000 });
+      expect((await c.db.one(`SELECT check_note FROM commission_payouts WHERE external_ref = 'COM-U9'`) as any).check_note).toContain('earns nothing from a Level 3 realtor');
+    });
   });
 });
