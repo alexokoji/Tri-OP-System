@@ -122,7 +122,7 @@ COLL.webhooks = async () => {
 NEEDS.finance = (parts) => {
   const tab = parts[0] || 'confirm'; const base = ['payments', 'sales', 'clients'];
   return base.concat({
-    confirm: ['plots'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
+    confirm: ['plots', 'tripayPulled'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals', 'tripayPulled'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
     expenses: ['expenses', 'approvals', 'expLimits', 'xpAccounts', 'mySuppliers'], claims: xpNeeds(parts[1]), budgets: ['budgets', 'budChanges', 'approvals'], reports: ['accounts', 'journals', 'commissions', 'realtors'], tripay: ['webhooks', 'journals', 'tripayPulled'],
   }[tab] || []);
 };

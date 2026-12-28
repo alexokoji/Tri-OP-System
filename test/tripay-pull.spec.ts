@@ -9,7 +9,7 @@ const KEY = 'tp_pull_key_0123456789';
 
 /** A stand-in for Tri-Pay's read API: /api/payments and /api/purchases answer, /api/transactions refuses the key, everything else is not there. */
 describe('Reading from Tri-Pay\'s API', () => {
-  let c: Ctx; let tp: http.Server; const calls: string[] = []; let auth = ''; let sinceSeen: string | null = null; let eventsOn = false; let newCommission = false;
+  let c: Ctx; let tp: http.Server; const calls: string[] = []; let auth = ''; let sinceSeen: string | null = null; let eventsOn = false; let newCommission = false; let summaryDown = false;
   const payments = Array.from({ length: 130 }, (_, i) => ({ id: `PAY-${i + 1}`, status: i % 3 === 0 ? 'awaiting_payment' : i % 3 === 1 ? 'paid' : 'pending_confirmation', amount_kobo: 150_000_00, sale_ref: `SAL-2026-${String(i % 5 + 1).padStart(5, '0')}`, created_at: '2026-12-20T10:00:00Z' }));
   const purchases = [{ id: 'PUR-1', status: 'awaiting_deposit', total_kobo: 500_000_000, external_ref: 'EXT-1' }, { id: 'PUR-2', status: 'completed', total_kobo: 300_000_000, external_ref: 'EXT-2' }];
 
@@ -24,6 +24,7 @@ describe('Reading from Tri-Pay\'s API', () => {
       if (u.pathname === '/api/v1/checkouts') return res.end(JSON.stringify({ data: [{ id: 'CHK-1', subscription_id: 'sub-1', status: 'open', last_step: 'plan_chosen', opened_at: '2026-12-21T10:00:00Z' }], next: null }));
       if (u.pathname === '/api/v1/realtors') return res.end(JSON.stringify({ data: [{ tripay_realtor_ref: 'TP-88', name: 'Ada', stage: 'inactive', induction_pending: true, sales_kobo: 0, created_at: '2026-12-01T10:00:00Z' }], next: null }));
       if (u.pathname === '/api/v1/events' && eventsOn) return res.end(JSON.stringify({ data: [{ id: 'EVT-1', type: 'payment.confirmed', delivery_status: 'failed', sent_at: '2026-12-21T10:00:00Z' }], next: null }));
+      if (u.pathname === '/api/v1/payments-and-commissions-summary') { if (summaryDown) { res.statusCode = 503; return res.end('{}'); } return res.end(JSON.stringify({ data: { awaiting_approval: 1_300_000, approved_unpaid: 2_500_000, payments_awaiting_confirmation_number: 2, payments_awaiting_confirmation_amount: 15_000_000, number_of_rejected_payments: 1, amount_of_rejected_payments: 5_000_000 } })); }
       if (u.pathname === '/api/v1/plans') return res.end(JSON.stringify({ data: [{ plan_ref: '6M', name: '6 months', months: 6, interest_pct: 10, active: true }], next: null }));
       if (u.pathname === '/api/v1/transactions') { res.statusCode = 403; return res.end(JSON.stringify({ message: 'This key may not read transactions' })); }
       res.statusCode = 404; res.end(JSON.stringify({ message: 'Not found' }));
@@ -144,5 +145,31 @@ describe('Reading from Tri-Pay\'s API', () => {
       await fin.ingestTriPayCommission({ id: 'COM-D9', realtor_ref: 'TP-66', amount_kobo: 15_000_000, sale_ref: 'PUR-ORDER', status: 'calculated', kind: 'direct', rate_pct: 15, base_kobo: 100_000_000 });
       expect((await c.db.one(`SELECT check_note FROM commission_payouts WHERE external_ref = 'COM-U9'`) as any).check_note).toContain('earns nothing from a Level 3 realtor');
     });
+  });
+
+  it('keeps Tri-Pay\'s six totals, and when a later read fails keeps the last good values and says they are out of date', async () => {
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    const ok = (await c.get(FIN1, '/integrations/tripay/pulled')).body.summary;
+    expect(ok.data).toEqual({ awaiting_approval: 1_300_000, approved_unpaid: 2_500_000, payments_awaiting_confirmation_number: 2, payments_awaiting_confirmation_amount: 15_000_000, number_of_rejected_payments: 1, amount_of_rejected_payments: 5_000_000 });
+    expect(ok.stale).toBeNull();
+    summaryDown = true;
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    const bad = (await c.get(FIN1, '/integrations/tripay/pulled')).body.summary;
+    expect(bad.data).toEqual(ok.data);                                              // the last good values stay
+    expect(bad.stale.error).toContain('503');
+    summaryDown = false;
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    expect((await c.get(FIN1, '/integrations/tripay/pulled')).body.summary.stale).toBeNull();
+  });
+
+  it('a payment whose receipt was rejected is its own group, with Tri-Pay\'s reason; a replacement moves it back to review', async () => {
+    payments.push({ id: 'PAY-REJ', status: 'rejected', amount_kobo: 5_000_000, sale_ref: 'SAL-REJ', created_at: '2026-12-22T10:00:00Z', failure_reason: 'The transfer reference is cut off. Upload the full receipt.' } as any);
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    let row = (await c.get(FIN1, '/integrations/tripay/pulled?kind=payment&bucket=rejected')).body.data.find((x: any) => x.external_id === 'PAY-REJ');
+    expect(row).toMatchObject({ status: 'rejected', bucket: 'rejected' }); expect(row.raw.failure_reason).toContain('cut off');
+    const p: any = payments.find((x: any) => x.id === 'PAY-REJ'); p.status = 'pending_confirmation'; p.failure_reason = null;
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    row = (await c.get(FIN1, '/integrations/tripay/pulled?kind=payment')).body.data.find((x: any) => x.external_id === 'PAY-REJ');
+    expect(row).toMatchObject({ status: 'pending_confirmation', bucket: 'awaiting' });
   });
 });

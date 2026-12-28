@@ -13,11 +13,12 @@ const PAID = /^(paid|success|successful|confirmed|completed|complete|settled|ful
 const FAILED = /^(failed|rejected|cancelled|canceled|expired|declined|abandoned|void|voided|reversed|refunded)$/;
 
 const PULLS: [string, string][] = [['payment', 'payments'], ['purchase', 'purchases'], ['checkout', 'checkouts'], ['commission', 'commissions'], ['realtor', 'realtors'], ['plan', 'plans'], ['event', 'events']];
-export type Bucket = 'awaiting' | 'in_progress' | 'overdue' | 'paid' | 'failed' | 'other';
+export type Bucket = 'awaiting' | 'in_progress' | 'overdue' | 'paid' | 'failed' | 'rejected' | 'other';
 /** Tri-Pay's status word, grouped. Commissions: approved means approved and waiting for payout; paid means paid out. */
 export const bucketOf = (status: unknown, kind = ''): Bucket => {
   const s = String(status ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (s === 'overdue') return 'overdue';
+  if (s === 'rejected' && kind === 'payment') return 'rejected';       // receipt rejected: waiting for a replacement, not a failed payment
   if (s === 'in_progress' || s === 'open' || s === 'part_paid' || s === 'partial' || s === 'partially_paid' || s === 'opened' || s === 'plan_chosen' || s === 'deposit_started') return 'in_progress';
   if (kind === 'commission' && (s === 'approved' || s === 'calculated')) return 'awaiting';
   if (kind === 'checkout' && s === 'completed') return 'paid';
@@ -159,6 +160,29 @@ export class TriPayPullService {
   }
 
   /**
+   * Tri-Pay's own totals for the finance screens (awaiting approval, approved and unpaid, payments awaiting confirmation, rejected receipts), one request.
+   * Each good answer replaces the saved totals for that source; a failed request keeps the last good values and marks them stale. Amounts are integer kobo.
+   */
+  async refreshSummary(source: 'triop' | 'all' | 'legacy' = 'triop') {
+    const FIELDS = ['awaiting_approval', 'approved_unpaid', 'payments_awaiting_confirmation_number', 'payments_awaiting_confirmation_amount', 'number_of_rejected_payments', 'amount_of_rejected_payments'];
+    let error: string | null = null; let data: any = null;
+    try {
+      const res = await fetch(this.url('/api/v1/payments-and-commissions-summary', { source }), { headers: this.headers(), signal: AbortSignal.timeout(8000) });
+      if (res.status === 403) error = 'This API key may not read the payments and commissions summary (it needs both the payments and commissions permissions).';
+      else if (res.status === 404) error = 'Tri-Pay has not deployed the summary address yet.';
+      else if (res.status === 429) error = 'Tri-Pay asked us to slow down (429).';
+      else if (!res.ok) error = `Tri-Pay answered ${res.status}.`;
+      else { const body: any = await res.json().catch(() => null); data = body?.data ?? null; if (!data || FIELDS.some((f) => !Number.isFinite(Number(data[f])))) { error = 'Tri-Pay answered the summary in a shape Tri-OP does not recognise.'; data = null; } }
+    } catch (e: any) { error = `Tri-Pay could not be reached (${String(e?.message ?? e).slice(0, 80)}).`; }
+    const co: any = await this.db.one(`SELECT settings->'tripay_pull'->'summary' AS s FROM companies WHERE id = $1`, [this.db.companyId]);
+    const prev = co?.s ?? {};
+    const next = data ? { ...prev, [source]: { data: Object.fromEntries(FIELDS.map((f) => [f, Number(data[f])])), at: new Date().toISOString() }, stale: null }
+                      : { ...prev, stale: { at: new Date().toISOString(), error } };
+    await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || jsonb_build_object('summary', $2::jsonb), true) WHERE id = $1`, [this.db.companyId, JSON.stringify(next)]);
+    return error;
+  }
+
+  /**
    * Reads Tri-Pay's lists now and keeps them. The first read takes everything; later reads ask only for what changed since the last complete read
    * (with a short overlap). The instalment schedule is read again for every purchase that changed. The checkpoint moves only when every list succeeded.
    */
@@ -168,6 +192,7 @@ export class TriPayPullService {
     const paths = co?.p?.paths ?? {}; const checkpoint: string | undefined = opts.full ? undefined : co?.p?.checkpoint;
     const since = checkpoint ? new Date(new Date(checkpoint).getTime() - 5 * 60_000).toISOString() : undefined;
     const startedAt = new Date().toISOString();
+    const summaryError = await this.refreshSummary('triop').catch(() => 'The summary could not be read.');
     let me: any = null; try { const mr = await fetch(this.url('/api/v1/me'), { headers: this.headers(), signal: AbortSignal.timeout(8000) }); if (mr.ok) { const mb: any = await mr.json().catch(() => null); me = mb?.data ?? mb; } } catch { /* optional */ }
     const counts: Record<string, number> = {}; const errors: string[] = []; const skipped: string[] = []; let applied = 0; const lists: { key: string; path: string; count: number | null; error: string | null }[] = [];
     for (const [kind, key] of PULLS) {
@@ -189,7 +214,7 @@ export class TriPayPullService {
     const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors, commissions_applied: applied, commissions_skipped: skipped.slice(0, 10) };
     await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`,
       [this.db.companyId, JSON.stringify({ last_pull: done, ...(errors.length ? {} : { checkpoint: startedAt }) })]);
-    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) }, mode: since ? `Only what changed since ${checkpoint}` : 'Everything', me: me ? { name: me.name ?? me.key_name ?? null, scopes: me.scopes ?? null } : null };
+    return { ready: true, pulled: { payments: done.payments, purchases: done.purchases, checkouts: done.checkouts, commissions: done.commissions, realtors: done.realtors, plans: done.plans, events: done.events }, errors, lists, commissions: { applied, skipped: skipped.slice(0, 10) }, mode: since ? `Only what changed since ${checkpoint}` : 'Everything', me: me ? { name: me.name ?? me.key_name ?? null, scopes: me.scopes ?? null } : null, summary_error: summaryError };
   }
 
   /**
@@ -223,6 +248,7 @@ export class TriPayPullService {
         WHERE ${w.join(' AND ')} ORDER BY coalesce(t.occurred_at, t.pulled_at) DESC LIMIT 500`, p);
     const counts = await this.db.rows(`SELECT kind, bucket, count(*)::int AS n, coalesce(sum(amount_kobo), 0)::bigint AS kobo FROM tripay_pulled GROUP BY kind, bucket`);
     const co: any = await this.db.one(`SELECT settings->'tripay_pull' AS p FROM companies WHERE id = $1`, [this.db.companyId]);
-    return { data: rows, counts, discovery: co?.p?.discovery ?? null, paths: co?.p?.paths ?? {}, last_pull: co?.p?.last_pull ?? null, ready: this.ready() };
+    const sm = co?.p?.summary ?? null;
+    return { summary: sm ? { source: 'triop', data: sm.triop?.data ?? null, at: sm.triop?.at ?? null, stale: sm.stale ?? null } : null, data: rows, counts, discovery: co?.p?.discovery ?? null, paths: co?.p?.paths ?? {}, last_pull: co?.p?.last_pull ?? null, ready: this.ready() };
   }
 }
