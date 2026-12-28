@@ -11,7 +11,7 @@ function finConfirm() {
   const pend = Stat.pendingPay().sort(by(p => p.ts)); const recent = DB.q('payments').filter(p => ['confirmed', 'rejected'].includes(p.status)).sort(by(p => p.confirmedAt || p.rejectedAt || p.ts, -1));
   const med = Stat.medianReceiptMin();
   const tiles = `<div class="grid g3 fx-tiles">${tile({ cls: 'lime', ic: 'inbox', title: 'Awaiting confirmation', value: pend.length, sub: pend.length ? 'Oldest ' + ago(pend[0].ts) : 'Nothing is waiting' })}${tile({ ic: 'coins', title: 'Value waiting', value: moneyShort(sum(pend, p => p.amount)), sub: 'Not counted as paid until confirmed' })}${tile({ cls: 'dark', ic: 'clock', title: 'Median time to receipt', value: med, unit: 'min', sub: 'Target under 5 minutes' })}</div>`;
-  return finTpTotals() + tiles + fxNote('link', `<b>Tri-Pay (embedded).</b> Clients pay in Tri-Pay. Nothing counts as paid until Finance confirms it here. Confirmation releases the receipt and posts to the ledger.`) +
+  return finTpTotals('rejected') + tiles + fxNote('link', `<b>Tri-Pay (embedded).</b> Clients pay in Tri-Pay. Nothing counts as paid until Finance confirms it here. Confirmation releases the receipt and posts to the ledger.`) +
     card('Payments to confirm', pend.length ? `<div class="grid g2 fx-paygrid">${pend.map(payCard).join('')}</div>` : emptyState('No payments are waiting for confirmation. New client payments show up here.', 'check'), { ic: 'inbox', acts: fxCount(pend.length, 'payment', 'payments') }) +
     fxTable({ id: 'recentpay', title: 'Recent payment decisions', ps: 8, rows: () => recent.map(payRow), cols: payCols() }, { ic: 'check', pill: fxCount(recent.length, 'decision', 'decisions') });
 }
