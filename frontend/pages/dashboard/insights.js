@@ -35,13 +35,13 @@ const INS = {
       insCard('New leads, six months', 'trend', insTrend(keys, keys.map(k => leads.filter(l => insMs(l.created) === k).length), { color: '#F27718' }))]);
   },
   finance(tab) {
-    if (tab !== 'confirm') return '';
+    /* Two charts about money received belong on the Payments page, not on the confirmation queue. The aging chart is the Collections page's own "Overdue by age". */
+    if (tab !== 'payments') return '';
     const keys = Stat.months(6), pays = DB.q('payments').filter(p => p.status === 'confirmed');
-    const meth = insTop(insCount(pays, p => p.method), 5), age = Stat.aging();
+    const meth = insTop(insCount(pays, p => p.method), 5);
     return insRow([
       insCard('Collections, six months', 'coins', insTrend(keys, keys.map(k => Stat.collected(k)), { fmt: moneyShort })),
-      insCard('How clients pay', 'wallet', insDonut(meth, pays.length, 'payments')),
-      insCard('Receivables aging', 'scale', insBars(['0–30 days', '31–60 days', '61–90 days', '90+ days'].map((l, i) => ({ l, v: age[i], warn: i > 1 })), { fmt: moneyShort }))]);
+      insCard('How clients pay', 'wallet', insDonut(meth, pays.length, 'payments'))]);
   },
   accounting(tab) {
     if (tab !== 'accounts' && tab !== defaultAccTab()) return '';

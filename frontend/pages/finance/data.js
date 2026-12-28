@@ -89,6 +89,22 @@ COLL.budChanges = async () => !perm('budgets', 'view') ? [] : (await API.list('/
 /* ---- FIN-06 collections ---- */
 let FIN_COLL = null;                 // follow-up metric, ageing buckets and escalation thresholds from the server
 const COLL_LEVELS = ['Reminder', 'Manager alert', 'HOD alert', 'Default review'];
+/* Everyone on an instalment plan, with Tri-Pay's own plan, paid and balance figures when they have been read (Collections). */
+COLL.collBook = async () => !perm('finance', 'view') ? [] : (await API.list('/finance/collections/book')).map(r => {
+  const tp = r.tripay; const t = today(); const known = tp && (tp.instalments || []).length;
+  const sched = (known ? tp.instalments.map(x => ({ no: x.no, due: day(x.due_date), amount: naira(x.amount_kobo), paid: naira(x.paid_kobo || 0), status: x.status || '' }))
+    : (r.installments || []).map((x, i) => ({ no: i, due: day(x.due_date), amount: naira(x.amount_kobo), paid: naira(x.paid_kobo), status: '' })))
+    .map(x => ({ ...x, status: x.status || (x.paid >= x.amount - .5 ? 'paid' : x.due < t ? 'overdue' : 'upcoming') }));
+  const total = tp && tp.total_kobo != null ? naira(tp.total_kobo) : naira(r.price_kobo); const paid = tp && tp.paid_kobo != null ? naira(tp.paid_kobo) : naira(r.paid_kobo); const left = Math.max(0, total - paid);
+  const late = sched.filter(x => x.status === 'overdue' || (x.status !== 'paid' && x.due && x.due < t && x.paid < x.amount - .5));
+  const overdue = tp && tp.overdue_kobo != null ? naira(tp.overdue_kobo) : sum(late, x => x.amount - x.paid);
+  const oldest = late.map(x => x.due).sort()[0]; const days = oldest ? Math.max(1, Math.round((new Date(t + 'T00:00:00') - new Date(oldest + 'T00:00:00')) / 864e5)) : 0;
+  const open = sched.filter(x => x.status !== 'paid'); const next = (tp && tp.next_due_date ? day(tp.next_due_date) : '') || (open[0] ? open[0].due : '');
+  const months = r.plan_months || Math.max(0, sched.length - (sched[0] && sched[0].no === 0 ? 1 : 0));
+  const state = r.status === 'completed' || (left <= 0 && total > 0) ? 'Completed' : overdue > 0 ? 'Overdue' : (tp && tp.status === 'awaiting_deposit') || r.status === 'pending' ? 'Waiting for the deposit' : 'On track';
+  return { id: r.id, saleNo: r.sale_no, clientId: r.client_id, clientName: r.client_name, estate: r.estate_name, plot: r.plot_number, planName: r.plan_name || (months ? months + ' months' : ''), months, interest: r.plan_uplift_pct != null ? Number(r.plan_uplift_pct) : null,
+    total, paid, left, overdue, days, next, state, sched, fromTriPay: !!tp, triopPaid: naira(r.paid_kobo), mismatch: !!tp && tp.paid_kobo != null && Math.abs(naira(tp.paid_kobo) - naira(r.paid_kobo)) > 1, deposit: naira(r.deposit_kobo), created: ms(r.created_at) };
+});
 COLL.collOverdue = async () => {
   if (!perm('collections', 'view')) return [];
   const r = await API.get('/finance/collections'); FIN_COLL = r;
@@ -122,7 +138,7 @@ COLL.webhooks = async () => {
 NEEDS.finance = (parts) => {
   const tab = parts[0] || 'confirm'; const base = ['payments', 'sales', 'clients'];
   return base.concat({
-    confirm: ['plots', 'tripayPulled'], collections: ['collOverdue'], commissions: ['commissions', 'realtors', 'campaigns', 'journals', 'tripayPulled'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
+    payments: ['tripayPulled'], confirm: ['plots', 'tripayPulled'], collections: ['collOverdue', 'collBook', 'tripayPulled'], commissions: ['commissions', 'realtors', 'campaigns', 'journals', 'tripayPulled'], invoices: ['invoices', 'approvals', 'alTaxCodes'],
     expenses: ['expenses', 'approvals', 'expLimits', 'xpAccounts', 'mySuppliers'], claims: xpNeeds(parts[1]), budgets: ['budgets', 'budChanges', 'approvals'], reports: ['accounts', 'journals', 'commissions', 'realtors'], tripay: ['webhooks', 'journals', 'tripayPulled'],
   }[tab] || []);
 };

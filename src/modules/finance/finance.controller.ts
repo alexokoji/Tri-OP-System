@@ -76,6 +76,10 @@ export class FinanceController {
     return { from, to, total_kobo: daily.reduce((s: number, d: any) => s + d.total_kobo, 0), daily };
   }
 
+  /** Everyone paying by instalments, with Tri-Pay's plan, paid and balance figures (Collections screen). */
+  @Get('finance/collections/book') @Can('finance', 'view')
+  async instalmentBook() { await this.tripayPull.freshen(); return this.tripayPull.instalmentBook(); }
+
   @Get('finance/commissions') @Can('finance', 'view')
   async commissions(@Query('status') status?: string) {
     await this.tripayPull.freshen();                 // what Tri-Pay reports now, not what it reported at the last scheduled read

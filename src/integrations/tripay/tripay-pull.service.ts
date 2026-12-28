@@ -237,6 +237,59 @@ export class TriPayPullService {
     try { return await this.pull(); } catch (e: any) { this.log.warn(`Pull failed: ${e?.message}`); return null; }
   }
 
+  /**
+   * Everyone paying by instalments: each Tri-OP sale on a plan, with what Tri-Pay reports for its purchase (total with interest, paid, balance, next due,
+   * overdue, and its instalment schedule with statuses). Tri-Pay's figures are the ones shown when they have been read; Tri-OP's own record is the fallback.
+   */
+  /**
+   * Records in Tri-OP the payments Tri-Pay reports as paid that Tri-OP never received an event for, through the same path a payment.confirmed event takes
+   * (so the sale, the instalments, the receipt and the ledger follow). One payment at a time, safe to repeat, and each reason for leaving one out is returned.
+   */
+  async applyPaidPayments() {
+    const rows: any[] = await this.db.rows(
+      `SELECT t.raw FROM tripay_pulled t WHERE t.kind = 'payment' AND t.bucket = 'paid'
+          AND NOT EXISTS (SELECT 1 FROM client_payments cp WHERE cp.external_ref = t.external_id OR cp.external_ref LIKE t.external_id || ':%') ORDER BY coalesce(t.occurred_at, t.pulled_at)`);
+    let applied = 0; const skipped: string[] = [];
+    for (const { raw } of rows) {
+      const id = String(raw.id); const amount = Math.round(Number(raw.amount_kobo)); const ref = raw.sale_ref ? String(raw.sale_ref) : null;
+      const paidOn = raw.paid_at ? String(raw.paid_at).slice(0, 10) : undefined;
+      if (!Number.isFinite(amount) || amount <= 0) { skipped.push(`${id}: no amount`); continue; }
+      try {
+        const sale = ref ? await this.db.one(`SELECT id, sale_no FROM sales WHERE sale_no = $1`, [ref]) : null;
+        const attempt = await this.db.attempt(async () => {
+          if (sale) {
+            const pay = await this.finance.recordPending({ payment_id: id, sale_ref: sale.sale_no, amount_kobo: amount, paid_on: paidOn });
+            await this.finance.confirmPayment(pay.id, { receipt_ref: raw.receipt_ref ?? null, confirmed_at: raw.paid_at ?? undefined });
+          } else await this.finance.confirmPurchasePayment({ payment_id: id, purchase_ref: ref ?? String(raw.purchase_id ?? ''), amount_kobo: amount, paid_on: paidOn, receipt_ref: raw.receipt_ref ?? null, confirmed_at: raw.paid_at ?? undefined });
+        });
+        if (attempt.ok) applied++; else skipped.push(`${id}: ${String(attempt.error?.response?.message ?? attempt.error?.message ?? 'not recorded').slice(0, 140)}`);
+      } catch (e: any) { skipped.push(`${id}: ${String(e?.message ?? e).slice(0, 140)}`); }
+    }
+    if (applied) await this.audit.record({ action: 'integrations.tripay_payments_recorded', entity: 'company', entityId: this.db.companyId, meta: { applied, skipped: skipped.length } });
+    return { applied, skipped: skipped.slice(0, 10), skipped_total: skipped.length };
+  }
+
+  async instalmentBook() {
+    const rows: any[] = await this.db.rows(
+      `SELECT s.id, s.sale_no, s.status, s.plan_ref, s.plan_name, s.plan_months, s.plan_uplift_pct, s.plan_deposit_pct, s.price_kobo, s.list_price_kobo, s.paid_kobo, s.deposit_kobo, s.created_at, s.tripay_ref,
+              c.id AS client_id, c.name AS client_name, c.phone AS client_phone, p.plot_number, e.name AS estate_name,
+              coalesce((SELECT json_agg(json_build_object('seq', i.seq, 'due_date', i.due_date, 'amount_kobo', i.amount_kobo, 'paid_kobo', i.paid_kobo) ORDER BY i.seq) FROM sale_installments i WHERE i.sale_id = s.id), '[]') AS installments,
+              tp.raw AS tp_raw
+         FROM sales s JOIN clients c ON c.id = s.client_id JOIN plots p ON p.id = s.plot_id JOIN estates e ON e.id = p.estate_id
+         LEFT JOIN LATERAL (SELECT t.raw FROM tripay_pulled t WHERE t.kind = 'purchase' AND (
+              (s.tripay_ref IS NOT NULL AND (t.ref = s.tripay_ref OR t.external_id = s.tripay_ref OR t.raw->>'external_ref' = s.tripay_ref))
+              OR (jsonb_typeof(t.raw->'plots') = 'array' AND t.raw->'plots' @> jsonb_build_array(jsonb_build_object('sale_ref', s.sale_no)))) ORDER BY t.pulled_at DESC LIMIT 1) tp ON true
+        WHERE s.status IN ('active', 'pending', 'completed') AND (coalesce(s.plan_months, 0) > 0 OR (SELECT count(*) FROM sale_installments x WHERE x.sale_id = s.id) > 1)
+        ORDER BY s.created_at DESC LIMIT 1000`);
+    const ids = [...new Set(rows.map((r) => r.tp_raw?.id).filter(Boolean).map(String))];
+    const inst: Record<string, any[]> = {};
+    if (ids.length) for (const i of await this.db.rows(`SELECT raw FROM tripay_pulled WHERE kind = 'instalment' AND raw->>'purchase_id' = ANY($1::text[]) ORDER BY (raw->>'no')::int`, [ids])) (inst[String(i.raw.purchase_id)] ??= []).push(i.raw);
+    const num = (v: any) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+    return { data: rows.map(({ tp_raw, ...r }) => ({
+      ...r, tripay: tp_raw ? { purchase_id: String(tp_raw.id), status: tp_raw.status ?? null, total_kobo: num(tp_raw.total_kobo), paid_kobo: num(tp_raw.paid_kobo), balance_kobo: num(tp_raw.balance_kobo),
+        next_due_date: tp_raw.next_due_date ?? null, overdue_kobo: num(tp_raw.overdue_kobo), instalments: inst[String(tp_raw.id)] ?? [] } : null })) };
+  }
+
   async list(q: { kind?: string; bucket?: string }) {
     const w: string[] = ['TRUE']; const p: any[] = [];
     if (q.kind) { p.push(q.kind); w.push(`t.kind = $${p.length}`); }

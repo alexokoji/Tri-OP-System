@@ -172,4 +172,21 @@ describe('Reading from Tri-Pay\'s API', () => {
     row = (await c.get(FIN1, '/integrations/tripay/pulled?kind=payment')).body.data.find((x: any) => x.external_id === 'PAY-REJ');
     expect(row).toMatchObject({ status: 'pending_confirmation', bucket: 'awaiting' });
   });
+
+  it('records in Tri-OP the payments Tri-Pay shows as paid that Tri-OP never heard about, and only once', async () => {
+    const sale: any = (await c.db.system(`SELECT s.id, s.sale_no, s.paid_kobo FROM sales s WHERE s.status = 'active' AND s.price_kobo - s.paid_kobo > 50000000 ORDER BY s.sale_no LIMIT 1`)).rows[0];
+    expect(sale).toBeTruthy();
+    payments.push({ id: 'PAY-APPLY', status: 'paid', amount_kobo: 25_000_000, sale_ref: sale.sale_no, created_at: '2026-12-24T10:00:00Z', paid_at: '2026-12-24T10:05:00Z', receipt_ref: 'RCT-APPLY' } as any);
+    await c.post(ADMIN, '/integrations/tripay/pull', {});
+    const before = (await c.get(FIN1, '/integrations/tripay/pulled?kind=payment&bucket=paid')).body.data.find((x: any) => x.external_id === 'PAY-APPLY');
+    expect(before.in_triop).toBe(false);
+    const r = (await c.post(ADMIN, '/integrations/tripay/apply-payments', {})).body;
+    expect(r.applied).toBeGreaterThanOrEqual(1);
+    expect((await c.db.system(`SELECT amount_kobo FROM client_payments WHERE external_ref = 'PAY-APPLY'`)).rows[0]).toMatchObject({ amount_kobo: 25000000 });
+    expect(Number(((await c.db.system(`SELECT paid_kobo FROM sales WHERE id = $1`, [sale.id])).rows[0] as any).paid_kobo)).toBe(Number(sale.paid_kobo) + 25_000_000);
+    expect((await c.get(FIN1, '/integrations/tripay/pulled?kind=payment&bucket=paid')).body.data.find((x: any) => x.external_id === 'PAY-APPLY').in_triop).toBe(true);
+    const again = (await c.post(ADMIN, '/integrations/tripay/apply-payments', {})).body;
+    expect((await c.db.system(`SELECT count(*)::int n FROM client_payments WHERE external_ref = 'PAY-APPLY'`)).rows[0]).toMatchObject({ n: 1 });   // not recorded twice
+    expect(again.applied).toBe(0);
+  });
 });
