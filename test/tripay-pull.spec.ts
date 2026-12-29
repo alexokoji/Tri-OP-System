@@ -190,3 +190,38 @@ describe('Reading from Tri-Pay\'s API', () => {
     expect(again.applied).toBe(0);
   });
 });
+
+describe('One Tri-Pay purchase over several plots', () => {
+  it('shares Tri-Pay\'s purchase figures between its sales by price instead of showing the whole purchase on each', async () => {
+    const c: Ctx = await boot();
+    try {
+      const sales: any[] = (await c.db.system(`SELECT id, sale_no FROM sales WHERE status = 'active' ORDER BY sale_no LIMIT 2`)).rows;
+      await c.db.system(`UPDATE sales SET tripay_ref = 'EXT-SPLIT', plan_months = 3, price_kobo = 550000000 WHERE id = ANY($1::uuid[])`, [sales.map((s) => s.id)]);
+      const co: any = (await c.db.system(`SELECT id FROM companies LIMIT 1`)).rows[0];
+      await c.db.system(`INSERT INTO tripay_pulled (company_id, kind, external_id, status, bucket, amount_kobo, ref, raw) VALUES ($1, 'purchase', 'PUR-SPLIT', 'in_progress', 'in_progress', 1100000000, 'EXT-SPLIT', $2::jsonb)`,
+        [co.id, JSON.stringify({ id: 'PUR-SPLIT', status: 'in_progress', total_kobo: 1100000000, paid_kobo: 440000001, balance_kobo: 659999999, external_ref: 'EXT-SPLIT' })]);
+      const book = (await c.get('finance1@triconna.demo', '/finance/collections/book')).body.data.filter((r: any) => r.tripay?.purchase_id === 'PUR-SPLIT');
+      expect(book).toHaveLength(2);
+      expect(book.map((r: any) => r.tripay.total_kobo)).toEqual([550000000, 550000000]);
+      expect(book.reduce((t: number, r: any) => t + r.tripay.paid_kobo, 0)).toBe(440000001);           // the parts add up to Tri-Pay's figure exactly
+      expect(book.reduce((t: number, r: any) => t + r.tripay.balance_kobo, 0)).toBe(659999999);
+    } finally { await c.app.close(); }
+  });
+});
+
+describe('Payments Tri-Pay holds for review', () => {
+  it('puts a payment with its proof under review into Finance\'s queue, once, without confirming it', async () => {
+    const c: Ctx = await boot();
+    try {
+      const svc = c.app.get(TriPayPullService);
+      const sale: any = (await c.db.system(`SELECT s.sale_no, s.company_id FROM sales s WHERE s.status = 'active' ORDER BY sale_no LIMIT 1`)).rows[0];
+      await c.db.system(`INSERT INTO tripay_pulled (company_id, kind, external_id, status, bucket, amount_kobo, ref, raw) VALUES ($1, 'payment', 'PAY-REVIEW', 'pending_confirmation', 'awaiting', 100000, $2, $3::jsonb)`,
+        [sale.company_id, sale.sale_no, JSON.stringify({ id: 'PAY-REVIEW', status: 'pending_confirmation', amount_kobo: 100000, sale_ref: sale.sale_no, created_at: '2026-12-28T16:41:00Z' })]);
+      const n = await c.db.runInTenant(sale.company_id, undefined, () => svc.applyPendingPayments());
+      expect(n).toBe(1);
+      const row = (await c.db.system(`SELECT status, amount_kobo FROM client_payments WHERE external_ref = 'PAY-REVIEW'`)).rows[0];
+      expect(row.status).toBe('pending'); expect(Number(row.amount_kobo)).toBe(100000);
+      expect(await c.db.runInTenant(sale.company_id, undefined, () => svc.applyPendingPayments())).toBe(0);
+    } finally { await c.app.close(); }
+  });
+});

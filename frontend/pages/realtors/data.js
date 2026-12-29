@@ -51,6 +51,9 @@ NEEDS.realtors = (parts) => {
   return base.concat({ events: ['events'], network: ['sales', 'commissions'], leads: ['leads'], reports: ['events', 'sales', 'commissions'], formA: ['rltFormKey', 'forms'], sources: ['rltFormKey'] }[tab] || []);
 };
 
+/* A deal is one purchase, not one plot: the plots bought together on Tri-Pay share one purchase reference and count once. */
+const dealCount = sales => new Set(sales.map(s => s.tripayRef ? 'tp:' + s.tripayRef : s.id)).size;
+
 /* Leads and sales name their realtor by Tri-OP id or by Tri-Pay reference; this finds either. */
 const rltOf = ref => ref ? (DB.get('realtors', ref) || DB.q('realtors').find(r => r.tripayRef === ref || (r.code && r.code === ref))) : null;
 const isRltRef = (r, ref) => !!ref && (ref === r.id || (r.tripayRef && ref === r.tripayRef) || (r.code && ref === r.code));

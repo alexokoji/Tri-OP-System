@@ -86,6 +86,15 @@ export class FinanceService implements OnModuleInit {
    * still owes, so the plots move together. Each part is recorded as its own payment, `<payment_id>:<sale_no>`, so a retried event changes nothing.
    */
   async confirmPurchasePayment(p: { payment_id: string; purchase_ref: string; amount_kobo: number; paid_on?: string; receipt_ref?: string | null; confirmed_at?: string }) {
+    return this.splitPurchasePayment(p, true);
+  }
+
+  /** The same split, but only recorded as waiting for confirmation (Tri-Pay has the proof under review): Finance then confirms each part in Tri-OP. */
+  async recordPendingPurchasePayment(p: { payment_id: string; purchase_ref: string; amount_kobo: number; paid_on?: string }) {
+    return this.splitPurchasePayment(p, false);
+  }
+
+  private async splitPurchasePayment(p: { payment_id: string; purchase_ref: string; amount_kobo: number; paid_on?: string; receipt_ref?: string | null; confirmed_at?: string }, confirm: boolean) {
     const sales = await this.db.rows(`SELECT id, sale_no, price_kobo, paid_kobo FROM sales WHERE tripay_ref = $1 AND status = 'active' ORDER BY sale_no`, [p.purchase_ref]);
     if (!sales.length) throw new NotFoundException(`No open sales for purchase_ref ${p.purchase_ref}`);
     if (!Number.isInteger(p.amount_kobo) || p.amount_kobo <= 0) throw new BadRequestException('amount_kobo must be a positive whole number');
@@ -102,7 +111,7 @@ export class FinanceService implements OnModuleInit {
       const ref = `${p.payment_id}:${s.sale_no}`;
       let pay = await this.db.one(`SELECT id FROM client_payments WHERE external_ref = $1`, [ref]);
       if (!pay) pay = await this.recordPending({ payment_id: ref, sale_ref: s.sale_no, amount_kobo: share[i], paid_on: p.paid_on });
-      await this.confirmPayment(pay.id, { receipt_ref: p.receipt_ref, confirmed_at: p.confirmed_at });
+      if (confirm) await this.confirmPayment(pay.id, { receipt_ref: p.receipt_ref, confirmed_at: p.confirmed_at });
       parts.push({ sale_ref: s.sale_no, amount_kobo: share[i] });
     }
     return { purchase_ref: p.purchase_ref, payment_id: p.payment_id, split: parts };

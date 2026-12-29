@@ -211,6 +211,7 @@ export class TriPayPullService {
         }
       } catch (e: any) { const m = String(e?.message ?? e).slice(0, 200); errors.push(m); lists.push({ key, path, count: null, error: m }); }
     }
+    try { await this.applyPendingPayments(); } catch (e: any) { this.log.warn(`Pending payments not recorded: ${e?.message}`); }
     const done = { at: startedAt, payments: counts.payments ?? 0, purchases: counts.purchases ?? 0, checkouts: counts.checkouts ?? 0, commissions: counts.commissions ?? 0, realtors: counts.realtors ?? 0, plans: counts.plans ?? 0, events: counts.events ?? 0, errors, commissions_applied: applied, commissions_skipped: skipped.slice(0, 10) };
     await this.db.query(`UPDATE companies SET settings = jsonb_set(settings, '{tripay_pull}', coalesce(settings->'tripay_pull', '{}'::jsonb) || $2::jsonb, true) WHERE id = $1`,
       [this.db.companyId, JSON.stringify({ last_pull: done, ...(errors.length ? {} : { checkpoint: startedAt }) })]);
@@ -269,6 +270,29 @@ export class TriPayPullService {
     return { applied, skipped: skipped.slice(0, 10), skipped_total: skipped.length };
   }
 
+  /**
+   * Payments Tri-Pay holds with the proof under review ("pending confirmation") that Tri-OP never heard about: they are put in Finance's queue here, the
+   * same as a payment.pending event, so the client, sale, amount and date are in front of Finance to confirm. Safe to repeat, and never confirms anything.
+   */
+  async applyPendingPayments() {
+    const rows: any[] = await this.db.rows(
+      `SELECT t.raw FROM tripay_pulled t WHERE t.kind = 'payment' AND lower(coalesce(t.status, '')) IN ('pending', 'pending_confirmation', 'pending confirmation')
+          AND NOT EXISTS (SELECT 1 FROM client_payments cp WHERE cp.external_ref = t.external_id OR cp.external_ref LIKE t.external_id || ':%') ORDER BY coalesce(t.occurred_at, t.pulled_at)`);
+    let recorded = 0;
+    for (const { raw } of rows) {
+      const id = String(raw.id); const amount = Math.round(Number(raw.amount_kobo)); const ref = raw.sale_ref ? String(raw.sale_ref) : null;
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const paidOn = (raw.paid_at ?? raw.created_at) ? String(raw.paid_at ?? raw.created_at).slice(0, 10) : undefined;
+      const attempt = await this.db.attempt(async () => {
+        const sale = ref ? await this.db.one(`SELECT id, sale_no FROM sales WHERE sale_no = $1`, [ref]) : null;
+        if (sale) await this.finance.recordPending({ payment_id: id, sale_ref: sale.sale_no, amount_kobo: amount, paid_on: paidOn });
+        else await this.finance.recordPendingPurchasePayment({ payment_id: id, purchase_ref: ref ?? String(raw.purchase_id ?? ''), amount_kobo: amount, paid_on: paidOn });
+      });
+      if (attempt.ok) recorded++;
+    }
+    return recorded;
+  }
+
   async instalmentBook() {
     const rows: any[] = await this.db.rows(
       `SELECT s.id, s.sale_no, s.status, s.plan_ref, s.plan_name, s.plan_months, s.plan_uplift_pct, s.plan_deposit_pct, s.price_kobo, s.list_price_kobo, s.paid_kobo, s.deposit_kobo, s.created_at, s.tripay_ref,
@@ -285,9 +309,22 @@ export class TriPayPullService {
     const inst: Record<string, any[]> = {};
     if (ids.length) for (const i of await this.db.rows(`SELECT raw FROM tripay_pulled WHERE kind = 'instalment' AND raw->>'purchase_id' = ANY($1::text[]) ORDER BY (raw->>'no')::int`, [ids])) (inst[String(i.raw.purchase_id)] ??= []).push(i.raw);
     const num = (v: any) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-    return { data: rows.map(({ tp_raw, ...r }) => ({
-      ...r, tripay: tp_raw ? { purchase_id: String(tp_raw.id), status: tp_raw.status ?? null, total_kobo: num(tp_raw.total_kobo), paid_kobo: num(tp_raw.paid_kobo), balance_kobo: num(tp_raw.balance_kobo),
-        next_due_date: tp_raw.next_due_date ?? null, overdue_kobo: num(tp_raw.overdue_kobo), instalments: inst[String(tp_raw.id)] ?? [] } : null })) };
+    // One Tri-Pay purchase can cover several plots, each its own sale here. Tri-Pay's figures are for the whole purchase, so each sale gets its share
+    // (by its price), and the shares add back up to Tri-Pay's figure exactly: two plots of 5.5M on an 11M purchase show 5.5M each, not 11M each.
+    const groups = new Map<string, any[]>();
+    for (const r of rows) if (r.tp_raw?.id) { const k = String(r.tp_raw.id); groups.set(k, [...(groups.get(k) ?? []), r]); }
+    const share = (r: any, v: number | null): number | null => {
+      if (v === null) return null;
+      const g = groups.get(String(r.tp_raw.id)) ?? [r]; if (g.length < 2) return v;
+      let weights = g.map((x) => Math.max(0, Number(x.price_kobo) || 0)); if (!weights.some((w) => w > 0)) weights = g.map(() => 1);
+      const sumW = weights.reduce((a, b) => a + b, 0); const parts = weights.map((w) => Math.floor((v * w) / sumW)); const idx = g.indexOf(r);
+      if (idx === g.length - 1) return v - parts.slice(0, -1).reduce((a, b) => a + b, 0);       // the last sale takes the rounding, so the parts add up exactly
+      return parts[idx];
+    };
+    return { data: rows.map((r) => { const { tp_raw, ...rest } = r;
+      return { ...rest, tripay: tp_raw ? { purchase_id: String(tp_raw.id), status: tp_raw.status ?? null, total_kobo: share(r, num(tp_raw.total_kobo)), paid_kobo: share(r, num(tp_raw.paid_kobo)), balance_kobo: share(r, num(tp_raw.balance_kobo)),
+        next_due_date: tp_raw.next_due_date ?? null, overdue_kobo: share(r, num(tp_raw.overdue_kobo)),
+        instalments: (inst[String(tp_raw.id)] ?? []).map((x: any) => ({ ...x, amount_kobo: share(r, num(x.amount_kobo)) ?? x.amount_kobo, ...(x.paid_kobo !== undefined && x.paid_kobo !== null ? { paid_kobo: share(r, num(x.paid_kobo)) } : {}) })) } : null }; }) };
   }
 
   async list(q: { kind?: string; bucket?: string }) {

@@ -10,13 +10,31 @@ function payCard(p) {
 function finConfirm() {
   const pend = Stat.pendingPay().sort(by(p => p.ts)); const recent = DB.q('payments').filter(p => ['confirmed', 'rejected'].includes(p.status)).sort(by(p => p.confirmedAt || p.rejectedAt || p.ts, -1));
   const med = Stat.medianReceiptMin();
+  const tpHeld = tpHeldPayments();
   const tps = typeof tpSummary === 'function' ? tpSummary() : null;
   const tiles = (typeof tpStale === 'function' ? tpStale() : '') + `<div class="grid g3 fx-tiles">${tile({ cls: 'lime', ic: 'inbox', title: 'Awaiting confirmation', value: tps ? tps.payments_awaiting_confirmation_number : pend.length, sub: (tps ? moneyShort(naira(tps.payments_awaiting_confirmation_amount)) + ' with proof under review (Tri-Pay)' : moneyShort(sum(pend, p => p.amount)) + ' not counted as paid until confirmed') + (tps && pend.length ? ' · ' + pend.length + ' in Tri-OP\'s queue below' : '') })}${tile({ cls: tps && tps.number_of_rejected_payments ? '' : 'tea', ic: 'x', title: 'Receipts rejected', value: tps ? tps.number_of_rejected_payments : DB.q('payments').filter(p => p.status === 'rejected').length, sub: tps ? moneyShort(naira(tps.amount_of_rejected_payments)) + ' waiting for a replacement receipt (Tri-Pay)' : 'Sent back to the client' })}${tile({ cls: 'dark', ic: 'clock', title: 'Median time to receipt', value: med, unit: 'min', sub: 'Target under 5 minutes' })}</div>`;
   return tiles + fxNote('link', `<b>Tri-Pay (embedded).</b> Clients pay in Tri-Pay. Nothing counts as paid until Finance confirms it here. Confirmation releases the receipt and posts to the ledger.`) +
-    card('Payments to confirm', pend.length ? `<div class="grid g2 fx-paygrid">${pend.map(payCard).join('')}</div>` : emptyState('No payments are waiting for confirmation. New client payments show up here.', 'check'), { ic: 'inbox', acts: fxCount(pend.length, 'payment', 'payments') }) +
+    card('Payments to confirm', (pend.length ? `<div class="grid g2 fx-paygrid">${pend.map(payCard).join('')}</div>` : '') + tpHeld.map(r => tpHeldRow(r)).join('') || emptyState('No payments are waiting for confirmation. New client payments show up here.', 'check'), { ic: 'inbox', acts: fxCount(pend.length + tpHeld.length, 'payment', 'payments') }) +
     fxTable({ id: 'recentpay', title: 'Recent payment decisions', ps: 8, rows: () => recent.map(payRow), cols: payCols() }, { ic: 'check', pill: fxCount(recent.length, 'decision', 'decisions') });
 }
 const payRow = p => ({ ...p, clientName: DB.get('clients', p.clientId)?.name || p.clientName || '', saleNo: DB.get('sales', p.saleId)?.no || p.saleNo || '' });
 const payCols = () => [{ k: 'date', l: 'Date', r: p => fmtDate(p.date), sv: p => p.date }, { k: 'receiptNo', l: 'Receipt', r: p => p.docCode ? `<a href="#" data-act="doc.open" data-code="${p.docCode}">${esc(p.receiptNo)}</a>` : esc(p.receiptNo || '—'), x: p => p.receiptNo || '' }, { k: 'clientName', l: 'Client', r: p => p.clientName ? `<span class="row" style="gap:10px">${avatar(p.clientName, 'sm')}<b style="font-weight:600">${esc(p.clientName)}</b></span>` : '—', x: p => p.clientName }, { k: 'saleNo', l: 'Sale' }, { k: 'method', l: 'Method' }, { k: 'amount', l: 'Amount', num: true, r: p => money(p.amount) }, { k: 'status', l: 'Status', r: p => spill(p.status) + (p.rejectReason ? `<div class="small muted">${esc(p.rejectReason)}</div>` : ''), x: p => p.status }];
 ACT['pay.confirm'] = el => apiAct(() => confirmPayment(el.dataset.id), { reload: ['payments', 'sales', 'journals', 'commissions', 'plots'], ok: r => r === 'first' ? 'First confirmation recorded. A second officer must confirm.' : 'Confirmed. Receipt released and posted to the ledger.' });
 ACT['pay.reject'] = el => askText('Reject payment', 'Reason (the client will see this in Tri-Pay)', n => { apiAct(() => rejectPayment(el.dataset.id, n), { reload: ['payments'], ok: 'Payment rejected' }); }, { submit: 'Reject payment' });
+
+/* Payments that Tri-Pay shows as waiting for confirmation (proof under review) and that are not in the queue above: the details Tri-Pay holds, so Finance can see who, which sale, how much and when. */
+function tpHeldPayments() {
+  const pu = DB.d.tripayPulled || { data: [] };
+  return (pu.data || []).filter(r => r.kind === 'payment' && /^pending/.test(String(r.status || '').toLowerCase().replace(/\s+/g, '_'))).map(r => {
+    const local = DB.q('payments').filter(p => p.ref === r.external_id || String(p.ref || '').startsWith(r.external_id + ':'));
+    return { ...r, local };
+  }).filter(r => !r.local.some(p => p.status === 'pending'));
+}
+function tpHeldRow(r) {
+  const raw = r.raw || {}; const sale = r.sale_id ? DB.get('sales', r.sale_id) : null; const cl = sale ? DB.get('clients', sale.clientId) : null;
+  const who = cl ? cl.name : (raw.client_name || raw.customer_name || raw.payer_name || raw.name || 'Client');
+  const amt = r.amount_kobo != null ? money(naira(r.amount_kobo)) : '—'; const when = r.occurred_at || raw.created_at || r.pulled_at;
+  const files = raw.file_count ?? raw.receipt_count ?? (Array.isArray(raw.receipts) ? raw.receipts.length : null);
+  const done = r.local.find(p => p.status === 'confirmed');
+  return lrow({ av: who, title: esc(who), sub: esc(sale ? sale.no : (r.ref || 'Sale not matched')) + ' · ' + esc(r.external_id) + (when ? ' · ' + fmtDate(String(when).slice(0, 10)) : '') + (files ? ' · ' + files + ' receipt' + (files === 1 ? '' : 's') : ''), right: `<b>${amt}</b> ${spill('Pending in Tri-Pay', 'warn')}${done ? '<div class="small muted">Confirmed here. Tri-Pay still shows it pending.</div>' : ''}` });
+}

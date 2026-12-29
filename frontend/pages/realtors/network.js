@@ -1,7 +1,7 @@
 'use strict';
 /* ----- network (RLT-08, embedded Tri-Pay) ----- */
 function rltNetwork() {
-  const rows = () => DB.q('realtors').filter(r => r.level).map(r => { const sales = DB.q('sales').filter(s => isRltRef(r, s.realtorId) && !['revoked', 'expired', 'cancelled'].includes(s.status)); const cm = DB.q('commissions').filter(c => isRltRef(r, c.realtorId) && c.status !== 'cancelled'); return { ...r, deals: sales.length, value: sum(sales, s => s.total), comm: sum(cm, c => c.amount), down: DB.q('realtors').filter(x => x.upline === r.id).length, uplineName: DB.get('realtors', r.upline)?.name || '' }; });
+  const rows = () => DB.q('realtors').filter(r => r.level).map(r => { const sales = DB.q('sales').filter(s => isRltRef(r, s.realtorId) && !['revoked', 'expired', 'cancelled'].includes(s.status)); const cm = DB.q('commissions').filter(c => isRltRef(r, c.realtorId) && c.status !== 'cancelled'); return { ...r, deals: dealCount(sales), value: sum(sales, s => s.total), comm: sum(cm, c => c.amount), down: DB.q('realtors').filter(x => x.upline === r.id).length, uplineName: DB.get('realtors', r.upline)?.name || '' }; });
   const rates = DB.setting('commissionRates');
   const all = rows(); const lv = k => all.filter(r => r.level === k).length;
   const tiles = sgTiles([
