@@ -1,18 +1,25 @@
 # Putting Tri-Pay on AWS with automatic deployment: step by step
 
-Do these in order. Most steps are typed into **AWS CloudShell**: sign in to the AWS Console, click the terminal icon `[>_]` in the top bar, and a ready-to-use terminal opens (already signed in, nothing to install). Replace the values in `<angle brackets>`. Keep a note of the IDs and ARNs each step prints, because later steps use them.
+Do these in order. The commands are typed in **Terminal on your own computer** (these instructions are written for a Mac; Windows users use PowerShell or WSL and change the `export` lines). The steps that are clicks in the AWS Console say so. Replace the values in `<angle brackets>`. Keep a note of the IDs and ARNs each step prints, because later steps use them.
 
 You need: an AWS account with administrator access, control of the DNS for your Tri-Pay domain, admin rights on the GitHub repository `alexokoji/Tri-Pay`, and the current Tri-Pay settings from Vercel (the API key, webhook secret and email settings) so Tri-OP keeps working after the move.
 
 ## Part A. Get ready
 
-**1. Pick the region and note your account number.** In CloudShell:
+**1. Set up your computer** (once).
+
+1. Install the tools: install Homebrew from brew.sh if you do not have it, then in Terminal run `brew install awscli git libpq jq` and `brew link --force libpq` (this gives you `aws`, `git` and `psql`).
+2. Give the terminal permission to use your account. In the AWS Console open **IAM, Users, Create user**, name it `tripay-setup`, attach the policy **AdministratorAccess**, then open the user, **Security credentials, Create access key, Command Line Interface**. Copy the two values it shows. In Terminal run `aws configure` and paste them, your region (for example `eu-west-1`), and `json`. **When the whole setup is finished, delete this access key and user**, so there is no standing administrator key on your computer.
+3. Check it works and set two shortcuts:
 
 ```sh
 export R=eu-west-1                 # your region
 export A=$(aws sts get-caller-identity --query Account --output text)
-echo $A
+echo $A                            # should print your 12-digit account number
+git clone https://github.com/alexokoji/Tri-Pay && cd Tri-Pay
 ```
+
+Run every later command in this same Terminal window (the `R` and `A` shortcuts disappear if you close it; set them again).
 
 **2. Network.** Console, **VPC**, **Create VPC**, choose **VPC and more**: 2 availability zones, 2 public subnets, 2 private subnets, **1 NAT gateway**, name `tripay`. Create it. Note the VPC ID, the two private subnet IDs and the two public subnet IDs. (The NAT gateway lets the private app reach email, Tri-OP and S3; it costs a few dollars a month.)
 
@@ -28,13 +35,22 @@ echo $A
 
 **4. Database.** Console, **RDS**, **Create database**: PostgreSQL 16, template Production (or Dev/Test to save money), instance `db.t4g.small` or larger, 50 GB gp3, **Public access: No**, your `tripay` VPC with a new subnet group using the two private subnets, security group `tripay-db`, backups 7 days or more, **Initial database name `tripay`**, master username `tripay_admin` with **Manage master credentials in Secrets Manager** ticked. Note the endpoint it gives you (`xxxx.rds.amazonaws.com`).
 
-**5. Prepare the database.** The database is private, so use a CloudShell that sits inside your network: CloudShell, Actions, **Create VPC environment**: your `tripay` VPC, a private subnet, security group `tripay-app`. In that terminal:
+**5. Prepare the database.** The database is private, so your computer cannot reach it directly. Use a small temporary helper computer in the same network, and reach the database through it (an "SSH tunnel"). You will delete the helper afterwards.
+
+1. Console, **EC2, Key pairs, Create key pair** named `tripay-helper` (type RSA, `.pem`). It downloads; run `chmod 400 ~/Downloads/tripay-helper.pem`.
+2. Console, **EC2, Launch instance**: name `tripay-helper`, Amazon Linux 2023, `t3.micro`, key pair `tripay-helper`, network: your `tripay` VPC, a **public** subnet, **auto-assign public IP: enable**. Create a new security group allowing **SSH (22) from My IP** only. Launch it and note its public IP.
+3. Console, **VPC, Security groups, `tripay-db`, Edit inbound rules**: add **PostgreSQL 5432** from the helper's security group.
+4. In Terminal, open the tunnel and leave that window running:
 
 ```sh
-sudo dnf install -y postgresql16 git
-git clone https://github.com/alexokoji/Tri-Pay && cd Tri-Pay
+ssh -i ~/Downloads/tripay-helper.pem -N -L 5433:<db endpoint>:5432 ec2-user@<helper public IP>
+```
+
+5. Open a **second** Terminal window, go to the `Tri-Pay` folder, and run (the database is now reachable as `localhost:5433`):
+
+```sh
 export PGPASSWORD='<the master password from Secrets Manager>'
-M="host=<db endpoint> dbname=tripay user=tripay_admin sslmode=require"
+M="host=localhost port=5433 dbname=tripay user=tripay_admin sslmode=require"
 psql "$M" -v ON_ERROR_STOP=1 -f prisma/roles.sql
 psql "$M" -v ON_ERROR_STOP=1 <<'SQL'
 create role tripay_migrator login password '<choose a long password>';
@@ -45,9 +61,11 @@ alter database tripay owner to tripay_migrator;
 SQL
 ```
 
+If `sslmode=require` fails through the tunnel, retry with `sslmode=prefer` for these setup commands only.
+
 These lines are my reading of the README (the migration login owns the schema and holds all four roles; the app login holds only three). **Ask the Tri-Pay developer to confirm them before relying on them.** Write down both passwords.
 
-Create the first administrator (or use the importer in the README to bring over existing data) **after** the first pipeline run in step 20, because it needs the tables the migration creates.
+Keep the helper and the tunnel until step 17, because creating the first administrator (or importing your existing data) needs the tables the first release creates. Then **terminate the helper instance** and delete its security group rule.
 
 **6. File storage.** Console, **S3**, Create bucket `tripay-files-<something unique>`, in your region, **Block all public access** on. Then Permissions, **CORS**, paste (use your real domain):
 
@@ -65,16 +83,16 @@ Note both secret ARNs (they end in six random characters).
 
 ## Part C. Roles and the place the app runs
 
-**8. Two roles for the running app.** In CloudShell:
+**8. Two roles for the running app.** In Terminal (inside the `Tri-Pay` folder):
 
 ```sh
-cat > trust.json <<'JSON'
+cat > /tmp/tripay-trust.json <<'JSON'
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ecs-tasks.amazonaws.com"},"Action":"sts:AssumeRole"}]}
 JSON
-aws iam create-role --role-name tripay-ecs-execution --assume-role-policy-document file://trust.json
+aws iam create-role --role-name tripay-ecs-execution --assume-role-policy-document file:///tmp/tripay-trust.json
 aws iam attach-role-policy --role-name tripay-ecs-execution --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
 aws iam put-role-policy --role-name tripay-ecs-execution --policy-name read-secrets --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["<production secret ARN>","<migration secret ARN>"]}]}'
-aws iam create-role --role-name tripay-ecs-task --assume-role-policy-document file://trust.json
+aws iam create-role --role-name tripay-ecs-task --assume-role-policy-document file:///tmp/tripay-trust.json
 aws iam put-role-policy --role-name tripay-ecs-task --policy-name files --policy-document '{"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::<bucket>/realtor-avatars/*","arn:aws:s3:::<bucket>/payment-receipts/*","arn:aws:s3:::<bucket>/purchase-receipts/*","arn:aws:s3:::<bucket>/property-images/*"]},
  {"Effect":"Allow","Action":"s3:PutObject","Resource":["arn:aws:s3:::<bucket>/realtor-avatars/*","arn:aws:s3:::<bucket>/purchase-receipts/*"]},
@@ -98,7 +116,7 @@ aws ecs create-cluster --cluster-name tripay --region $R
 
 **12. Edit the two template files** in the repository (`deploy/aws/task-definition.web.json` and `task-definition.migrate.json`) on GitHub (pencil icon) or locally. Replace every `<...>`: account number, region, bucket name, your domain, SMTP host and sender, Tri-Pay's bank details, and the two secret ARNs. Commit to `master`. They hold names and ARNs, never secret values.
 
-**13. Create the web service (once).** In CloudShell, from the cloned `Tri-Pay` folder (`git pull` first):
+**13. Create the web service (once).** In Terminal, inside the `Tri-Pay` folder (run `git pull` first, so it has your edited files):
 
 ```sh
 aws ecs register-task-definition --cli-input-json file://deploy/aws/task-definition.web.json --region $R
@@ -116,10 +134,10 @@ It starts with **0 tasks** on purpose: there is no real image yet. The first pip
 
 ```sh
 aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com --client-id-list sts.amazonaws.com
-cat > gh-trust.json <<JSON
+cat > /tmp/tripay-gh-trust.json <<JSON
 {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Federated":"arn:aws:iam::$A:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWithWebIdentity","Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com"},"StringLike":{"token.actions.githubusercontent.com:sub":"repo:alexokoji/Tri-Pay:ref:refs/heads/master"}}}]}
 JSON
-aws iam create-role --role-name tripay-github-deploy --assume-role-policy-document file://gh-trust.json
+aws iam create-role --role-name tripay-github-deploy --assume-role-policy-document file:///tmp/tripay-gh-trust.json
 aws iam put-role-policy --role-name tripay-github-deploy --policy-name deploy --policy-document '{"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
  {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage","ecr:BatchGetImage","ecr:GetDownloadUrlForLayer"],"Resource":"arn:aws:ecr:'$R':'$A':repository/tripay"},
@@ -143,7 +161,7 @@ aws iam put-role-policy --role-name tripay-github-deploy --policy-name deploy --
 aws ecs update-service --cluster tripay --service tripay-web --desired-count 2 --region $R
 ```
 
-Then run the `bootstrap-admin.sql` command from the README in the VPC CloudShell (or the importer for your existing data), using the migration login.
+Then, with the tunnel from step 5 still open, run the `bootstrap-admin.sql` command from the README in your second Terminal window, using the migration login (host `localhost`, port `5433`), or the importer for your existing data. After that, terminate the helper instance.
 
 **18. The Tri-OP retry job.** Console, **EventBridge, Scheduler, Create schedule**: rate every **5 minutes**, target **API destination** (create a connection of type API key with header `Authorization` and value `Bearer <CRON_SECRET>`), endpoint `https://<your-domain>/api/triop/dispatch`, method GET.
 
