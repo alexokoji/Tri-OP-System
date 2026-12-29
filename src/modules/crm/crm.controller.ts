@@ -18,9 +18,10 @@ export const leadShape = z.object({
   campaign: z.string().optional(), budget_kobo: z.number().int().min(0).optional(), property_interest: z.string().optional(),
   assigned_to: z.string().uuid().optional(), realtor_ref: z.string().optional(),
   location: z.string().max(200).optional(), ready_for_inspection: z.boolean().optional(),
+  campaign_id: z.string().uuid().optional(), link_code: z.string().max(20).optional(),
 });
 class LeadDto extends createZodDto(leadShape) {}
-class LeadPatchDto extends createZodDto(leadShape.partial().extend({ next_followup_at: z.string().datetime().optional() })) {}
+class LeadPatchDto extends createZodDto(leadShape.partial().extend({ next_followup_at: z.string().datetime().optional(), campaign_id: z.string().uuid().nullable().optional() })) {}
 class StageDto extends createZodDto(z.object({ stage: z.string().min(2), reason: z.string().optional() })) {}
 class AssignDto extends createZodDto(z.object({ assigned_to: z.string().uuid() })) {}
 /** CRM-05: a phone call, an SMS, a visit, an email, a WhatsApp message and a note are different kinds. Calls also record direction, length and result. */
@@ -143,7 +144,8 @@ export class CrmController {
     const before = await this.scopedLead(u, id, 'edit');
     const sets: string[] = []; const p: any[] = [id];
     for (const [k, v] of Object.entries(dto)) {
-      if (v === undefined || k === 'assigned_to' || k === 'realtor_ref') continue;
+      if (v === undefined || k === 'assigned_to' || k === 'realtor_ref' || k === 'link_code') continue;
+      if (k === 'campaign_id' && v && !(await this.db.one(`SELECT 1 FROM mkt_campaigns WHERE id = $1`, [v]))) throw new BadRequestException('Campaign not found');
       p.push(v); sets.push(`${k} = $${p.length}`);
       if (k === 'phone') { p.push((await import('../../common/util')).normalizePhone(v as string)); sets.push(`phone_norm = $${p.length}`); }
       if (k === 'email') { p.push(String(v).toLowerCase()); sets.push(`email_norm = $${p.length}`); }

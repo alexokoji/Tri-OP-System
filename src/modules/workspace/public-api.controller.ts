@@ -15,7 +15,7 @@ import { CatalogService } from './catalog.service';
 import { InspectionCodesService } from './inspection-codes.service';
 
 class ApiLeadDto extends createZodDto(z.object({
-  name: z.string().trim().min(2).max(200), phone: z.string().max(40).optional(), email: z.string().email().optional(), source: z.string().max(40).optional(), campaign: z.string().max(200).optional(),
+  name: z.string().trim().min(2).max(200), phone: z.string().max(40).optional(), email: z.string().email().optional(), source: z.string().max(40).optional(), campaign: z.string().max(200).optional(), link_code: z.string().max(20).optional(),
   budget_kobo: z.number().int().min(0).optional(), property_interest: z.string().max(200).optional(), location: z.string().max(200).optional(), ready_for_inspection: z.boolean().optional(),
 })) {}
 class ApiTicketDto extends createZodDto(z.object({

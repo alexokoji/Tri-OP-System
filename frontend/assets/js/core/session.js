@@ -54,7 +54,7 @@ const can = p => { const u = me(); return !!u && (PERM_MAP[p] ? PERM_MAP[p]() : 
 const canAny = (...p) => p.some(can);
 /* module access: returns 'write' | 'read' | 'self' | false */
 const MOD_PERMS = {
-  dashboard: ['dashboards'], mywork: ['tasks'], inventory: ['inventory'], crm: ['crm'], realtors: ['realtors'], cx: ['cx'], finance: ['finance', 'requisitions'], accounting: ['accounting'],
+  dashboard: ['dashboards'], mywork: ['tasks'], inventory: ['inventory'], crm: ['crm'], realtors: ['realtors'], marketing: ['marketing'], cx: ['cx'], finance: ['finance', 'requisitions'], accounting: ['accounting'],
   hr: ['hr', 'leave', 'attendance'], performance: ['performance'], learning: ['learning'], work: ['tasks', 'projects', 'time'], reports: ['reports'], chat: ['chat'], library: ['library'], mail: ['mail'], forms: ['forms'], admin: ['admin', 'audit', 'integrations']
 };
 function modAccess(m) {

@@ -7,6 +7,7 @@ import { permissions as permGrowth } from '../../ext/growth';
 import { permissions as permChannels } from '../../ext/channels';
 import { permissions as permWorkspace } from '../../ext/workspace';
 import { permissions as permMail } from '../../ext/mail';
+import { permissions as permMarketing } from '../../ext/marketing';
 export type Scope = 'own' | 'team' | 'department' | 'company';
 export const SCOPE_RANK: Record<Scope, number> = { own: 1, team: 2, department: 3, company: 4 };
 
@@ -91,6 +92,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'project_manager', name: 'Project Manager', description: 'Plans and delivers internal projects; manages templates; sees delivery reports.',
     scope: 'company',
     grants: { projects: ['view', 'create', 'edit', 'manage', 'report'], tasks: ['view', 'create', 'edit', 'assign', 'delete'], inventory: ['view'], crm: ['view'], dashboards: ['view'], requisitions: ['view', 'create'], approvals: ['view'] } },
+  { key: 'marketing_manager', name: 'Marketing Manager', description: 'Plans and runs marketing campaigns, tracks spend, leads and return on spend, and works with Sales.',
+    scope: 'company',
+    grants: { crm: ['view', 'create', 'edit', 'export'], inventory: ['view'], tasks: ['view', 'create', 'edit', 'assign'], projects: ['view'], dashboards: ['view'], requisitions: ['view', 'create'], files: ['upload'], realtors: ['view'] } },
   { key: 'tarp_admin', name: 'TARP Admin', description: 'Registers realtors, runs onboarding and events, approves Form C (induction).',
     scope: 'company',
     grants: { realtors: ['view', 'create', 'edit', 'induct', 'message'], tasks: ['view', 'create', 'edit'], dashboards: ['view'], requisitions: ['view', 'create'], crm: ['view'] } },
@@ -176,7 +180,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
 })();
 
 // Permissions declared by the area extensions (src/ext/*.ts) join the catalog and the default roles here.
-for (const x of [permFinance, permAccounting, permInventory, permPlatform, permPeople, permGrowth, permChannels, permWorkspace, permMail]) {
+for (const x of [permFinance, permAccounting, permInventory, permPlatform, permPeople, permGrowth, permChannels, permWorkspace, permMail, permMarketing]) {
   Object.assign(MODULES, x.modules);
   for (const r of DEFAULT_ROLES) {
     const g = x.grants[r.key]; if (g) r.grants = { ...r.grants, ...g };

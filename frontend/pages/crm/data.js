@@ -24,7 +24,7 @@ const estateByName = n => n ? DB.q('estates').find(e => e.name.toLowerCase() ===
 COLL.leads = async () => {
   const [rows] = await Promise.all([API.all('/leads'), loadStages(), DB.ensure(['estates']), LEAD_FORM_KEY ? null : API.maybe('/crm/lead-form').then(r => { LEAD_FORM_KEY = r && r.key; }).catch(() => null)]);
   return rows.map(l => ({
-    id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', budget: naira(l.budget_kobo),
+    id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', campaignId: l.campaign_id || '', budget: naira(l.budget_kobo),
     estateId: estateByName(l.property_interest)?.id || '', interest: l.property_interest || '', stage: stageName(l.stage_key), stageKey: l.stage_key,
     officer: l.assigned_to || '', created: ms(l.created_at), lastTouch: ms(l.last_activity_at), nextFollow: day(l.next_followup_at), lostReason: l.lost_reason || '',
     location: l.location || '', ready: l.ready_for_inspection === true ? 'yes' : l.ready_for_inspection === false ? 'no' : '', realtorId: l.realtor_ref || '', protectedUntil: day(l.protection_until), clientId: l.client_id || '', dupOf: l.duplicate_of || '', notes: '',
@@ -85,7 +85,7 @@ Object.assign(APPR_COLL, { transfer: 'sales', restructure: 'sales', revocation: 
 if (typeof decideAct === 'function') { const decideAct0 = decideAct; decideAct = function (id, verdict, note, ok) { const a = DB.get('approvals', id); const t = a && a.type; return decideAct0(id, verdict, note, ok).then(r => { if (['transfer', 'restructure', 'revocation'].includes(t)) DB.invalidate(['sales', 'plots', 'estates', 'reservations', 'saleRequests', 'clients']); return r; }); }; }
 
 NEEDS.crm = (parts) => {
-  const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments', 'inspections'];
+  const tab = parts[0] || 'pipeline'; const base = ['leads', 'clients', 'sales', 'estates', 'plots', 'reservations', 'realtors', 'payments', 'inspections', 'mktCampaigns'];
   if (tab === 'client') return base.concat(['tickets', 'commissions', 'approvals', 'docsLog', 'saleRequests', intsColl('client', parts[1])]);
   if (tab === 'sales') return base.concat(['commissions', 'approvals', 'docsLog', 'saleRequests']);
   if (tab === 'targets') return base.concat(['crmTargets']);

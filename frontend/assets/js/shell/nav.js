@@ -7,7 +7,7 @@
    Both stay on screen while the page scrolls and scroll on their own if they are taller than the window.
    Every module page also starts with a banner (the "hero"). The company can change its picture, per module, from the banner itself. */
 
-const NAV_SHORT = { dashboard: 'Dashboard', mywork: 'My Work', inventory: 'Inventory', crm: 'Sales', realtors: 'TARP', cx: 'Customer Care', finance: 'Tri-Pay', accounting: 'Accounting', hr: 'HR', performance: 'Performance', learning: 'Learning', work: 'Projects', mail: 'Mail', library: 'Documents', forms: 'Forms', reports: 'Reports', chat: 'Connect', approvals: 'Approvals', admin: 'Admin' };
+const NAV_SHORT = { dashboard: 'Dashboard', mywork: 'My Work', inventory: 'Inventory', crm: 'Sales', realtors: 'TARP', marketing: 'Marketing', cx: 'Customer Care', finance: 'Tri-Pay', accounting: 'Accounting', hr: 'HR', performance: 'Performance', learning: 'Learning', work: 'Projects', mail: 'Mail', library: 'Documents', forms: 'Forms', reports: 'Reports', chat: 'Connect', approvals: 'Approvals', admin: 'Admin' };
 /* What a person sees in the icon bar before they arrange it. The rest sits under More. */
 const NAV_FIRST = ['dashboard', 'mywork', 'inventory', 'crm', 'finance', 'accounting', 'hr', 'approvals'];
 const NAV_LS = () => 'triop.nav.' + (SESS.uid || '');
@@ -93,7 +93,7 @@ document.addEventListener('drop', e => {
 
 /* ---------- the sections sidebar ---------- */
 /* An icon for every section in the sidebar: by the section's address first, then by a word in its name. */
-const SIDE_ICONS = { vault: 'file', probation: 'clock', exit: 'lock', calls: 'phone', periods: 'lock', statements: 'pie', mine: 'user', programmes: 'cap', assignments: 'clipboard', assessments: 'check', reading: 'book', certs: 'star', appointments: 'calendar', follow: 'refresh', documentation: 'file', sla: 'clock', surveys: 'list', gantt: 'gantt', events: 'calendar', sources: 'tag', network: 'share', formA: 'list', submissions: 'inbox', review: 'eye', all: 'layers', exec: 'grid', executive: 'grid', system: 'settings', dept: 'building', department: 'building', me: 'user', personal: 'user',
+const SIDE_ICONS = { campaigns: 'target', spend: 'coins', links: 'link', content: 'calendar', audiences: 'users', vault: 'file', probation: 'clock', exit: 'lock', calls: 'phone', periods: 'lock', statements: 'pie', mine: 'user', programmes: 'cap', assignments: 'clipboard', assessments: 'check', reading: 'book', certs: 'star', appointments: 'calendar', follow: 'refresh', documentation: 'file', sla: 'clock', surveys: 'list', gantt: 'gantt', events: 'calendar', sources: 'tag', network: 'share', formA: 'list', submissions: 'inbox', review: 'eye', all: 'layers', exec: 'grid', executive: 'grid', system: 'settings', dept: 'building', department: 'building', me: 'user', personal: 'user',
   directory: 'users', 'org-chart': 'building', org: 'building', orgchart: 'building', leave: 'calendar', attendance: 'clock', loans: 'wallet', documents: 'file', onboarding: 'clipboard', announcements: 'send', payroll: 'coins', 'exit-access': 'lock', forms: 'list',
   estates: 'estate', plots: 'grid', titles: 'file', inspections: 'inspect', pipeline: 'kanban', leads: 'user', clients: 'users', sales: 'coins', 'call-list': 'phone', targets: 'target',
   confirm: 'check', payments: 'wallet', collections: 'receipt', commissions: 'trend', invoices: 'receipt', expenses: 'calc', budgets: 'pie', reports: 'pie', tripay: 'link',
@@ -153,7 +153,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.app2')?.classList.remove('side-open'); });
 
 /* ---------- the banner at the top of a module ---------- */
-const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', realtors: 'Sales', cx: 'Sales', finance: 'Money', accounting: 'Money', hr: 'People', performance: 'People', learning: 'People', work: 'Work', mail: 'Work', library: 'Work', forms: 'Work', reports: 'Work', chat: 'Work', approvals: 'System', admin: 'System' };
+const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', realtors: 'Sales', marketing: 'Sales', cx: 'Sales', finance: 'Money', accounting: 'Money', hr: 'People', performance: 'People', learning: 'People', work: 'Work', mail: 'Work', library: 'Work', forms: 'Work', reports: 'Work', chat: 'Work', approvals: 'System', admin: 'System' };
 const heroBanner = mod => (SESS.banners || {})[mod] || '';
 function buildHero(mod) {
   const ph = document.querySelector('#main .pagehead'); if (!ph) return;

@@ -20,6 +20,17 @@ export class ProvisioningService {
    */
   async grantNewModules() {
     const cid = this.db.companyId;
+    // A default role added after the company was set up (for example Marketing Manager) is created here, with all of its grants, so the company can assign it.
+    for (const r of DEFAULT_ROLES) {
+      if (await this.db.one(`SELECT 1 FROM roles WHERE key = $1`, [r.key])) continue;
+      const role = await this.db.one<{ id: string }>(`INSERT INTO roles (company_id, key, name, description, requires_mfa, group_wide, is_system) VALUES ($1,$2,$3,$4,$5,$6,true) RETURNING id`,
+        [cid, r.key, r.name, r.description, r.requiresMfa ?? false, r.groupWide ?? false]);
+      for (const [module, actions] of Object.entries(r.grants)) {
+        for (const action of actions === '*' ? MODULES[module] : actions) {
+          await this.db.query(`INSERT INTO role_permissions (role_id, company_id, module, action, scope) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, [role!.id, cid, module, action, r.scopeOverrides?.[module] ?? r.scope]);
+        }
+      }
+    }
     const granted = new Set((await this.db.rows<{ module: string }>(`SELECT DISTINCT module FROM role_permissions`)).map((r) => r.module));
     const added: string[] = [];
     for (const module of Object.keys(MODULES)) {
