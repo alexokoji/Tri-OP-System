@@ -56,6 +56,8 @@ import { TimeService } from './modules/ops/time.service';
 import { AdminController } from './platform/admin/admin.controller';
 import { UserPurgeController } from './platform/admin/user-purge.controller';
 import { UserPurgeService } from './platform/admin/user-purge.service';
+import { DataEraseController } from './platform/admin/data-erase.controller';
+import { DataEraseService } from './platform/admin/data-erase.service';
 import { ProvisioningService } from './platform/admin/provisioning.service';
 import { ApprovalsController } from './platform/approvals/approvals.controller';
 import { ApprovalsService } from './platform/approvals/approvals.service';
@@ -89,13 +91,13 @@ import * as extMail from './ext/mail';
 @Module({
   controllers: [
     ...extFinance.controllers, ...extAccounting.controllers, ...extInventory.controllers, ...extPlatform.controllers, ...extPeople.controllers, ...extGrowth.controllers, ...extMarketing.controllers, ...extChannels.controllers, ...extWorkspace.controllers, ...extMail.controllers,
-    PreviewController, PublicController, DirectoryController, UiController, AuthController, AdminController, UserPurgeController, AuditController, ApprovalsController, NotificationsController,
+    PreviewController, PublicController, DirectoryController, UiController, AuthController, AdminController, UserPurgeController, DataEraseController, AuditController, ApprovalsController, NotificationsController,
     InventoryController, CrmController, FinanceController, TasksController, ProjectsController, OpsController, PerformanceController, ReportingController, LearningController, ChatController, FilesController, MessagingController, DashboardsController, RealtorsController, HrController, EmploymentController, LoansController, CxController, CxRelationshipController, TriPayController,
   ],
   providers: [
     ...extFinance.providers, ...extAccounting.providers, ...extInventory.providers, ...extPlatform.providers, ...extPeople.providers, ...extGrowth.providers, ...extMarketing.providers, ...extChannels.providers, ...extWorkspace.providers, ...extMail.providers,
     DbService, ReceivablesService, AuthService, PolicyService, AuditService, NumberingService, NotificationsService, HttpTriPayClient, MockTriPayClient, OutboxService,
-    ApprovalsService, ProvisioningService, UserPurgeService, JobsService, TriPayPullService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, LoansService, AttendanceService, PayrollService, TriPayIngestService, TriPaySettingsService,
+    ApprovalsService, ProvisioningService, UserPurgeService, DataEraseService, JobsService, TriPayPullService, InventoryService, LedgerService, FinanceService, CrmService, RealtorsService, PerformanceService, ReportingService, LearningService, AssessmentsService, ChatService, FilesService, StorageService, MessagingService, TasksService, ProjectsService, RecurringService, TimeService, CxService, CxRelationshipService, CxRelationshipBackground, MilestonesService, HrService, LeaveService, EmploymentService, LoansService, AttendanceService, PayrollService, TriPayIngestService, TriPaySettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: TenantInterceptor },
     { provide: APP_PIPE, useClass: ZodValidationPipe },
