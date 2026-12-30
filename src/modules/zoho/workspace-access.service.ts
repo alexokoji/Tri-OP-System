@@ -87,6 +87,18 @@ export class WorkspaceAccessService {
     return { items: out, level: this.levelIn(u, parentChain, rules) };
   }
 
+  /** Search results the person may open (each result's folders are checked against the rules). */
+  async filterFound(u: AuthUser, items: Item[]) {
+    const out: (Item & { level: Level })[] = [];
+    for (const it of items) {
+      const chain = it.parent_id ? await this.chain(it.parent_id) : [];
+      const full = [it.id, ...chain]; this.chains.set(this.db.companyId + it.id, { chain: full, at: Date.now() });
+      const lv = this.levelIn(u, full, await this.rulesFor(full));
+      if (lv) out.push({ ...it, level: lv });
+    }
+    return out;
+  }
+
   async filterRoots(u: AuthUser, roots: { id: string; name: string; kind: string }[]) {
     for (const r of roots) this.remember(r.id, []);
     const rules = await this.rulesFor(roots.map((r) => r.id));

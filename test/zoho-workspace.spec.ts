@@ -32,6 +32,10 @@ describe('Workspace (Zoho WorkDrive)', () => {
         if (u.pathname === '/files' && req.method === 'POST') { const b = JSON.parse(raw); bodies.push(b); const a = b.data.attributes; return res.end(JSON.stringify({ data: { id: 'new1', attributes: { name: a.name, is_folder: !a.service_type, type: a.service_type ? 'writer' : 'folder', ...(a.service_type ? { permalink: 'https://writer.zoho.com/writer/open/new1' } : {}) } } })); }
         if (one && req.method === 'PATCH') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: one[1], attributes: { name: JSON.parse(raw).data.attributes.name ?? 'x', type: 'file' } } })); }
         if (u.pathname === '/upload') { uploadedParent = /name="parent_id"\r\n\r\n([^\r]+)/.exec(raw)?.[1] ?? ''; return res.end(JSON.stringify({ data: [{ id: 'up1', attributes: { name: /filename="([^"]+)"/.exec(raw)?.[1] ?? 'f', type: 'file', is_folder: false } }] })); }
+        if (u.pathname === '/teams/T1/records') { const q = u.searchParams.get('search[all]'); return res.end(JSON.stringify({ data: [{ id: 'd1', attributes: { parent_id: 'root1', name: 'Brochure.pdf', type: 'file', is_folder: false } }, { id: 'x9', attributes: { parent_id: 'f1', name: 'Secret contract.pdf', type: 'file', is_folder: false } }].filter((x) => x.attributes.name.toLowerCase().includes(String(q).toLowerCase())) })); }
+        if (/\/trashedfiles$/.test(u.pathname)) return res.end(JSON.stringify({ data: [{ id: 'tr1', attributes: { name: 'Old draft.docx', type: 'file', is_folder: false } }] }));
+        if (/^\/files\/[^/]+\/versions$/.test(u.pathname)) return res.end(JSON.stringify({ data: [{ id: 'v2', attributes: { version_number: 2, storage_info: { size_in_bytes: 2000 }, modified_time_in_millisecond: 1767200000000, modified_by: 'Ada' } }, { id: 'v1', attributes: { version_number: 1, storage_info: { size_in_bytes: 1500 } } }] }));
+        if (u.pathname === '/permissions' && req.method === 'POST') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: 'perm1' } })); }
         { const cp = u.pathname.match(/^\/files\/([^/]+)\/copy$/); if (cp && req.method === 'POST') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: [{ id: 'copy1', attributes: { name: 'Copy of file', type: 'file', is_folder: false } }] })); } }
         if (u.pathname === '/links') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { attributes: { link: 'https://workdrive.zoho.com/link/abc' } } })); }
         res.statusCode = 404; res.end('{}');
@@ -154,6 +158,26 @@ describe('Workspace (Zoho WorkDrive)', () => {
     expect((await c.get(COO, '/zoho/roots')).body.roots).toHaveLength(1);
     const audit = (await c.db.system(`SELECT action FROM audit_log WHERE action = 'workspace.access_changed'`)).rows;
     expect(audit.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('searches all of Workspace but shows only what the person may open, lists the trash and versions, adds a version, and invites a named person', async () => {
+    const FIN = 'finance1@triconna.demo';
+    expect((await c.get(ADMIN, '/zoho/search?q=co')).body.items.map((i: any) => i.name)).toEqual(['Secret contract.pdf']);
+    expect((await c.get(ADMIN, '/zoho/search?q=a')).status).toBe(400);
+    await c.put(ADMIN, '/zoho/access/f1', { name: 'Contracts', rules: [{ kind: 'role', target_id: 'finance_officer', level: 'view' }] });
+    expect((await c.get(SM, '/zoho/search?q=pdf')).body.items.map((i: any) => i.name)).toEqual(['Brochure.pdf']);        // the Contracts folder is not theirs
+    expect((await c.get(FIN, '/zoho/search?q=pdf')).body.items).toHaveLength(2);
+    await c.put(ADMIN, '/zoho/access/f1', { name: 'Contracts', rules: [] });
+    expect((await c.get(ADMIN, '/zoho/folders/root1/trash')).body.items[0].name).toBe('Old draft.docx');
+    expect((await c.get(SM, '/zoho/folders/root1/trash')).status).toBe(403);
+    const v = (await c.get(SM, '/zoho/items/d1/versions')).body.versions; expect(v.map((x: any) => x.number)).toEqual([2, 1]); expect(v[0]).toMatchObject({ size: 2000, by: 'Ada' });
+    uploadedParent = '';
+    const nv = await c.http.post('/zoho/items/d1/versions').set('authorization', `Bearer ${await c.as(ADMIN)}`).attach('file', Buffer.from('new text'), 'whatever.txt');
+    expect(nv.status).toBe(201); expect(nv.body.name).toBe('Brochure.pdf'); expect(uploadedParent).toBe('root1');
+    expect((await c.post(ADMIN, '/zoho/items/d1/invite', { email: 'partner@example.com', role: 'edit' })).body.ok).toBe(true);
+    expect(bodies.at(-1).data.attributes).toMatchObject({ resource_id: 'd1', shared_type: 'personal', email_id: 'partner@example.com', role_id: '5' });
+    expect((await c.post(SM, '/zoho/items/d1/invite', { email: 'partner@example.com', role: 'view' })).status).toBe(403);
+    expect((await c.post(ADMIN, '/zoho/items/d1/invite', { email: 'not-an-email', role: 'view' })).status).toBe(400);
   });
 
   it('disconnects and forgets the keys', async () => {

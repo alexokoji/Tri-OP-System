@@ -21,6 +21,7 @@ class SendDto extends createZodDto(z.object({ file_id: z.string().uuid(), folder
 class RenameDto extends createZodDto(z.object({ name: z.string().trim().min(1).max(200) })) {}
 class WhereDto extends createZodDto(z.object({ to: idRule })) {}
 class ShareDto extends createZodDto(z.object({ allow_download: z.boolean().optional(), expires: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })) {}
+class InviteDto extends createZodDto(z.object({ email: z.string().email().max(200), role: z.enum(['view', 'edit']), note: z.string().max(300).optional() })) {}
 class RulesDto extends createZodDto(z.object({ name: z.string().trim().min(1).max(200), rules: z.array(z.object({ kind: z.enum(['role', 'department', 'user']), target_id: z.string().trim().min(1).max(80), level: z.enum(['view', 'upload', 'manage']) })).max(60) })) {}
 const VIEWABLE = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
@@ -100,6 +101,32 @@ export class ZohoController {
     const i = zid.parse(id); await this.access.require(u, i, 'view');
     return this.svc.saveToDocuments(i, u);
   }
+
+  /** Search across all of Workspace, showing only what the person may open. */
+  @Get('search') @Can('workspace', 'view')
+  async search(@Query('q') q: string, @CurrentUser() u: AuthUser, @Query('offset') offset?: string) {
+    const text = String(q ?? '').trim(); if (text.length < 2) throw new BadRequestException('Type at least two letters to search');
+    const r = await this.svc.search(text.slice(0, 100), Math.max(0, Number(offset) || 0));
+    return { items: await this.access.filterFound(u, r.items), next_offset: r.next_offset };
+  }
+
+  /** What was moved to a folder's trash, for those who manage it. */
+  @Get('folders/:id/trash') @Can('workspace', 'manage')
+  async trashList(@Param('id') id: string, @CurrentUser() u: AuthUser) { const f = zid.parse(id); await this.access.require(u, f, 'manage'); return { items: await this.svc.trashed(f) }; }
+
+  @Get('items/:id/versions') @Can('workspace', 'view')
+  async versions(@Param('id') id: string, @CurrentUser() u: AuthUser) { const i = zid.parse(id); await this.access.require(u, i, 'view'); return { versions: await this.svc.versions(i) }; }
+
+  @Post('items/:id/versions') @Can('workspace', 'upload')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } }))
+  async newVersion(@Param('id') id: string, @UploadedFile() file: Express.Multer.File, @CurrentUser() u: AuthUser) {
+    if (!file) throw new BadRequestException('Choose a file');
+    const i = zid.parse(id); await this.access.require(u, i, 'upload');
+    return this.svc.uploadVersion(i, { originalname: file.originalname, buffer: file.buffer, mimetype: file.mimetype }, u.id);
+  }
+
+  @Post('items/:id/invite') @Can('workspace', 'manage')
+  async invite(@Param('id') id: string, @Body() dto: InviteDto, @CurrentUser() u: AuthUser) { const i = zid.parse(id); await this.access.require(u, i, 'manage'); return this.svc.invite(i, dto.email, dto.role, u.id, dto.note); }
 
   @Patch('items/:id') @Can('workspace', 'manage')
   async rename(@Param('id') id: string, @Body() dto: RenameDto, @CurrentUser() u: AuthUser) { const i = zid.parse(id); await this.access.require(u, i, 'manage'); return this.svc.rename(i, dto.name, u.id); }

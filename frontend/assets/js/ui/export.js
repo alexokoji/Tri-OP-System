@@ -141,3 +141,28 @@ function serverToWorkspace(path, query, label, formats) {
   openForm({ title: 'Save to Workspace', fields: [{ n: 'f', l: 'Format', t: 'select', blank: false, o: formats }], vals: { f: formats[0][0] }, submit: 'Choose folder…',
     onSubmit: v => { closeAllOverlays(); sendToWorkspace(() => serverFile(path, { ...query, format: v.f }, 'report.' + v.f), label); return false; } });
 }
+
+/* ---- printed documents: print, a PDF file, or Workspace ---- */
+const PRN = { html: '' };
+const prnTitle = html => { const d = document.createElement('div'); d.innerHTML = html; const h = d.querySelector('.lh b, h1, h2, b'); return (h ? h.textContent : 'document').trim().slice(0, 80) || 'document'; };
+function openPrintChoice(html) {
+  PRN.html = html; const ws = perm('workspace', 'upload');
+  openModal({ title: 'Print or save', live: false, body: `<p class="muted" style="margin-bottom:12px">${esc(prnTitle(html))}</p><div class="stack" style="gap:8px"><button class="btn primary" data-act="prn.print">${icon('file', 'sm')} Print</button><button class="btn" data-act="prn.pdf">${icon('download', 'sm')} Download as PDF</button>${ws ? `<button class="btn" data-act="prn.ws">${icon('upload', 'sm')} Save PDF to Workspace (Zoho WorkDrive)</button>` : ''}</div>` });
+}
+/* The document as a PDF, made in the browser the way it looks on screen. */
+async function documentPdf(html, title) {
+  await Promise.all([vwoScript('assets/vendor/html2canvas.min.js'), vwoScript('assets/vendor/jspdf.umd.min.js')]);
+  const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff'; host.innerHTML = html; document.body.appendChild(host);
+  let canvas; try { canvas = await html2canvas(host, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false }); } finally { host.remove(); }
+  const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4' }); const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight(); const mg = 24;
+  const k = (pw - 2 * mg) / canvas.width, slice = Math.floor((ph - 2 * mg) / k);
+  for (let y = 0, n = 0; y < canvas.height; y += slice, n++) {
+    const h = Math.min(slice, canvas.height - y); const c = document.createElement('canvas'); c.width = canvas.width; c.height = h; c.getContext('2d').drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+    if (n) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.92), 'JPEG', mg, mg, pw - 2 * mg, h * k);
+  }
+  pdf.setProperties({ title }); const name = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') + '-' + today() + '.pdf';
+  return { name, blob: pdf.output('blob') };
+}
+ACT['prn.print'] = () => { closeOverlay(); printNow(PRN.html); };
+ACT['prn.pdf'] = async () => { const html = PRN.html, t = prnTitle(html); try { toast('Making the PDF…'); const f = await documentPdf(html, t); audit('export', 'export', t, 'document as PDF'); xpSave(f.name, f.blob); closeOverlay(); } catch (e) { toast(e.message || 'Could not make the PDF', 'bad'); } };
+ACT['prn.ws'] = () => { const html = PRN.html, t = prnTitle(html); sendToWorkspace(() => documentPdf(html, t), t); };

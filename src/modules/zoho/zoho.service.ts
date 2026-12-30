@@ -13,7 +13,7 @@ import { DocumentsService } from '../workspace/documents.service';
  */
 export const ZOHO_DCS = ['com', 'eu', 'in', 'com.au', 'jp', 'ca', 'sa', 'uk'];
 /** What the Self Client needs to be given: read the team and its folders, and work with files and share links. */
-export const ZOHO_SCOPES = 'WorkDrive.team.READ,WorkDrive.workspace.READ,WorkDrive.files.ALL,WorkDrive.links.ALL';
+export const ZOHO_SCOPES = 'WorkDrive.team.READ,WorkDrive.workspace.READ,WorkDrive.files.ALL,WorkDrive.links.ALL,WorkDrive.files.sharing.CREATE,ZohoSearch.securesearch.READ';
 /** The kinds of Zoho file that can be made from Tri-OP, and the type Zoho calls each. */
 export const ZOHO_KINDS: Record<string, string> = { writer: 'zw', sheet: 'zohosheet', show: 'zohoshow' };
 const MAX_DOWNLOAD = 100 * 1024 * 1024;
@@ -122,7 +122,10 @@ export class ZohoService {
     const res = await fetch(u, { method, headers, body: o.form ?? (o.body !== undefined ? JSON.stringify(o.body) : undefined), signal: AbortSignal.timeout(60_000) }).catch((e) => { throw new BadGatewayException(`Could not reach Zoho: ${e?.message ?? e}`); });
     if (res.status === 401 && o.retry !== false) { tokens.delete(this.db.companyId); return this.api(method, path, { ...o, retry: false }); }
     const text = await res.text(); let j: any = {}; try { j = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-    if (!res.ok) throw new BadGatewayException(`Zoho: ${this.errorText(j, res.status)}`);
+    if (!res.ok) {
+      if (/SCOPE/i.test(text)) throw new BadGatewayException('Zoho needs more permission for this. An administrator should connect again in Workspace, Connection, using the scope line shown there.');
+      throw new BadGatewayException(`Zoho: ${this.errorText(j, res.status)}`);
+    }
     return j;
   }
 
@@ -236,6 +239,46 @@ export class ZohoService {
     await this.audit.record({ action: 'workspace.uploaded', entity: 'zoho_item', entityId: null, meta: { by: actorId, name: file.originalname, size: file.buffer.length, folder: folderId } });
     const d = (r.data ?? [])[0];
     return d ? this.norm(d) : { ok: true };
+  }
+
+  // ───────── Search, trash, versions, inviting people ─────────
+
+  /** Finds files and folders by name or content across the whole team (what Zoho's own search finds). */
+  async search(q: string, offset = 0, limit = 30) {
+    const z = await this.cfg(); if (!z?.team_id) throw new ServiceUnavailableException('Zoho is not connected yet.');
+    const r = await this.api('GET', `/teams/${z.team_id}/records`, { query: { 'search[all]': q, 'page[limit]': limit, 'page[offset]': offset } });
+    const items = (r.data ?? []).map((d: any) => this.norm(d));
+    return { items, next_offset: (r.data ?? []).length >= limit ? offset + limit : null };
+  }
+
+  /** What is in a folder's trash. Zoho names this differently for team folders and folders inside them, so both are tried. */
+  async trashed(folderId: string) {
+    const r = await this.firstOf([`/files/${encodeURIComponent(folderId)}/trashedfiles`, `/teamfolders/${encodeURIComponent(folderId)}/trashedfiles`], { 'page[limit]': 100 });
+    return (r.data ?? []).map((d: any) => this.norm(d));
+  }
+
+  async versions(id: string) {
+    const r = await this.api('GET', `/files/${encodeURIComponent(id)}/versions`);
+    return (r.data ?? []).map((d: any, i: number) => { const a = d.attributes ?? {}; return { id: String(d.id ?? i), number: a.version_number ?? a.version ?? (r.data.length - i), size: Number(a.storage_info?.size_in_bytes ?? a.size ?? 0) || null, modified: this.ms(a), by: a.modified_by ?? a.created_by ?? a.uploaded_by ?? null, note: a.version_comment ?? a.description ?? null }; });
+  }
+
+  /** A new version of a file: uploaded over it, so Zoho keeps the old one in the file's history. */
+  async uploadVersion(id: string, file: { originalname: string; buffer: Buffer; mimetype?: string }, actorId: string) {
+    const it = await this.info(id);
+    if (!it.parent_id) throw new BadRequestException('Zoho did not say where this file is, so a new version cannot be added from here. Open it in Zoho.');
+    const form = new FormData(); form.set('parent_id', it.parent_id); form.set('override-name-exist', 'true');
+    form.set('content', new Blob([file.buffer], { type: file.mimetype || 'application/octet-stream' }), it.name);
+    await this.api('POST', '/upload', { form });
+    await this.audit.record({ action: 'workspace.version_uploaded', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, name: it.name, size: file.buffer.length } });
+    return { ok: true, name: it.name };
+  }
+
+  /** Gives a named person access to a file or folder inside Zoho (Zoho emails them). View or edit. */
+  async invite(id: string, email: string, role: 'view' | 'edit', actorId: string, note?: string) {
+    const it = await this.info(id);
+    await this.api('POST', '/permissions', { body: { data: { attributes: { resource_id: id, shared_type: 'personal', email_id: email, role_id: role === 'edit' ? '5' : '34', send_notification_mail: true, ...(note ? { shared_message: note.slice(0, 300) } : {}) }, type: 'permissions' } } });
+    await this.audit.record({ action: 'workspace.invited', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, name: it.name, email, role } });
+    return { ok: true };
   }
 
   /** Moves a file or folder into another folder. */

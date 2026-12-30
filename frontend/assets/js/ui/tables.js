@@ -45,7 +45,9 @@ function exportRows(title, cols, rows, fmt) {
   else if (fmt === 'xlsx') download(name + '.xls', tableToXls(title, cols, rows), 'application/vnd.ms-excel');
   else { const th = cols.map(c => `<th>${esc(c.l)}</th>`).join(''), tr = rows.map(r => '<tr>' + cols.map(c => `<td>${esc(typeof c.x === 'function' ? c.x(r) : r[c.k])}</td>`).join('') + '</tr>').join(''); printHtml(`<div class="doc"><div class="lh"><b>${esc(title)}</b><span>${esc(company().name)} · ${fmtDate(today())}</span></div><table><tr>${th}</tr>${tr}</table><div class="foot">Exported from Tri-OP by ${esc(me().name)}</div></div>`); }
 }
-function printHtml(html) { $('#print-root').innerHTML = html; setTimeout(() => window.print(), 80); }
+/* A printed document (receipt, certificate, statement ...): the person chooses to print it, keep it as a PDF, or save it in Workspace (see export.js). */
+function printNow(html) { $('#print-root').innerHTML = html; setTimeout(() => window.print(), 80); }
+function printHtml(html) { openPrintChoice(html); }
 function exportBtn(title, cols, rowsFn) { const id = 'ex_' + rid(); EXP[id] = { title, cols, rowsFn }; return `<button class="btn sm" data-act="ex.menu" data-i="${id}">${icon('download', 'sm')} Export</button>`; }
 const EXP = {};
 ACT['ex.menu'] = el => { const id = el.dataset.i; openExport(() => { const e = EXP[id]; return { title: e.title, cols: e.cols, rows: e.rowsFn() }; }); };
