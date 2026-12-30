@@ -10,7 +10,7 @@ const WS_STEPS = `<ol class="ws-steps small" style="margin:6px 0 0 18px;display:
 PAGES.workspace = (parts, q) => {
   const s = wsStatus();
   const head = pageHead({ title: 'Workspace', sub: s && s.connected ? `Zoho WorkDrive · ${esc(s.account_email || 'connected')}${s.team_name ? ' · ' + esc(s.team_name) : ''}` : 'Your Zoho WorkDrive files, inside Tri-OP',
-    acts: s && s.connected ? `${wsCan('connect') ? `<button class="btn" data-act="ws.settings">${icon('settings', 'sm')} Connection</button>` : ''}<button class="btn" data-act="ws.refresh">${icon('refresh', 'sm')} Refresh</button>${WS.stack.length && wsCan('upload') ? `<button class="btn" data-act="ws.upload">${icon('upload', 'sm')} Upload</button>` : ''}${WS.stack.length && wsCan('manage') ? `<button class="btn primary" data-act="ws.folder">${icon('plus', 'sm')} New folder</button>` : ''}` : '' });
+    acts: s && s.connected ? `${wsCan('connect') ? `<button class="btn" data-act="ws.settings">${icon('settings', 'sm')} Connection</button>` : ''}<button class="btn" data-act="ws.refresh">${icon('refresh', 'sm')} Refresh</button>${WS.stack.length && wsCan('upload') ? `<button class="btn" data-act="ws.upload">${icon('upload', 'sm')} Upload</button>` : ''}${WS.stack.length && wsCan('upload') ? `<button class="btn" data-act="ws.new" data-k="writer">${icon('file', 'sm')} Document</button><button class="btn" data-act="ws.new" data-k="sheet">${icon('grid', 'sm')} Spreadsheet</button><button class="btn" data-act="ws.new" data-k="show">${icon('image', 'sm')} Presentation</button>` : ''}${WS.stack.length && wsCan('manage') ? `<button class="btn primary" data-act="ws.folder">${icon('plus', 'sm')} New folder</button>` : ''}` : '' });
   if (!s) return sgPage('ws', head + card('Workspace', '<p class="muted">Workspace is not available to your role.</p>', { ic: 'layers' }));
   if (!s.connected) return sgPage('ws', head + wsSetup(s));
   return sgPage('ws', head + wsBrowser());
@@ -33,10 +33,10 @@ function wsBrowser() {
   const note = WS.note ? sgBanner('warn', esc(WS.note)) : '';
   const folders = rows.filter(r => r.folder).length;
   const body = table({ id: 'wsitems', title: WS.stack.length ? WS.stack[WS.stack.length - 1].name : 'Team folders', rows: () => rows, ph: 'Search this folder', sort: WS.stack.length ? { k: 'name', dir: 1 } : undefined, empty: WS.note ? 'Nothing to show.' : WS.stack.length ? 'This folder is empty.' : 'No team folders were found for this Zoho account.',
-    onRow: r => r.folder ? wsOpenFolder(r) : wsView(r.id),
-    cols: [{ k: 'name', l: 'Name', r: r => `<div class="row" style="gap:10px;flex-wrap:nowrap"><span class="lead">${icon(r.folder ? 'layers' : 'file')}</span><div class="cellmain"><b>${esc(r.name)}</b><span>${r.root ? (r.kind === 'mine' ? 'Your own folders' : 'Team folder') : r.folder ? 'Folder' : esc((r.ext || (r.name.split('.').pop() || 'file')).toUpperCase())}</span></div></div>`, x: r => r.name, sv: r => (r.folder ? '0' : '1') + r.name.toLowerCase() },
+    onRow: r => r.folder ? wsOpenFolder(r) : wsIsNative(r) ? wsEdit(r) : wsView(r.id),
+    cols: [{ k: 'name', l: 'Name', r: r => `<div class="row" style="gap:10px;flex-wrap:nowrap"><span class="lead">${icon(r.folder ? 'layers' : 'file')}</span><div class="cellmain"><b>${esc(r.name)}</b><span>${r.root ? (r.kind === 'mine' ? 'Your own folders' : 'Team folder') : r.folder ? 'Folder' : wsIsNative(r) ? wsKindName(r) : esc((r.ext || (r.name.split('.').pop() || 'file')).toUpperCase())}</span></div></div>`, x: r => r.name, sv: r => (r.folder ? '0' : '1') + r.name.toLowerCase() },
       { k: 'sz', l: 'Size', r: r => r.folder ? '' : wsSize(r.size), sv: r => r.sz, cls: 'num' }, { k: 'ts', l: 'Changed', r: r => r.ts ? fmtDate(new Date(r.ts).toISOString().slice(0, 10)) : '', sv: r => r.ts },
-      { k: 'a', l: '', r: r => r.root ? '' : `<span class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end">${r.folder ? '' : `<button class="btn sm" data-act="ws.dl" data-id="${esc(r.id)}" title="Download">${icon('download', 'sm')}</button>`}${wsCan('manage') ? `<button class="btn sm" data-act="ws.share" data-id="${esc(r.id)}" title="Get a share link">${icon('link', 'sm')}</button><button class="btn sm" data-act="ws.rename" data-id="${esc(r.id)}" data-name="${esc(r.name)}" title="Rename">${icon('edit', 'sm')}</button><button class="btn sm danger" data-act="ws.del" data-id="${esc(r.id)}" data-name="${esc(r.name)}" title="Move to Zoho's trash">${icon('trash', 'sm')}</button>` : ''}</span>`, x: () => '' }] });
+      { k: 'a', l: '', r: r => r.root ? '' : `<span class="row" style="gap:6px;flex-wrap:nowrap;justify-content:flex-end">${r.folder || wsIsNative(r) ? '' : `${perm('library', 'upload') ? `<button class="btn sm" data-act="ws.keep" data-id="${esc(r.id)}" title="Keep a copy in Tri-OP Documents">${icon('inbox', 'sm')}</button>` : ''}<button class="btn sm" data-act="ws.dl" data-id="${esc(r.id)}" title="Download">${icon('download', 'sm')}</button>`}${wsCan('manage') ? `<button class="btn sm" data-act="ws.share" data-id="${esc(r.id)}" title="Get a share link">${icon('link', 'sm')}</button><button class="btn sm" data-act="ws.rename" data-id="${esc(r.id)}" data-name="${esc(r.name)}" title="Rename">${icon('edit', 'sm')}</button><button class="btn sm danger" data-act="ws.del" data-id="${esc(r.id)}" data-name="${esc(r.name)}" title="Move to Zoho's trash">${icon('trash', 'sm')}</button>` : ''}</span>`, x: () => '' }] });
   return wsCrumbs() + note + body;
 }
 
@@ -77,3 +77,29 @@ ACT['ws.settings'] = () => { const s = wsStatus(); openModal({ title: 'Zoho conn
   foot: `<button class="btn danger" data-act="ws.disconnect">Disconnect</button><button class="btn" data-act="ws.reconnect">Connect again</button><button class="btn primary" data-act="ov.close">Close</button>` }); };
 ACT['ws.reconnect'] = () => { closeAllOverlays(); wsConnectForm(wsStatus()); };
 ACT['ws.disconnect'] = () => confirmDlg('Disconnect Zoho? Nobody can open the files from Tri-OP until it is connected again. Nothing in Zoho is deleted.', () => apiAct(() => API.post('/zoho/disconnect', {}), { ok: 'Zoho disconnected', render: false }).then(r => { if (r) { closeAllOverlays(); WS.stack = []; DB.invalidate(['wsStatus', 'wsItems']); refresh(); } }), { title: 'Disconnect Zoho', yes: 'Disconnect', danger: true });
+
+/* ---- Zoho's own documents (Writer, Sheet, Show): made here, edited in Zoho's editor ---- */
+const wsIsNative = r => !r.folder && !!r.type && !['file', 'folder'].includes(String(r.type).toLowerCase()) || ['zdoc', 'zsheet', 'zshow'].includes(String(r.ext || '').toLowerCase());
+const wsKindName = r => { const t = String(r.type || r.ext || '').toLowerCase(); return /sheet/.test(t) ? 'Zoho Sheet' : /show/.test(t) ? 'Zoho Show' : 'Zoho Writer'; };
+const WS_KINDS = { writer: ['Document', 'Zoho Writer'], sheet: ['Spreadsheet', 'Zoho Sheet'], show: ['Presentation', 'Zoho Show'] };
+ACT['ws.new'] = el => { const k = el.dataset.k; const [label, app] = WS_KINDS[k];
+  openForm({ title: 'New ' + label.toLowerCase(), fields: [{ n: 'name', l: 'Name', req: true, ph: label === 'Document' ? 'e.g. Board minutes' : label === 'Spreadsheet' ? 'e.g. Marketing budget' : 'e.g. Estate launch deck' }, { t: 'html', n: 'h', html: `<div class="small muted">It is made in ${app} inside this folder in Zoho, and opens in Zoho's editor.</div>` }], submit: 'Create',
+    onSubmit: v => apiAct(() => API.post('/zoho/documents', { parent_id: WS.stack[WS.stack.length - 1].id, name: v.name, kind: k }), { render: false }).then(r => { if (!r) return false; closeAllOverlays(); wsReload(); if (r.url) wsEditor(r.url, r.name); else toast(label + ' created in Zoho. Refresh to see it.'); return false; }) }); };
+function wsEdit(r) { if (r.permalink) return wsEditor(r.permalink, r.name); API.get('/zoho/items/' + r.id).then(i => i.permalink ? wsEditor(i.permalink, i.name) : toast('Zoho has no link for this document. Open it in Zoho.', 'warn')).catch(e => toast(e.message, 'bad')); }
+/* Opens Zoho's editor. Zoho decides whether its editor may appear inside another site, so the new tab is always offered. */
+function wsEditor(url, name) {
+  openModal({ title: esc(name || 'Document'), xl: true, live: false, body: `<p class="small muted" style="margin-bottom:8px">Edited in Zoho and saved there. If the editor stays blank below, Zoho is not allowing it inside Tri-OP: use <b>Open in Zoho</b>.</p><iframe class="vwr-frame" title="${esc(name || 'Editor')}" src="${esc(url)}" allow="clipboard-read; clipboard-write" sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"></iframe>`,
+    foot: `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${icon('arrowur', 'sm')} Open in Zoho</a><button class="btn" data-act="ov.close">Close</button>` });
+}
+ACT['ws.keep'] = el => confirmDlg('Keep a copy of this file in Tri-OP Documents? Only you can see it until you share it.', () => apiAct(() => API.post('/zoho/items/' + el.dataset.id + '/save-to-documents', {}), { reload: ['library'], ok: 'Saved in Documents', render: false }).then(), { title: 'Keep in Documents', yes: 'Keep a copy' });
+
+/* From Documents: a copy of a file goes into Zoho. */
+ACT['ws.send'] = async el => {
+  let st; try { st = await API.get('/zoho/status'); } catch (e) { return toast('Workspace is not available to your role.', 'warn'); }
+  if (!st.connected) return toast('Zoho is not connected yet. An administrator connects it in Workspace.', 'warn');
+  let roots; try { roots = (await API.get('/zoho/roots')).roots; } catch (e) { return toast(e.message || 'Could not read Zoho', 'bad'); }
+  if (!roots.length) return toast('No Zoho folders were found to send it to.', 'warn');
+  const here = WS.stack.length ? WS.stack[WS.stack.length - 1].id : '';
+  openForm({ title: 'Send to Zoho', fields: [{ n: 'folder', l: 'Folder', t: 'select', req: true, o: (here ? [[here, 'The folder open in Workspace: ' + WS.stack[WS.stack.length - 1].name]] : []).concat(roots.map(r => [r.id, r.name])) }], submit: 'Send',
+    onSubmit: v => apiAct(() => API.post('/zoho/send', { file_id: el.dataset.file, folder_id: v.folder }), { ok: 'Sent to Zoho', render: false }).then(() => closeAllOverlays()) });
+};

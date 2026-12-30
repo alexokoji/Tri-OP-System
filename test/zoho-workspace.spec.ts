@@ -29,7 +29,7 @@ describe('Workspace (Zoho WorkDrive)', () => {
         const m = u.pathname.match(/^\/files\/([^/]+)\/files$/); if (m && req.method === 'GET') return res.end(JSON.stringify({ data: items[m[1]] ?? [] }));
         const one = u.pathname.match(/^\/files\/([^/]+)$/);
         if (one && req.method === 'GET') { const f = Object.values(items).flat().find((x: any) => x.id === one[1]); if (!f) { res.statusCode = 404; return res.end(JSON.stringify({ errors: [{ title: 'Not found' }] })); } return res.end(JSON.stringify({ data: f })); }
-        if (u.pathname === '/files' && req.method === 'POST') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: 'new1', attributes: { name: JSON.parse(raw).data.attributes.name, is_folder: true, type: 'folder' } } })); }
+        if (u.pathname === '/files' && req.method === 'POST') { const b = JSON.parse(raw); bodies.push(b); const a = b.data.attributes; return res.end(JSON.stringify({ data: { id: 'new1', attributes: { name: a.name, is_folder: !a.service_type, type: a.service_type ? 'writer' : 'folder', ...(a.service_type ? { permalink: 'https://writer.zoho.com/writer/open/new1' } : {}) } } })); }
         if (one && req.method === 'PATCH') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: one[1], attributes: { name: JSON.parse(raw).data.attributes.name ?? 'x', type: 'file' } } })); }
         if (u.pathname === '/upload') { uploadedParent = /name="parent_id"\r\n\r\n([^\r]+)/.exec(raw)?.[1] ?? ''; return res.end(JSON.stringify({ data: [{ id: 'up1', attributes: { name: /filename="([^"]+)"/.exec(raw)?.[1] ?? 'f', type: 'file', is_folder: false } }] })); }
         if (u.pathname === '/links') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { attributes: { link: 'https://workdrive.zoho.com/link/abc' } } })); }
@@ -94,6 +94,24 @@ describe('Workspace (Zoho WorkDrive)', () => {
     expect((await c.delete(SM, '/zoho/items/d1')).status).toBe(403);
     const audit = (await c.db.system(`SELECT action FROM audit_log WHERE action LIKE 'workspace.%'`)).rows.map((r: any) => r.action);
     expect(audit).toEqual(expect.arrayContaining(['workspace.zoho_connected', 'workspace.uploaded', 'workspace.folder_created', 'workspace.trashed', 'workspace.link_created']));
+  });
+
+  it('makes a new document, spreadsheet or presentation in Zoho and gives the link to open it', async () => {
+    const w = (await c.post(ADMIN, '/zoho/documents', { parent_id: 'root1', name: 'Board minutes', kind: 'writer' })).body;
+    expect(w).toMatchObject({ name: 'Board minutes', url: 'https://writer.zoho.com/writer/open/new1' }); expect(bodies.at(-1).data.attributes).toEqual({ name: 'Board minutes', parent_id: 'root1', service_type: 'zw' });
+    await c.post(ADMIN, '/zoho/documents', { parent_id: 'root1', name: 'Budget', kind: 'sheet' }); expect(bodies.at(-1).data.attributes.service_type).toBe('zohosheet');
+    await c.post(ADMIN, '/zoho/documents', { parent_id: 'root1', name: 'Pitch', kind: 'show' }); expect(bodies.at(-1).data.attributes.service_type).toBe('zohoshow');
+    expect((await c.post(ADMIN, '/zoho/documents', { parent_id: 'root1', name: 'x', kind: 'video' })).status).toBe(400);
+  });
+
+  it('copies a file between Tri-OP\'s documents and Zoho, in both directions', async () => {
+    const t = await c.as(ADMIN);
+    const f = (await c.http.post('/files').set('authorization', `Bearer ${t}`).attach('file', Buffer.from('Quarterly notes\n'), 'notes.txt')).body;
+    uploadedParent = '';
+    expect((await c.post(ADMIN, '/zoho/send', { file_id: f.id, folder_id: 'f1' })).status).toBe(201); expect(uploadedParent).toBe('f1');
+    const saved = await c.post(ADMIN, '/zoho/items/d2/save-to-documents', {});
+    expect(saved.status).toBe(201); expect(saved.body.title).toBe('Notes');
+    expect((await c.get(ADMIN, '/library')).body.data.some((d: any) => d.title === 'Notes')).toBe(true);
   });
 
   it('disconnects and forgets the keys', async () => {

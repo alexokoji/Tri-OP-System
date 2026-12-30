@@ -15,6 +15,8 @@ const idRule = z.string().trim().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/, 'Not a
 const zid = { parse: (v: unknown) => { const r = idRule.safeParse(v); if (!r.success) throw new BadRequestException(r.error.issues[0]?.message ?? 'Not a valid Zoho id'); return r.data; } };
 class ConnectDto extends createZodDto(z.object({ dc: z.string().max(10), client_id: z.string().trim().min(5).max(120), client_secret: z.string().trim().max(200).optional(), code: z.string().trim().min(5).max(300) })) {}
 class FolderDto extends createZodDto(z.object({ parent_id: idRule, name: z.string().trim().min(1).max(200) })) {}
+class DocDto extends createZodDto(z.object({ parent_id: idRule, name: z.string().trim().min(1).max(200), kind: z.enum(['writer', 'sheet', 'show']) })) {}
+class SendDto extends createZodDto(z.object({ file_id: z.string().uuid(), folder_id: idRule })) {}
 class RenameDto extends createZodDto(z.object({ name: z.string().trim().min(1).max(200) })) {}
 const VIEWABLE = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
@@ -63,6 +65,21 @@ export class ZohoController {
 
   @Post('folders') @Can('workspace', 'manage')
   createFolder(@Body() dto: FolderDto, @CurrentUser() u: AuthUser) { return this.svc.createFolder(dto.parent_id, dto.name, u.id); }
+
+  /** A new Writer document, Sheet spreadsheet or Show presentation, made in Zoho. */
+  @Post('documents') @Can('workspace', 'upload')
+  createDocument(@Body() dto: DocDto, @CurrentUser() u: AuthUser) { return this.svc.createDocument(dto.parent_id, dto.name, dto.kind, u.id); }
+
+  /** A file from Tri-OP (Documents, for example) sent into a Zoho folder. */
+  @Post('send') @Can('workspace', 'upload')
+  send(@Body() dto: SendDto, @CurrentUser() u: AuthUser) { return this.svc.sendFile(dto.file_id, dto.folder_id, u); }
+
+  /** A Zoho file kept in Tri-OP's Documents. */
+  @Post('items/:id/save-to-documents') @Can('workspace', 'view')
+  saveToDocuments(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    if (!this.policy.can(u, 'library', 'upload')) throw new BadRequestException('Your role cannot add documents');
+    return this.svc.saveToDocuments(zid.parse(id), u);
+  }
 
   @Patch('items/:id') @Can('workspace', 'manage')
   rename(@Param('id') id: string, @Body() dto: RenameDto, @CurrentUser() u: AuthUser) { return this.svc.rename(zid.parse(id), dto.name, u.id); }

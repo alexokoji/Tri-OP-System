@@ -2,6 +2,9 @@ import { BadGatewayException, BadRequestException, Injectable, NotFoundException
 import { DbService } from '../../db/db.service';
 import { decryptJson, encryptJson } from '../../common/crypto';
 import { AuditService } from '../../platform/audit/audit.service';
+import { AuthUser } from '../../platform/auth/auth.types';
+import { FilesService } from '../../platform/files/files.service';
+import { DocumentsService } from '../workspace/documents.service';
 
 /**
  * The company's Zoho WorkDrive, inside Tri-OP. One connection for the company (made once by an administrator with a Zoho "Self Client"), then people with
@@ -11,6 +14,8 @@ import { AuditService } from '../../platform/audit/audit.service';
 export const ZOHO_DCS = ['com', 'eu', 'in', 'com.au', 'jp', 'ca', 'sa', 'uk'];
 /** What the Self Client needs to be given: read the team and its folders, and work with files and share links. */
 export const ZOHO_SCOPES = 'WorkDrive.team.READ,WorkDrive.workspace.READ,WorkDrive.files.ALL,WorkDrive.links.ALL';
+/** The kinds of Zoho file that can be made from Tri-OP, and the type Zoho calls each. */
+export const ZOHO_KINDS: Record<string, string> = { writer: 'zw', sheet: 'zohosheet', show: 'zohoshow' };
 const MAX_DOWNLOAD = 100 * 1024 * 1024;
 /** Zoho's addresses for a data centre. The environment can point them elsewhere (a test stand-in); normally they are Zoho's own. */
 const urls = (dc: string) => ({
@@ -27,7 +32,7 @@ const rootsCache = new Map<string, { at: number; data: any }>();
 
 @Injectable()
 export class ZohoService {
-  constructor(private db: DbService, private audit: AuditService) {}
+  constructor(private db: DbService, private audit: AuditService, private files: FilesService, private documents: DocumentsService) {}
 
   // ───────── Connection ─────────
 
@@ -183,6 +188,31 @@ export class ZohoService {
     const r = await this.api('POST', '/files', { body: { data: { attributes: { name: name.trim(), parent_id: parentId }, type: 'files' } } });
     await this.audit.record({ action: 'workspace.folder_created', entity: 'zoho_item', entityId: null, meta: { by: actorId, name, parent: parentId } });
     return this.norm(r.data);
+  }
+
+  /** A new, empty Zoho Writer document, Sheet spreadsheet or Show presentation in a folder. It opens in Zoho's own editor. */
+  async createDocument(parentId: string, name: string, kind: string, actorId: string) {
+    const type = ZOHO_KINDS[kind]; if (!type) throw new BadRequestException('Choose a document, a spreadsheet or a presentation');
+    const r = await this.api('POST', '/files', { body: { data: { attributes: { name: name.trim(), parent_id: parentId, service_type: type }, type: 'files' } } });
+    let it = this.norm(r.data);
+    if (!it.permalink) { try { it = await this.info(it.id); } catch { /* the link is a convenience */ } }
+    await this.audit.record({ action: 'workspace.document_created', entity: 'zoho_item', entityId: null, meta: { by: actorId, name, kind, folder: parentId } });
+    return { ...it, url: it.permalink };
+  }
+
+  /** A file from Tri-OP's Documents (or any file the person may open) copied into a Zoho folder. */
+  async sendFile(fileId: string, folderId: string, user: AuthUser) {
+    const f = await this.files.download(user, fileId);
+    return this.upload(folderId, { originalname: f.name, buffer: f.data, mimetype: f.contentType }, user.id);
+  }
+
+  /** A file from Zoho kept in Tri-OP's Documents, visible only to the person until they share it. */
+  async saveToDocuments(id: string, user: AuthUser) {
+    const f = await this.download(id);
+    const up = await this.files.upload(user, { originalname: f.name, buffer: f.buffer, size: f.buffer.length }, 'library');
+    const doc: any = await this.documents.create({ title: f.name.replace(/\.[^.]+$/, '') || f.name, file_ref: up.ref, access: 'restricted', description: 'Copied from Zoho Workspace' }, user);
+    await this.audit.record({ action: 'workspace.saved_to_documents', entity: 'zoho_item', entityId: null, meta: { by: user.id, id, name: f.name } });
+    return { id: doc.id, title: doc.title };
   }
 
   async rename(id: string, name: string, actorId: string) {
