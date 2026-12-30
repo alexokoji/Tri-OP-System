@@ -2,7 +2,7 @@
 /* ----- Marketing: overview, campaigns, spend, tracking links, content calendar, audiences and broadcasts ----- */
 
 const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'capture', l: 'Lead Capture' }];
-const MKT_UI = { archived: false };
+const MKT_UI = { archived: false, view: 'calendar' };
 const mktOrigin = () => location.origin + '/m/';
 
 PAGES.marketing = (parts, q) => {
@@ -125,20 +125,30 @@ ACT['mk.link.del'] = el => confirmDlg('Delete this tracking link? Printed or pos
 function mktContent() {
   const rows = DB.q('mktContent').map(c => ({ ...c, day: c.scheduled_for ? String(c.scheduled_for).slice(0, 10) : '' })); const t = today(); const wk = addDays(t, 7);
   const tiles = sgTiles([{ ic: 'calendar', title: 'Due this week', value: rows.filter(r => r.day && r.day >= t && r.day <= wk && !['published', 'cancelled'].includes(r.status)).length, sub: 'Scheduled in the next 7 days' }, { cls: 'lime', ic: 'warn', title: 'Overdue', value: rows.filter(r => r.day && r.day < t && !['published', 'cancelled'].includes(r.status)).length, sub: 'Past their date and not published' }, { cls: 'dark', ic: 'check', title: 'Published', value: rows.filter(r => r.status === 'published').length, sub: rows.filter(r => r.status === 'idea').length + ' ideas waiting' }]);
+  const view = sgBar(`<div class="seg" role="tablist"><button type="button" data-act="mk.view" data-v="calendar" class="${MKT_UI.view === 'calendar' ? 'on' : ''}">${icon('calendar', 'sm')} Calendar</button><button type="button" data-act="mk.view" data-v="list" class="${MKT_UI.view === 'list' ? 'on' : ''}">${icon('list', 'sm')} List</button></div>`, mktCan('create') ? `<span class="small muted">Click a day to see what is planned and to add something to it.</span>` : '');
+  if (MKT_UI.view === 'calendar') {
+    const tone = r => r.status === 'published' ? 'done' : r.day < t ? 'late' : '';
+    const ev = rows.filter(r => r.day && r.status !== 'cancelled').map(r => ({ d: r.day, t: r.title, title: r.title, sub: [MKT_CTYPES[r.type] || r.type, r.channel, r.campaign_name, MKT_CSTATUS[r.status][0]].filter(Boolean).join(' · '), cls: tone(r), act: 'mk.content.edit', id: r.id }));
+    const loose = rows.filter(r => !r.day && !['published', 'cancelled'].includes(r.status));
+    const cal = card('Content calendar', calendarHtml('mktcal', ev, { add: { act: 'mk.content', label: 'Plan content for this day', can: mktCan('create') } }), { ic: 'calendar' });
+    const side = card('Not scheduled yet', loose.length ? `<div class="stack" style="gap:6px">${loose.slice(0, 12).map(r => lrow({ ic: 'file', title: esc(r.title), sub: esc(MKT_CTYPES[r.type] || r.type) + (r.channel ? ' · ' + esc(r.channel) : ''), right: spill(MKT_CSTATUS[r.status][0], MKT_CSTATUS[r.status][1]), act: 'mk.content.edit', data: `data-id="${r.id}"` })).join('')}</div>` : emptyState('Everything has a date.', 'check'), { ic: 'inbox' });
+    return tiles + view + `<div class="grid g21 wk-cal" style="align-items:start;margin-top:12px">${cal}${side}</div>`;
+  }
   const seg = sgFilter('mktcontent', 'status', Object.entries(MKT_CSTATUS).map(([k, v]) => [k, v[0], rows.filter(r => r.status === k).length]), 'All');
-  return tiles + sgBar(seg) + fxTable({ id: 'mktcontent', title: 'Content', rows: () => rows, ph: 'Search content', sort: { k: 'day', dir: 1 }, empty: 'Nothing planned yet.', onRow: r => ACT['mk.content.edit']({ dataset: { id: r.id } }),
+  return tiles + view + sgBar(seg) + fxTable({ id: 'mktcontent', title: 'Content', rows: () => rows, ph: 'Search content', sort: { k: 'day', dir: 1 }, empty: 'Nothing planned yet.', onRow: r => ACT['mk.content.edit']({ dataset: { id: r.id } }),
     filters: [{ k: 'status', l: 'Status', o: Object.entries(MKT_CSTATUS).map(([k, v]) => [k, v[0]]), get: r => r.status }, { k: 'type', l: 'Type', o: Object.entries(MKT_CTYPES), get: r => r.type }, { k: 'campaign_name', l: 'Campaign', o: uniq(rows.map(r => r.campaign_name).filter(Boolean)), get: r => r.campaign_name }],
     cols: [{ k: 'day', l: 'Date', r: r => r.day ? fmtDate(r.day) + (r.day < t && !['published', 'cancelled'].includes(r.status) ? ' <span class="pill bad nodot">Late</span>' : '') : '<span class="muted">Unscheduled</span>', sv: r => r.day || '9999' },
       { k: 'title', l: 'Content', r: r => `<div class="cellmain"><b>${esc(r.title)}</b><span>${esc(MKT_CTYPES[r.type] || r.type)}${r.channel ? ' · ' + esc(r.channel) : ''}</span></div>`, x: r => r.title + ' ' + (r.channel || '') },
       { k: 'campaign_name', l: 'Campaign', r: r => r.campaign_name ? `<a href="#/marketing/campaign/${r.campaign_id}">${esc(r.campaign_name)}</a>` : '<span class="muted">—</span>', sv: r => r.campaign_name || '' },
       { k: 'owner_name', l: 'Owner', r: r => esc(r.owner_name || '') || '<span class="muted">—</span>' }, { k: 'status', l: 'Status', r: r => spill(MKT_CSTATUS[r.status][0], MKT_CSTATUS[r.status][1]), sv: r => r.status }] });
 }
+ACT['mk.view'] = el => { MKT_UI.view = el.dataset.v; render(); };
 const MKT_CONTENT_FIELDS = () => [{ n: 'title', l: 'Title', req: true, ph: 'e.g. Harvest Estate walkthrough reel' }, { n: 'type', l: 'Type', t: 'select', o: Object.entries(MKT_CTYPES), half: true }, { n: 'channel', l: 'Channel', t: 'select', o: MKT_CHANNELS, blank: 'Not set', half: true },
   { n: 'campaign_id', l: 'Campaign', t: 'select', o: mktPick(), blank: 'Not part of a campaign', half: true }, { n: 'status', l: 'Status', t: 'select', o: Object.entries(MKT_CSTATUS).map(([k, v]) => [k, v[0]]), half: true }, { n: 'scheduled_for', l: 'Date', t: 'date', half: true },
   { n: 'owner_id', l: 'Owner', t: 'select', o: DB.q('users').map(u => [u.id, u.name]), blank: 'Me', half: true }, { n: 'url', l: 'Link to the post or file', ph: 'https://…' }, { n: 'body', l: 'Copy or script', t: 'textarea' }, { n: 'notes', l: 'Notes', t: 'textarea' }];
 const mktContentBody = v => ({ title: v.title, type: v.type || 'post', channel: v.channel || null, campaign_id: v.campaign_id || null, status: v.status || 'idea', scheduled_for: v.scheduled_for || null, owner_id: v.owner_id || undefined, url: v.url || null, body: v.body || null, notes: v.notes || null });
-ACT['mk.content'] = el => openForm({ title: 'Plan content', wide: true, fields: MKT_CONTENT_FIELDS(), vals: { type: 'post', status: 'idea', campaign_id: el && el.dataset && el.dataset.c || '' }, submit: 'Save',
-  onSubmit: v => apiAct(() => { const b = mktContentBody(v); Object.keys(b).forEach(k => b[k] === null && delete b[k]); return API.post('/marketing/content', b); }, { reload: ['mktContent', 'mktOverview', 'mktDetail'], ok: 'Content planned' }) });
+ACT['mk.content'] = el => { closeAllOverlays(); return openForm({ title: 'Plan content', wide: true, fields: MKT_CONTENT_FIELDS(), vals: { type: 'post', status: 'idea', campaign_id: el && el.dataset && el.dataset.c || '', scheduled_for: el && el.dataset && el.dataset.date || '' }, submit: 'Save',
+  onSubmit: v => apiAct(() => { const b = mktContentBody(v); Object.keys(b).forEach(k => b[k] === null && delete b[k]); return API.post('/marketing/content', b); }, { reload: ['mktContent', 'mktOverview', 'mktDetail'], ok: 'Content planned' }) }); };
 ACT['mk.content.edit'] = el => { const c = DB.q('mktContent').find(x => x.id === el.dataset.id) || (mktDetail(MKT_ID)?.content || []).find(x => x.id === el.dataset.id); if (!c) return;
   openForm({ title: 'Content', wide: true, fields: MKT_CONTENT_FIELDS(), vals: { ...c, scheduled_for: c.scheduled_for ? String(c.scheduled_for).slice(0, 10) : '', campaign_id: c.campaign_id || '', channel: c.channel || '', url: c.url || '', body: c.body || '', notes: c.notes || '' }, submit: 'Save', extra: `<button class="btn danger" type="button" data-act="mk.content.del" data-id="${c.id}">Delete</button>`,
     onSubmit: v => apiAct(() => API.patch('/marketing/content/' + c.id, mktContentBody(v)), { reload: ['mktContent', 'mktOverview', 'mktDetail'], ok: 'Content updated' }) }); };
