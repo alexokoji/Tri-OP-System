@@ -238,14 +238,39 @@ export class ZohoService {
     return d ? this.norm(d) : { ok: true };
   }
 
-  /** A view-only share link anyone can open, or the file's existing one. */
-  async shareLink(id: string, actorId: string) {
+  /** Moves a file or folder into another folder. */
+  async move(id: string, toFolderId: string, actorId: string) {
+    if (id === toFolderId) throw new BadRequestException('A folder cannot be moved into itself');
+    const r = await this.api('PATCH', `/files/${encodeURIComponent(id)}`, { body: { data: { attributes: { parent_id: toFolderId }, type: 'files' } } });
+    await this.audit.record({ action: 'workspace.moved', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, to: toFolderId } });
+    return this.norm(r.data);
+  }
+
+  /** Copies a file into another folder. */
+  async copy(id: string, toFolderId: string, actorId: string) {
+    const r = await this.api('POST', `/files/${encodeURIComponent(id)}/copy`, { body: { data: { attributes: { resource_id: toFolderId }, type: 'files' } } });
+    await this.audit.record({ action: 'workspace.copied', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, to: toFolderId } });
+    const d = Array.isArray(r.data) ? r.data[0] : r.data;
+    return d ? this.norm(d) : { ok: true };
+  }
+
+  /** Brings back something that was moved to the trash. */
+  async restore(id: string, actorId: string) {
+    await this.api('PATCH', `/files/${encodeURIComponent(id)}`, { body: { data: { attributes: { status: '1' }, type: 'files' } } });
+    await this.audit.record({ action: 'workspace.restored', entity: 'zoho_item', entityId: null, meta: { by: actorId, id } });
+    return { id, restored: true };
+  }
+
+  /** A share link to a file or folder: view-only, with the choices Zoho offers (whether it may be downloaded, and when it stops working). */
+  async shareLink(id: string, actorId: string, o: { allow_download?: boolean; expires?: string } = {}) {
     const it = await this.info(id);
-    if (it.permalink) return { url: it.permalink };
-    const r = await this.api('POST', '/links', { body: { data: { attributes: { resource_id: id, link_name: it.name.slice(0, 60), request_user_data: false, allow_download: true, role_id: '34' }, type: 'links' } } });
+    if (it.permalink && o.allow_download === undefined && !o.expires) return { url: it.permalink };
+    const attributes: Record<string, any> = { resource_id: id, link_name: it.name.slice(0, 60), request_user_data: false, allow_download: o.allow_download ?? true, role_id: '34' };
+    if (o.expires) attributes.expiration_date = o.expires;
+    const r = await this.api('POST', '/links', { body: { data: { attributes, type: 'links' } } });
     const url = r?.data?.attributes?.link ?? r?.data?.attributes?.permalink;
     if (!url) throw new BadGatewayException('Zoho did not return a link');
-    await this.audit.record({ action: 'workspace.link_created', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, name: it.name } });
+    await this.audit.record({ action: 'workspace.link_created', entity: 'zoho_item', entityId: null, meta: { by: actorId, id, name: it.name, expires: o.expires ?? null, download: o.allow_download ?? true } });
     return { url };
   }
 

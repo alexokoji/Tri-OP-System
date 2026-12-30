@@ -10,7 +10,7 @@ function fill() {
   filled = true;
   /* eslint-disable @typescript-eslint/no-var-requires */
   controllers.push(require('../modules/zoho/zoho.controller').ZohoController);
-  providers.push(require('../modules/zoho/zoho.service').ZohoService);
+  providers.push(require('../modules/zoho/zoho.service').ZohoService, require('../modules/zoho/workspace-access.service').WorkspaceAccessService);
 }
 for (const list of [controllers, providers]) {
   const inOrder = Array.prototype[Symbol.iterator];

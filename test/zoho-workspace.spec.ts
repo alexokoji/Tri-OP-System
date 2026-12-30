@@ -7,7 +7,7 @@ const ADMIN = 'admin@triconna.demo', SM = 'sales.manager@triconna.demo', STAFF =
 /** A stand-in for Zoho: the token address, WorkDrive's API and its download address. */
 describe('Workspace (Zoho WorkDrive)', () => {
   let c: Ctx; let z: http.Server; const seen: string[] = []; let bodies: any[] = []; let revoked = false; let uploadedParent = '';
-  const items: Record<string, any[]> = { root1: [{ id: 'f1', attributes: { name: 'Contracts', is_folder: true, type: 'folder', modified_time_in_millisecond: 1767000000000 } }, { id: 'd1', attributes: { name: 'Brochure.pdf', type: 'file', is_folder: false, extn: 'pdf', storage_info: { size_in_bytes: 1234 }, modified_time_in_millisecond: 1767100000000, permalink: 'https://workdrive.zoho.com/file/d1' } }, { id: 'd2', attributes: { name: 'Notes.txt', type: 'file', is_folder: false, storage_info: { size_in_bytes: 9 } } }] };
+  const items: Record<string, any[]> = { root1: [{ id: 'f1', attributes: { parent_id: 'root1', name: 'Contracts', is_folder: true, type: 'folder', modified_time_in_millisecond: 1767000000000 } }, { id: 'd1', attributes: { parent_id: 'root1', name: 'Brochure.pdf', type: 'file', is_folder: false, extn: 'pdf', storage_info: { size_in_bytes: 1234 }, modified_time_in_millisecond: 1767100000000, permalink: 'https://workdrive.zoho.com/file/d1' } }, { id: 'd2', attributes: { parent_id: 'root1', name: 'Notes.txt', type: 'file', is_folder: false, storage_info: { size_in_bytes: 9 } } }] };
 
   beforeAll(async () => {
     z = http.createServer((req, res) => {
@@ -32,6 +32,7 @@ describe('Workspace (Zoho WorkDrive)', () => {
         if (u.pathname === '/files' && req.method === 'POST') { const b = JSON.parse(raw); bodies.push(b); const a = b.data.attributes; return res.end(JSON.stringify({ data: { id: 'new1', attributes: { name: a.name, is_folder: !a.service_type, type: a.service_type ? 'writer' : 'folder', ...(a.service_type ? { permalink: 'https://writer.zoho.com/writer/open/new1' } : {}) } } })); }
         if (one && req.method === 'PATCH') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: one[1], attributes: { name: JSON.parse(raw).data.attributes.name ?? 'x', type: 'file' } } })); }
         if (u.pathname === '/upload') { uploadedParent = /name="parent_id"\r\n\r\n([^\r]+)/.exec(raw)?.[1] ?? ''; return res.end(JSON.stringify({ data: [{ id: 'up1', attributes: { name: /filename="([^"]+)"/.exec(raw)?.[1] ?? 'f', type: 'file', is_folder: false } }] })); }
+        { const cp = u.pathname.match(/^\/files\/([^/]+)\/copy$/); if (cp && req.method === 'POST') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: [{ id: 'copy1', attributes: { name: 'Copy of file', type: 'file', is_folder: false } }] })); } }
         if (u.pathname === '/links') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { attributes: { link: 'https://workdrive.zoho.com/link/abc' } } })); }
         res.statusCode = 404; res.end('{}');
       });
@@ -63,7 +64,7 @@ describe('Workspace (Zoho WorkDrive)', () => {
 
   it('shows the team folders, lists a folder with folders first, and gives the details of one file', async () => {
     const r = (await c.get(SM, '/zoho/roots')).body;
-    expect(r.roots).toEqual([{ id: 'root1', name: 'Company files', kind: 'team' }]);
+    expect(r.roots).toEqual([{ id: 'root1', name: 'Company files', kind: 'team', level: 'upload' }]);
     const l = (await c.get(SM, '/zoho/folders/root1')).body;
     expect(l.items.map((x: any) => x.name)).toEqual(['Contracts', 'Brochure.pdf', 'Notes.txt']);
     expect(l.items[0]).toMatchObject({ folder: true }); expect(l.items[1]).toMatchObject({ folder: false, size: 1234, ext: 'pdf' }); expect(l.items[1].modified).toMatch(/^20\d\d-/);
@@ -90,8 +91,8 @@ describe('Workspace (Zoho WorkDrive)', () => {
     expect(bodies.at(-1).data.attributes).toEqual({ status: '51' });
     expect((await c.post(ADMIN, '/zoho/items/d2/share', {})).body.url).toBe('https://workdrive.zoho.com/link/abc');
     expect((await c.post(ADMIN, '/zoho/items/d1/share', {})).body.url).toBe('https://workdrive.zoho.com/file/d1');         // an existing link is reused
-    expect((await c.post(SM, '/zoho/folders', { parent_id: 'root1', name: 'Nope' })).status).toBe(403);
-    expect((await c.delete(SM, '/zoho/items/d1')).status).toBe(403);
+    expect((await c.post(SM, '/zoho/folders', { parent_id: 'root1', name: 'Sales material' })).status).toBe(201);     // upload level may add
+    expect((await c.delete(SM, '/zoho/items/d1')).status).toBe(403);                                              // but not delete
     const audit = (await c.db.system(`SELECT action FROM audit_log WHERE action LIKE 'workspace.%'`)).rows.map((r: any) => r.action);
     expect(audit).toEqual(expect.arrayContaining(['workspace.zoho_connected', 'workspace.uploaded', 'workspace.folder_created', 'workspace.trashed', 'workspace.link_created']));
   });
@@ -112,6 +113,47 @@ describe('Workspace (Zoho WorkDrive)', () => {
     const saved = await c.post(ADMIN, '/zoho/items/d2/save-to-documents', {});
     expect(saved.status).toBe(201); expect(saved.body.title).toBe('Notes');
     expect((await c.get(ADMIN, '/library')).body.data.some((d: any) => d.title === 'Notes')).toBe(true);
+  });
+
+  it('moves, copies and restores, and takes the share link options', async () => {
+    expect((await c.post(ADMIN, '/zoho/items/d1/move', { to: 'f1' })).status).toBe(201);
+    expect(bodies.at(-1).data.attributes).toEqual({ parent_id: 'f1' });
+    expect((await c.post(ADMIN, '/zoho/items/d1/move', { to: 'd1' })).status).toBe(400);                         // not into itself
+    expect((await c.post(ADMIN, '/zoho/items/d1/copy', { to: 'f1' })).body.name).toBe('Copy of file');
+    expect(bodies.at(-1).data.attributes).toEqual({ resource_id: 'f1' });
+    expect((await c.post(ADMIN, '/zoho/items/d2/restore', {})).body.restored).toBe(true); expect(bodies.at(-1).data.attributes).toEqual({ status: '1' });
+    expect((await c.post(ADMIN, '/zoho/items/d2/share', { allow_download: false, expires: '2027-03-01' })).body.url).toBe('https://workdrive.zoho.com/link/abc');
+    expect(bodies.at(-1).data.attributes).toMatchObject({ allow_download: false, expiration_date: '2027-03-01', role_id: '34' });
+    expect((await c.post(ADMIN, '/zoho/items/d2/share', { expires: 'tomorrow' })).status).toBe(400);
+  });
+
+  it('keeps folders to the people named on them: others do not see them, and an executive gets nothing for free', async () => {
+    const FIN = 'finance1@triconna.demo', COO = 'coo@triconna.demo';
+    expect((await c.get(COO, '/zoho/roots')).body.roots.map((r: any) => r.id)).toEqual(['root1']);               // no rules yet: the role's permission decides
+    const set = await c.put(ADMIN, '/zoho/access/root1', { name: 'Company files', rules: [{ kind: 'role', target_id: 'finance_officer', level: 'view' }, { kind: 'role', target_id: 'sales_manager', level: 'upload' }] });
+    expect(set.status).toBe(200); expect(set.body.own).toHaveLength(2);
+    expect((await c.get(COO, '/zoho/roots')).body.roots).toEqual([]);                                             // named roles only
+    expect((await c.get(COO, '/zoho/folders/root1')).status).toBe(403);
+    expect((await c.get(COO, '/zoho/items/d1/download')).status).toBe(403);
+    expect((await c.get(FIN, '/zoho/roots')).body.roots).toEqual([{ id: 'root1', name: 'Company files', kind: 'team', level: 'view' }]);
+    expect((await c.get(FIN, '/zoho/folders/root1')).body.level).toBe('view');
+    expect((await c.post(FIN, '/zoho/folders', { parent_id: 'root1', name: 'Nope' })).status).toBe(403);         // view only: it may not add
+    expect((await c.get(SM, '/zoho/folders/root1')).body.items.length).toBe(3);
+    expect((await c.get(ADMIN, '/zoho/roots')).body.roots).toHaveLength(1);                                       // whoever looks after Workspace sees everything
+    // a folder inside can have its own, stricter rules, and is then hidden from the rest
+    expect((await c.put(ADMIN, '/zoho/access/f1', { name: 'Contracts', rules: [{ kind: 'role', target_id: 'finance_officer', level: 'manage' }] })).status).toBe(200);
+    expect((await c.get(SM, '/zoho/folders/root1')).body.items.map((i: any) => i.name)).not.toContain('Contracts');
+    expect((await c.get(FIN, '/zoho/folders/root1')).body.items.find((i: any) => i.name === 'Contracts').level).toBe('manage');
+    expect((await c.get(SM, '/zoho/folders/f1')).status).toBe(403);
+    // the rules screen: only those who manage the folder
+    expect((await c.get(FIN, '/zoho/access/root1')).status).toBe(403);
+    expect((await c.get(ADMIN, '/zoho/access/overview')).body.map((f: any) => f.name).sort()).toEqual(['Company files', 'Contracts']);
+    expect((await c.put(ADMIN, '/zoho/access/f1', { name: 'Contracts', rules: [{ kind: 'role', target_id: 'no_such_role', level: 'view' }] })).status).toBe(400);
+    // taking the rules off returns the folder to the role permissions
+    await c.put(ADMIN, '/zoho/access/root1', { name: 'Company files', rules: [] }); await c.put(ADMIN, '/zoho/access/f1', { name: 'Contracts', rules: [] });
+    expect((await c.get(COO, '/zoho/roots')).body.roots).toHaveLength(1);
+    const audit = (await c.db.system(`SELECT action FROM audit_log WHERE action = 'workspace.access_changed'`)).rows;
+    expect(audit.length).toBeGreaterThanOrEqual(4);
   });
 
   it('disconnects and forgets the keys', async () => {
