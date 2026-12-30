@@ -4,6 +4,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { AdPlatformsService } from './ad-platforms.service';
 import { LeadCaptureService } from './lead-capture.service';
 import { MarketingService } from './marketing.service';
 
@@ -27,6 +28,10 @@ class StatusDto extends createZodDto(z.object({ status: z.enum(STATUSES) })) {}
 class ArchiveDto extends createZodDto(z.object({ archived: z.boolean() })) {}
 class SpendDto extends createZodDto(z.object({ campaign_id: z.string().uuid(), spend_date: date.optional(), channel: z.string().trim().min(2).max(60), vendor: z.string().max(120).optional(), description: z.string().max(500).optional(), amount_kobo: z.number().int().min(1), reference: z.string().max(80).optional() })) {}
 class SpendPatchDto extends createZodDto(z.object({ spend_date: date, channel: z.string().trim().min(2).max(60), vendor: z.string().max(120).nullable(), description: z.string().max(500).nullable(), amount_kobo: z.number().int().min(1), reference: z.string().max(80).nullable() }).partial()) {}
+class MetaDto extends createZodDto(z.object({ ad_account_id: z.string().trim().min(5).max(30), access_token: z.string().trim().min(20).max(1000), fx_rate: z.number().positive().max(100000).optional() })) {}
+class SyncDto extends createZodDto(z.object({ days: z.number().int().min(1).max(365).optional() })) {}
+class StatDto extends createZodDto(z.object({ campaign_id: z.string().uuid(), platform: z.string().trim().min(1).max(40), day: date.optional(), impressions: z.number().int().min(0).optional(), reach: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(), leads: z.number().int().min(0).optional() })) {}
+class LinkMetaDto extends createZodDto(z.object({ ext_campaign_id: z.string().trim().min(1).max(40), campaign_id: z.string().uuid() })) {}
 class CsvDto extends createZodDto(z.object({ csv: z.string().min(10).max(2_000_000) })) {}
 class LinkDto extends createZodDto(z.object({ campaign_id: z.string().uuid(), name: z.string().trim().min(2).max(120), channel: z.string().trim().min(2).max(60), destination_url: z.string().url().max(500).optional(), utm_source: z.string().max(60).optional(), utm_medium: z.string().max(60).optional(), utm_content: z.string().max(100).optional() })) {}
 class LinkPatchDto extends createZodDto(z.object({ name: z.string().trim().min(2).max(120), channel: z.string().trim().min(2).max(60), destination_url: z.string().url().max(500), utm_source: z.string().max(60).nullable(), utm_medium: z.string().max(60).nullable(), utm_content: z.string().max(100).nullable(), active: z.boolean() }).partial()) {}
@@ -44,7 +49,7 @@ class BroadcastDto extends createZodDto(z.object({ name: z.string().trim().min(2
 
 @ApiTags('Marketing') @ApiBearerAuth() @Controller('marketing')
 export class MarketingController {
-  constructor(private svc: MarketingService, private capture: LeadCaptureService) {}
+  constructor(private svc: MarketingService, private capture: LeadCaptureService, private ads: AdPlatformsService) {}
 
   // Lead capture: the address landing pages post to
   @Get('capture') @Can('marketing', 'view')
@@ -55,6 +60,27 @@ export class MarketingController {
   captureTest() { return this.capture.test(); }
   @Post('capture/clear-tests') @Can('marketing', 'create')
   clearTests() { return this.capture.clearTest(); }
+
+  // Ad platforms: what Meta, Google, TikTok and the rest report, next to what Tri-OP sees
+  @Get('platforms') @Can('marketing', 'view')
+  async platforms(@Query('campaign_id') campaignId?: string, @Query('from') from?: string, @Query('to') to?: string) {
+    const [status, by, unmatched, recent] = await Promise.all([this.ads.status(), this.ads.byPlatform(campaignId, from, to), this.ads.unmatched(), this.ads.recent()]);
+    return { ...status, by_platform: by, unmatched: unmatched.map((u: any) => ({ ...u, spend_kobo: Number(u.spend_kobo), impressions: Number(u.impressions), clicks: Number(u.clicks) })), recent };
+  }
+  @Post('platforms/meta/connect') @Can('marketing', 'edit')
+  connectMeta(@Body() dto: MetaDto, @CurrentUser() u: AuthUser) { return this.ads.connectMeta(dto, u.id); }
+  @Post('platforms/meta/disconnect') @Can('marketing', 'edit')
+  disconnectMeta(@CurrentUser() u: AuthUser) { return this.ads.disconnectMeta(u.id); }
+  @Post('platforms/meta/sync') @Can('marketing', 'spend')
+  syncMeta(@Body() dto: SyncDto) { return this.ads.syncMeta(dto.days ?? 30); }
+  @Post('platforms/meta/link') @Can('marketing', 'spend')
+  linkMeta(@Body() dto: LinkMetaDto, @CurrentUser() u: AuthUser) { return this.ads.link(dto.ext_campaign_id, dto.campaign_id, u.id); }
+  @Post('platforms/stats') @Can('marketing', 'spend')
+  addStat(@Body() dto: StatDto, @CurrentUser() u: AuthUser) { return this.ads.addManual(dto as any, u.id); }
+  @Post('platforms/import') @Can('marketing', 'spend')
+  importStats(@Body() dto: CsvDto, @CurrentUser() u: AuthUser) { return this.ads.importCsv(dto.csv, u.id); }
+  @Delete('platforms/stats/:id') @Can('marketing', 'spend')
+  removeStat(@Param('id', ParseUUIDPipe) id: string) { return this.ads.remove(id); }
 
   @Get('overview') @Can('marketing', 'view')
   overview(@Query('months') months?: string) { return this.svc.overview(months ? Number(months) : 6); }

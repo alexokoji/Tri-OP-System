@@ -1,18 +1,18 @@
 'use strict';
 /* ----- Marketing: overview, campaigns, spend, tracking links, content calendar, audiences and broadcasts ----- */
 
-const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'capture', l: 'Lead Capture' }];
+const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'platforms', l: 'Ad Platforms' }, { k: 'capture', l: 'Lead Capture' }];
 const MKT_UI = { archived: false, view: 'calendar' };
 const mktOrigin = () => location.origin + '/m/';
 
 PAGES.marketing = (parts, q) => {
   if (parts[0] === 'campaign') return mktCampaignPage(parts[1]);
   const tl = MKT_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : 'overview';
-  const body = { overview: mktOverview, campaigns: mktCampaigns, spend: mktSpendTab, links: mktLinks, content: mktContent, audiences: mktAudiences, capture: mktCapturePage }[tab]();
+  const body = { overview: mktOverview, campaigns: mktCampaigns, spend: mktSpendTab, links: mktLinks, content: mktContent, audiences: mktAudiences, capture: mktCapturePage, platforms: mktPlatforms }[tab]();
   const cs = DB.q('mktCampaigns'); const act = cs.filter(c => c.status === 'active').length;
   const acts = !mktW() ? '' : { overview: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`, campaigns: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`,
     spend: mktCan('spend') ? `<button class="btn" data-act="mk.import">${icon('upload', 'sm')} Import spend</button><button class="btn primary" data-act="mk.spend">${icon('plus', 'sm')} Record spend</button>` : '', links: `<button class="btn primary" data-act="mk.link">${icon('plus', 'sm')} New tracking link</button>`,
-    content: `<button class="btn primary" data-act="mk.content">${icon('plus', 'sm')} Plan content</button>`, capture: mktCan('create') ? `<button class="btn primary" data-act="mk.cap.test">${icon('send', 'sm')} Send a test lead</button>` : '', audiences: `${mktCan('broadcast') ? `<button class="btn" data-act="mk.bc">${icon('send', 'sm')} New broadcast</button>` : ''}<button class="btn primary" data-act="mk.aud">${icon('plus', 'sm')} New audience</button>` }[tab] || '';
+    content: `<button class="btn primary" data-act="mk.content">${icon('plus', 'sm')} Plan content</button>`, platforms: mktCan('spend') ? `<button class="btn" data-act="mk.plat.add">${icon('plus', 'sm')} Add figures</button>` : '', capture: mktCan('create') ? `<button class="btn primary" data-act="mk.cap.test">${icon('send', 'sm')} Send a test lead</button>` : '', audiences: `${mktCan('broadcast') ? `<button class="btn" data-act="mk.bc">${icon('send', 'sm')} New broadcast</button>` : ''}<button class="btn primary" data-act="mk.aud">${icon('plus', 'sm')} New audience</button>` }[tab] || '';
   return sgPage('mkt pg-sales-mkt-' + tab, pageHead({ title: 'Marketing', sub: `${cs.length} campaign${cs.length === 1 ? '' : 's'} · ${act} running now`, acts }) + tabs('marketing', tl, tab) + body);
 };
 

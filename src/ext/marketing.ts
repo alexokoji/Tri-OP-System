@@ -11,7 +11,7 @@ function fill() {
   filled = true;
   /* eslint-disable @typescript-eslint/no-var-requires */
   controllers.push(require('../modules/marketing/marketing.controller').MarketingController, require('../modules/marketing/marketing-public.controller').MarketingPublicController);
-  providers.push(require('../modules/marketing/marketing.service').MarketingService, require('../modules/marketing/lead-capture.service').LeadCaptureService);
+  providers.push(require('../modules/marketing/marketing.service').MarketingService, require('../modules/marketing/lead-capture.service').LeadCaptureService, require('../modules/marketing/ad-platforms.service').AdPlatformsService);
 }
 for (const list of [controllers, providers]) {
   const inOrder = Array.prototype[Symbol.iterator];

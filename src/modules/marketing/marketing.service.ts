@@ -4,6 +4,7 @@ import { DbService } from '../../db/db.service';
 import { parseCsv, today } from '../../common/util';
 import { AuditService } from '../../platform/audit/audit.service';
 import { MessagingService } from '../../platform/messaging/messaging.service';
+import { AdPlatformsService } from './ad-platforms.service';
 
 const num = (v: any) => (v === null || v === undefined ? 0 : Number(v));
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -23,7 +24,7 @@ const REAL_VISIT = `(coalesce(i.outcome, '') NOT LIKE 'Subscription form complet
 
 @Injectable()
 export class MarketingService {
-  constructor(private db: DbService, private audit: AuditService, private messaging: MessagingService) {}
+  constructor(private db: DbService, private audit: AuditService, private messaging: MessagingService, private ads: AdPlatformsService) {}
 
   // ───────── Metrics ─────────
 
@@ -89,7 +90,7 @@ export class MarketingService {
   async getCampaign(id: string) {
     const c: any = await this.db.one(`SELECT c.*, e.name AS estate_name, e.code AS estate_code, u.full_name AS owner_name FROM mkt_campaigns c LEFT JOIN estates e ON e.id = c.estate_id LEFT JOIN users u ON u.id = c.owner_id WHERE c.id = $1`, [id]);
     if (!c) throw new NotFoundException('Campaign not found');
-    const [m, funnel, bySource, links, spendByChannel, spend, content, broadcasts, leads, stock] = await Promise.all([
+    const [m, funnel, bySource, links, spendByChannel, spend, content, broadcasts, leads, stock, platforms] = await Promise.all([
       this.metrics([id]),
       this.db.rows(`SELECT l.stage_key, coalesce(ps.name, l.stage_key) AS name, count(*)::int AS n FROM leads l LEFT JOIN pipeline_stages ps ON ps.key = l.stage_key WHERE l.campaign_id = $1 AND l.deleted_at IS NULL GROUP BY l.stage_key, ps.name, ps.position ORDER BY coalesce(ps.position, 99)`, [id]),
       this.db.rows(`SELECT l.source, count(*)::int AS leads, count(*) FILTER (WHERE l.stage_key = 'won')::int AS won FROM leads l WHERE l.campaign_id = $1 AND l.deleted_at IS NULL GROUP BY l.source ORDER BY count(*) DESC`, [id]),
@@ -103,10 +104,11 @@ export class MarketingService {
                       FROM leads l LEFT JOIN users u ON u.id = l.assigned_to WHERE l.campaign_id = $1 AND l.deleted_at IS NULL ORDER BY l.created_at DESC LIMIT 100`, [id]),
       c.estate_id ? this.db.one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'available')::int AS available, count(*) FILTER (WHERE status = 'reserved')::int AS reserved,
                                         count(*) FILTER (WHERE status IN ('allocated', 'paid', 'documented'))::int AS sold FROM plots WHERE estate_id = $1`, [c.estate_id]) : Promise.resolve(null),
+      this.ads.byPlatform(id),
     ]);
     return { ...c, budget_kobo: num(c.budget_kobo), goal_sales_kobo: c.goal_sales_kobo == null ? null : num(c.goal_sales_kobo), metrics: m[id] ?? this.blank(), funnel, by_source: bySource,
       links, spend_by_channel: spendByChannel.map((r: any) => ({ channel: r.channel, spend_kobo: num(r.spend) })), spend: spend.map((r: any) => ({ ...r, amount_kobo: num(r.amount_kobo) })), content, broadcasts,
-      leads: leads.map((r: any) => ({ ...r, sale_kobo: num(r.sale_kobo) })), estate_stock: stock };
+      leads: leads.map((r: any) => ({ ...r, sale_kobo: num(r.sale_kobo) })), estate_stock: stock, platforms };
   }
 
   async createCampaign(d: { name: string; objective?: string; status?: string; start_date?: string; end_date?: string; budget_kobo?: number; goal_leads?: number; goal_sales_kobo?: number; estate_id?: string; owner_id?: string; audience?: string; landing_url?: string; description?: string; tags?: string[]; code?: string }, actorId: string) {
