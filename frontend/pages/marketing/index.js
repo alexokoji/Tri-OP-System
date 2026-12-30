@@ -22,9 +22,8 @@ function mktOverview() {
   if (!o) return card('Marketing', `<p class="muted">Nothing to show yet. Create the first campaign to start tracking leads, spend and sales.</p>${mktW() ? `<p><button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button></p>` : ''}`, { ic: 'target' });
   const t = o.totals;
   const tiles = sgTiles([
-    { ic: 'users', title: 'Leads from campaigns', value: t.leads, sub: t.clicks ? t.clicks + ' link clicks · ' + t.inspections_done + ' inspections done' : t.inspections_done + ' inspections done' },
-    { cls: 'lime', ic: 'trophy', title: 'Sales from campaigns', value: t.sales, sub: (t.conversion_pct != null ? t.conversion_pct + '% of leads bought' : 'No leads yet') },
-    { cls: 'tea', ic: 'coins', title: 'Revenue from campaigns', value: mkShort(t.revenue_kobo), sub: mkShort(t.collected_kobo) + ' collected so far' },
+    { ic: 'users', title: 'Leads from campaigns', value: t.leads, sub: (t.clicks ? t.clicks + ' link clicks · ' : '') + t.inspections_done + ' inspections done' },
+    { cls: 'lime', ic: 'trophy', title: 'Sales and revenue', value: mkShort(t.revenue_kobo), sub: t.sales + ' sale' + (t.sales === 1 ? '' : 's') + ' · ' + mkShort(t.collected_kobo) + ' collected' + (t.conversion_pct != null ? ' · ' + t.conversion_pct + '% of leads bought' : '') },
     { cls: 'dark', ic: 'trend', title: 'Return on spend', value: t.roas != null ? t.roas + '×' : '—', sub: mkShort(t.spend_kobo) + ' spent' + (t.cost_per_lead_kobo != null ? ' · ' + mkShort(t.cost_per_lead_kobo) + ' a lead' : '') }]);
   const months = o.trend.map(m => m.month);
   const monthLbl = m => new Date(m + '-15').toLocaleDateString('en-GB', { month: 'short' });
@@ -50,14 +49,11 @@ function mktCampaigns() {
     filters: [{ k: 'status', l: 'Status', o: Object.entries(MKT_STATUS).map(([k, v]) => [k, v[0]]), get: c => c.status }, { k: 'objective', l: 'Objective', o: Object.entries(MKT_OBJ), get: c => c.objective }],
     cols: [{ k: 'name', l: 'Campaign', r: c => `<div class="cellmain"><b>${esc(c.name)}</b><span>${esc(c.code)}${c.estate_name ? ' · ' + esc(c.estate_name) : ''}</span></div>`, x: c => c.name + ' ' + c.code },
       { k: 'status', l: 'Status', r: c => mktStatus(c.status), sv: c => c.status },
-      { k: 'start', l: 'Dates', r: c => c.start ? fmtDate(c.start) + (c.end ? ' → ' + fmtDate(c.end) : '') : '<span class="muted">Not set</span>', sv: c => c.start },
-      { k: 'budget', l: 'Budget', r: c => mkShort(c.budget_kobo), sv: c => Number(c.budget_kobo), cls: 'num' },
-      { k: 'spend', l: 'Spent', r: c => { const p = c.budget_kobo ? Math.min(100, Math.round(c.metrics.spend_kobo / c.budget_kobo * 100)) : 0; return `<div style="min-width:90px">${mkShort(c.metrics.spend_kobo)}${c.budget_kobo ? `<div class="prog ${c.metrics.spend_kobo > c.budget_kobo ? 'warn' : ''}" style="margin-top:4px"><i style="width:${p}%"></i></div>` : ''}</div>`; }, sv: c => c.metrics.spend_kobo, cls: 'num' },
-      { k: 'leads', l: 'Leads', r: c => c.metrics.leads + (c.goal_leads ? `<small class="muted"> / ${c.goal_leads}</small>` : ''), sv: c => c.metrics.leads, cls: 'num' },
-      { k: 'sales', l: 'Sales', r: c => c.metrics.sales, sv: c => c.metrics.sales, cls: 'num' },
-      { k: 'rev', l: 'Revenue', r: c => mkShort(c.metrics.revenue_kobo), sv: c => c.metrics.revenue_kobo, cls: 'num' },
-      { k: 'cpl', l: 'Cost / lead', r: c => mktX(c.metrics.cost_per_lead_kobo != null ? mkShort(c.metrics.cost_per_lead_kobo) : null), sv: c => c.metrics.cost_per_lead_kobo ?? -1, cls: 'num' },
-      { k: 'roas', l: 'Return', r: c => c.metrics.roas != null ? `<b>${c.metrics.roas}×</b>` : '<span class="muted">—</span>', sv: c => c.metrics.roas ?? -1, cls: 'num' }] });
+      { k: 'start', l: 'Starts', r: c => c.start ? fmtDate(c.start) : '<span class="muted">—</span>', sv: c => c.start },
+      { k: 'spend', l: 'Spent', r: c => { const p = c.budget_kobo ? Math.min(100, Math.round(c.metrics.spend_kobo / c.budget_kobo * 100)) : 0; return `<div style="min-width:80px">${mkShort(c.metrics.spend_kobo)}${c.budget_kobo ? `<small class="muted"> of ${mkShort(c.budget_kobo)}</small><div class="prog ${c.metrics.spend_kobo > c.budget_kobo ? 'warn' : ''}" style="margin-top:4px"><i style="width:${p}%"></i></div>` : ''}</div>`; }, sv: c => c.metrics.spend_kobo },
+      { k: 'leads', l: 'Leads', r: c => c.metrics.leads + (c.goal_leads ? `<small class="muted"> / ${c.goal_leads}</small>` : ''), sv: c => c.metrics.leads },
+      { k: 'sales', l: 'Sales', r: c => c.metrics.sales, sv: c => c.metrics.sales },
+      { k: 'rev', l: 'Revenue', r: c => `${mkShort(c.metrics.revenue_kobo)}${c.metrics.roas != null ? `<div class="small muted">${c.metrics.roas}× return</div>` : ''}`, sv: c => c.metrics.revenue_kobo }] });
 }
 ACT['mk.archived'] = () => { MKT_UI.archived = !MKT_UI.archived; render(); };
 
@@ -86,7 +82,7 @@ function mktSpendTab() {
     onRow: s => mktCan('spend') && ACT['mk.spend.edit']({ dataset: { id: s.id } }),
     filters: [{ k: 'campaign_name', l: 'Campaign', o: uniq(rows.map(r => r.campaign_name)), get: r => r.campaign_name }, { k: 'channel', l: 'Channel', o: uniq(rows.map(r => r.channel)), get: r => r.channel }],
     cols: [{ k: 'day', l: 'Date', r: r => fmtDate(r.day), sv: r => r.day }, { k: 'campaign_name', l: 'Campaign', r: r => `<div class="cellmain"><b>${esc(r.campaign_name)}</b><span>${esc(r.campaign_code)}</span></div>`, x: r => r.campaign_name + ' ' + r.campaign_code }, { k: 'channel', l: 'Channel', r: r => esc(r.channel) },
-      { k: 'vendor', l: 'Paid to', r: r => esc(r.vendor || '') || '<span class="muted">—</span>' }, { k: 'description', l: 'What for', r: r => esc(r.description || '') || '<span class="muted">—</span>' }, { k: 'reference', l: 'Reference', r: r => esc(r.reference || '') || '<span class="muted">—</span>' }, { k: 'amt', l: 'Amount', r: r => money(r.amt), sv: r => r.amt, cls: 'num' }] })}</div>`;
+      { k: 'description', l: 'Details', r: r => { const t = [r.vendor, r.description, r.reference].filter(Boolean).map(esc).join(' · '); return t || '<span class="muted">—</span>'; }, x: r => [r.vendor, r.description, r.reference].filter(Boolean).join(' ') }, { k: 'amt', l: 'Amount', r: r => money(r.amt), sv: r => r.amt }] })}</div>`;
 }
 const fxNoteMk = (ic, html) => `<div class="sg-banner"><span class="ci">${icon(ic)}</span><div class="bt">${html}</div></div>`;
 const MKT_SPEND_FIELDS = () => [{ n: 'campaign_id', l: 'Campaign', t: 'select', req: true, o: mktPick() }, { n: 'spend_date', l: 'Date', t: 'date', req: true, half: true }, { n: 'amount', l: 'Amount (₦)', t: 'money', req: true, half: true }, { n: 'channel', l: 'Channel', t: 'select', req: true, o: MKT_CHANNELS, half: true }, { n: 'vendor', l: 'Paid to', half: true, ph: 'Agency, platform or supplier' },
@@ -111,8 +107,8 @@ function mktLinks() {
     fxTable({ id: 'mktlinks', title: 'Tracking links', rows: () => rows, ph: 'Search links', sort: { k: 'clicks', dir: -1 }, empty: 'No tracking links yet.', onRow: k => ACT['mk.link.view']({ dataset: { id: k.id } }),
       filters: [{ k: 'campaign_name', l: 'Campaign', o: uniq(rows.map(r => r.campaign_name)), get: r => r.campaign_name }, { k: 'channel', l: 'Channel', o: uniq(rows.map(r => r.channel)), get: r => r.channel }],
       cols: [{ k: 'name', l: 'Link', r: k => `<div class="row" style="gap:10px;flex-wrap:nowrap">${rltQr(k.url, 44)}<div class="cellmain"><b>${esc(k.name)}</b><span>${esc(k.channel)} · ${esc(k.campaign_code)}</span></div></div>`, x: k => k.name + ' ' + k.channel + ' ' + k.campaign_name },
-        { k: 'url', l: 'Short link', r: k => `<code>${esc(k.url)}</code>`, x: k => k.url }, { k: 'clicks', l: 'Clicks', r: k => k.clicks, sv: k => k.clicks, cls: 'num' }, { k: 'leads', l: 'Leads', r: k => k.leads, sv: k => k.leads, cls: 'num' },
-        { k: 'last', l: 'Last click', r: k => k.last_click_at ? fmtDT(Date.parse(k.last_click_at)) : '<span class="muted">Never</span>', sv: k => k.last_click_at || '' }, { k: 'active', l: 'Status', r: k => spill(k.active ? 'On' : 'Off', k.active ? 'ok' : 'mute'), sv: k => k.active ? 1 : 0 },
+        { k: 'url', l: 'Short link', r: k => `<code class="small">/m/${esc(k.code)}</code>`, x: k => k.url }, { k: 'clicks', l: 'Clicks', r: k => k.clicks, sv: k => k.clicks }, { k: 'leads', l: 'Leads', r: k => k.leads, sv: k => k.leads },
+        { k: 'active', l: 'Status', r: k => spill(k.active ? 'On' : 'Off', k.active ? 'ok' : 'mute'), sv: k => k.active ? 1 : 0 },
         { k: 'a', l: '', r: k => `<button class="btn sm" data-act="copy" data-t="${esc(k.url)}">${icon('copy', 'sm')} Copy</button>`, x: () => '' }] });
 }
 ACT['mk.link'] = el => { const c = el && el.dataset && el.dataset.c || '';
