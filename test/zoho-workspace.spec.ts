@@ -1,0 +1,106 @@
+import http from 'node:http';
+import { AddressInfo } from 'node:net';
+import { boot, Ctx } from './helpers';
+
+const ADMIN = 'admin@triconna.demo', SM = 'sales.manager@triconna.demo', STAFF = 'staff@triconna.demo';
+
+/** A stand-in for Zoho: the token address, WorkDrive's API and its download address. */
+describe('Workspace (Zoho WorkDrive)', () => {
+  let c: Ctx; let z: http.Server; const seen: string[] = []; let bodies: any[] = []; let revoked = false; let uploadedParent = '';
+  const items: Record<string, any[]> = { root1: [{ id: 'f1', attributes: { name: 'Contracts', is_folder: true, type: 'folder', modified_time_in_millisecond: 1767000000000 } }, { id: 'd1', attributes: { name: 'Brochure.pdf', type: 'file', is_folder: false, extn: 'pdf', storage_info: { size_in_bytes: 1234 }, modified_time_in_millisecond: 1767100000000, permalink: 'https://workdrive.zoho.com/file/d1' } }, { id: 'd2', attributes: { name: 'Notes.txt', type: 'file', is_folder: false, storage_info: { size_in_bytes: 9 } } }] };
+
+  beforeAll(async () => {
+    z = http.createServer((req, res) => {
+      const u = new URL(req.url!, 'http://x'); seen.push(req.method + ' ' + u.pathname); const auth = String(req.headers.authorization ?? '');
+      const chunks: Buffer[] = []; req.on('data', (d) => chunks.push(d)); req.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8'); res.setHeader('content-type', 'application/json');
+        if (u.pathname === '/oauth/v2/token/revoke') { revoked = true; return res.end('{}'); }
+        if (u.pathname === '/oauth/v2/token') {
+          const p = new URLSearchParams(raw);
+          if (p.get('grant_type') === 'authorization_code') return p.get('code') === 'GOOD-CODE' ? res.end(JSON.stringify({ access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 3600 })) : res.end(JSON.stringify({ error: 'invalid_code' }));
+          return p.get('refresh_token') === 'RT-1' ? res.end(JSON.stringify({ access_token: 'AT-2', expires_in: 3600 })) : res.end(JSON.stringify({ error: 'invalid_token' }));
+        }
+        if (u.pathname.startsWith('/dl/')) { res.setHeader('content-type', 'text/plain'); return res.end('hello zoho'); }
+        if (!/^Zoho-oauthtoken AT-/.test(auth)) { res.statusCode = 401; return res.end(JSON.stringify({ errors: [{ title: 'INVALID_OAUTHTOKEN' }] })); }
+        if (u.pathname === '/users/me') return res.end(JSON.stringify({ data: { id: 'U1', attributes: { email_id: 'files@triconna.com', display_name: 'Triconna Files' } } }));
+        if (u.pathname === '/users/U1/teams') return res.end(JSON.stringify({ data: [{ id: 'T1', attributes: { name: 'Triconna' } }] }));
+        if (u.pathname === '/teams/T1/workspaces') return res.end(JSON.stringify({ data: [{ id: 'root1', attributes: { name: 'Company files' } }] }));
+        if (u.pathname === '/users/U1/privatespace') { res.statusCode = 404; return res.end('{}'); }
+        const m = u.pathname.match(/^\/files\/([^/]+)\/files$/); if (m && req.method === 'GET') return res.end(JSON.stringify({ data: items[m[1]] ?? [] }));
+        const one = u.pathname.match(/^\/files\/([^/]+)$/);
+        if (one && req.method === 'GET') { const f = Object.values(items).flat().find((x: any) => x.id === one[1]); if (!f) { res.statusCode = 404; return res.end(JSON.stringify({ errors: [{ title: 'Not found' }] })); } return res.end(JSON.stringify({ data: f })); }
+        if (u.pathname === '/files' && req.method === 'POST') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: 'new1', attributes: { name: JSON.parse(raw).data.attributes.name, is_folder: true, type: 'folder' } } })); }
+        if (one && req.method === 'PATCH') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { id: one[1], attributes: { name: JSON.parse(raw).data.attributes.name ?? 'x', type: 'file' } } })); }
+        if (u.pathname === '/upload') { uploadedParent = /name="parent_id"\r\n\r\n([^\r]+)/.exec(raw)?.[1] ?? ''; return res.end(JSON.stringify({ data: [{ id: 'up1', attributes: { name: /filename="([^"]+)"/.exec(raw)?.[1] ?? 'f', type: 'file', is_folder: false } }] })); }
+        if (u.pathname === '/links') { bodies.push(JSON.parse(raw)); return res.end(JSON.stringify({ data: { attributes: { link: 'https://workdrive.zoho.com/link/abc' } } })); }
+        res.statusCode = 404; res.end('{}');
+      });
+    });
+    await new Promise<void>((r) => z.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(z.address() as AddressInfo).port}`;
+    process.env.ZOHO_ACCOUNTS_URL = base; process.env.ZOHO_API_URL = base; process.env.ZOHO_DOWNLOAD_URL = base + '/dl';
+    c = await boot();
+  });
+  afterAll(async () => { delete process.env.ZOHO_ACCOUNTS_URL; delete process.env.ZOHO_API_URL; delete process.env.ZOHO_DOWNLOAD_URL; await new Promise((r) => z.close(r)); await c.app.close(); });
+
+  it('says it is not connected, and only the administrator may connect', async () => {
+    const s = (await c.get(ADMIN, '/zoho/status')).body;
+    expect(s).toMatchObject({ connected: false, configured: false }); expect(s.scopes).toContain('WorkDrive.files.ALL');
+    expect((await c.get(ADMIN, '/zoho/roots')).status).toBe(503);
+    expect((await c.post(SM, '/zoho/connect', { dc: 'com', client_id: '1000.ABC123', client_secret: 's', code: 'GOOD-CODE' })).status).toBe(403);
+    expect((await c.get(STAFF, '/zoho/status')).status).toBe(403);
+  });
+
+  it('refuses a bad code plainly, then connects with a good one and keeps the secrets encrypted', async () => {
+    const bad = await c.post(ADMIN, '/zoho/connect', { dc: 'com', client_id: '1000.ABC123', client_secret: 'sec', code: 'WRONG-CODE' });
+    expect(bad.status).toBe(400); expect(bad.body.message).toMatch(/did not accept the code/i);
+    const ok = await c.post(ADMIN, '/zoho/connect', { dc: 'com', client_id: '1000.ABC123', client_secret: 'sec', code: 'GOOD-CODE' });
+    expect(ok.status).toBe(201); expect(ok.body).toMatchObject({ connected: true, account_email: 'files@triconna.com', team_name: 'Triconna', has_secret: true });
+    const stored = JSON.stringify((await c.db.system(`SELECT settings->'zoho' AS z FROM companies`)).rows[0].z);
+    expect(stored).not.toContain('RT-1'); expect(stored).not.toContain('"sec"');
+    expect(JSON.stringify((await c.get(SM, '/zoho/status')).body)).not.toContain('client_id');       // only those who may connect see the client details
+  });
+
+  it('shows the team folders, lists a folder with folders first, and gives the details of one file', async () => {
+    const r = (await c.get(SM, '/zoho/roots')).body;
+    expect(r.roots).toEqual([{ id: 'root1', name: 'Company files', kind: 'team' }]);
+    const l = (await c.get(SM, '/zoho/folders/root1')).body;
+    expect(l.items.map((x: any) => x.name)).toEqual(['Contracts', 'Brochure.pdf', 'Notes.txt']);
+    expect(l.items[0]).toMatchObject({ folder: true }); expect(l.items[1]).toMatchObject({ folder: false, size: 1234, ext: 'pdf' }); expect(l.items[1].modified).toMatch(/^20\d\d-/);
+    expect((await c.get(SM, '/zoho/items/d1')).body.name).toBe('Brochure.pdf');
+    expect((await c.get(SM, '/zoho/items/nope')).status).toBe(502);
+    expect((await c.get(SM, '/zoho/folders/bad%20id')).status).toBe(400);
+  });
+
+  it('downloads a file through Tri-OP, never showing anything but pictures and PDFs inline', async () => {
+    const r = await c.http.get('/zoho/items/d2/download?inline=1').set('authorization', `Bearer ${await c.as(SM)}`);
+    expect(r.status).toBe(200); expect(r.text).toBe('hello zoho');
+    expect(r.headers['content-disposition']).toMatch(/^attachment; filename="Notes.txt"/);            // a text file is a download, not shown by the browser
+    expect(r.headers['content-security-policy']).toMatch(/sandbox/);
+    expect((await c.http.get('/zoho/items/d2/download').set('authorization', `Bearer ${await c.as(STAFF)}`)).status).toBe(403);
+  });
+
+  it('uploads, creates folders, renames, trashes and shares, each only for those who may', async () => {
+    const up = await c.http.post('/zoho/upload').set('authorization', `Bearer ${await c.as(ADMIN)}`).field('folder_id', 'root1').attach('file', Buffer.from('abc'), 'Plan.txt');
+    expect(up.status).toBe(201); expect(up.body.name).toBe('Plan.txt'); expect(uploadedParent).toBe('root1');
+    expect((await c.post(ADMIN, '/zoho/folders', { parent_id: 'root1', name: 'Reports' })).body.name).toBe('Reports');
+    expect(bodies.at(-1).data.attributes).toEqual({ name: 'Reports', parent_id: 'root1' });
+    expect((await c.patch(ADMIN, '/zoho/items/d2', { name: 'Notes 2.txt' })).body.name).toBe('Notes 2.txt');
+    expect((await c.delete(ADMIN, '/zoho/items/d2')).body.trashed).toBe(true);
+    expect(bodies.at(-1).data.attributes).toEqual({ status: '51' });
+    expect((await c.post(ADMIN, '/zoho/items/d2/share', {})).body.url).toBe('https://workdrive.zoho.com/link/abc');
+    expect((await c.post(ADMIN, '/zoho/items/d1/share', {})).body.url).toBe('https://workdrive.zoho.com/file/d1');         // an existing link is reused
+    expect((await c.post(SM, '/zoho/folders', { parent_id: 'root1', name: 'Nope' })).status).toBe(403);
+    expect((await c.delete(SM, '/zoho/items/d1')).status).toBe(403);
+    const audit = (await c.db.system(`SELECT action FROM audit_log WHERE action LIKE 'workspace.%'`)).rows.map((r: any) => r.action);
+    expect(audit).toEqual(expect.arrayContaining(['workspace.zoho_connected', 'workspace.uploaded', 'workspace.folder_created', 'workspace.trashed', 'workspace.link_created']));
+  });
+
+  it('disconnects and forgets the keys', async () => {
+    expect((await c.post(ADMIN, '/zoho/disconnect', {})).body.connected).toBe(false);
+    expect(revoked).toBe(true);
+    expect((await c.db.system(`SELECT settings ? 'zoho' AS has FROM companies`)).rows[0].has).toBe(false);
+    expect((await c.get(ADMIN, '/zoho/roots')).status).toBe(503);
+  });
+});
+

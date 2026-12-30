@@ -7,7 +7,7 @@
    Both stay on screen while the page scrolls and scroll on their own if they are taller than the window.
    Every module page also starts with a banner (the "hero"). The company can change its picture, per module, from the banner itself. */
 
-const NAV_SHORT = { dashboard: 'Dashboard', mywork: 'My Work', inventory: 'Inventory', crm: 'Sales', realtors: 'TARP', marketing: 'Marketing', cx: 'Customer Care', finance: 'Tri-Pay', accounting: 'Accounting', hr: 'HR', performance: 'Performance', learning: 'Learning', work: 'Projects', mail: 'Mail', library: 'Documents', forms: 'Forms', reports: 'Reports', chat: 'Connect', approvals: 'Approvals', admin: 'Admin' };
+const NAV_SHORT = { dashboard: 'Dashboard', mywork: 'My Work', inventory: 'Inventory', crm: 'Sales', realtors: 'TARP', marketing: 'Marketing', workspace: 'Workspace', cx: 'Customer Care', finance: 'Tri-Pay', accounting: 'Accounting', hr: 'HR', performance: 'Performance', learning: 'Learning', work: 'Projects', mail: 'Mail', library: 'Documents', forms: 'Forms', reports: 'Reports', chat: 'Connect', approvals: 'Approvals', admin: 'Admin' };
 /* What a person sees in the icon bar before they arrange it. The rest sits under More. */
 const NAV_FIRST = ['dashboard', 'mywork', 'inventory', 'crm', 'finance', 'accounting', 'hr', 'approvals'];
 const NAV_LS = () => 'triop.nav.' + (SESS.uid || '');
@@ -153,7 +153,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.app2')?.classList.remove('side-open'); });
 
 /* ---------- the banner at the top of a module ---------- */
-const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', realtors: 'Sales', marketing: 'Sales', cx: 'Sales', finance: 'Money', accounting: 'Money', hr: 'People', performance: 'People', learning: 'People', work: 'Work', mail: 'Work', library: 'Work', forms: 'Work', reports: 'Work', chat: 'Work', approvals: 'System', admin: 'System' };
+const HERO_KICKERS = { dashboard: 'Overview', inventory: 'Sales', crm: 'Sales', realtors: 'Sales', marketing: 'Sales', cx: 'Sales', finance: 'Money', accounting: 'Money', hr: 'People', performance: 'People', learning: 'People', work: 'Work', mail: 'Work', library: 'Work', workspace: 'Work', forms: 'Work', reports: 'Work', chat: 'Work', approvals: 'System', admin: 'System' };
 const heroBanner = mod => (SESS.banners || {})[mod] || '';
 function buildHero(mod) {
   const ph = document.querySelector('#main .pagehead'); if (!ph) return;

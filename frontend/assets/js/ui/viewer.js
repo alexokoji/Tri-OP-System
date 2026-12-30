@@ -8,6 +8,7 @@ const VIEW = { url: '', name: '', blob: null };
 const VIEW_EXT = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', txt: 'text/plain', csv: 'text/csv', tsv: 'text/tab-separated-values', json: 'application/json', md: 'text/markdown', log: 'text/plain', xml: 'text/xml', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 function viewKind(ct, name) {
   const ext = (String(name || '').split('.').pop() || '').toLowerCase(); const t = (ct && ct !== 'application/octet-stream' ? ct : VIEW_EXT[ext] || ct || '').toLowerCase();
+  if (ext === 'docx') return ['docx', t]; if (ext === 'xlsx') return ['xlsx', t]; if (ext === 'pptx') return ['pptx', t];
   if (t === 'application/pdf') return ['pdf', t];
   if (/^image\//.test(t)) return ['image', t];
   if (t === 'text/csv' || t === 'text/tab-separated-values') return ['table', t];
@@ -27,7 +28,7 @@ function csvRows(text, sep) {
 }
 async function viewFile(path, name, type) {
   if (!path) return toast('There is no file to open.', 'warn');
-  if (!String(path).startsWith('/files/')) return window.open(path, '_blank', 'noopener');      // a link to somewhere else (Drive, for example)
+  if (!/^\/(files|zoho)\//.test(String(path))) return window.open(path, '_blank', 'noopener');      // a link to somewhere else (Drive, for example)
   let blob, ct = type || '';
   try {
     const r = await apiRequest('GET', path, { raw: true, query: { inline: '1' } });
@@ -40,6 +41,10 @@ async function viewFile(path, name, type) {
   let body;
   if (kind === 'pdf') body = `<iframe class="vwr-frame" src="${VIEW.url}" title="${esc(name)}"></iframe>`;
   else if (kind === 'image') body = `<img class="vwr-img" src="${VIEW.url}" alt="${esc(name)}">`;
+  else if (kind === 'docx' || kind === 'xlsx' || kind === 'pptx') {
+    if (blob.size > 25 * 1024 * 1024) body = `<div class="vwr-none">${icon('file')}<b>${esc(name)}</b><p>This file is too large to preview. Download it to open it.</p></div>`;
+    else { try { body = await (kind === 'docx' ? vwoDocx : kind === 'xlsx' ? vwoXlsx : vwoPptx)(blob); } catch (e) { body = `<div class="vwr-none">${icon('file')}<b>${esc(name)}</b><p>${esc(e.message || 'This file could not be previewed.')} Download it to open it in the program that made it.</p></div>`; } }
+  }
   else if (kind === 'audio') body = `<audio class="vwr-media" controls src="${VIEW.url}"></audio>`;
   else if (kind === 'video') body = `<video class="vwr-media" controls src="${VIEW.url}"></video>`;
   else if (kind === 'text' || kind === 'table') {
