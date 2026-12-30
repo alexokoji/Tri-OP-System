@@ -24,7 +24,7 @@ const estateByName = n => n ? DB.q('estates').find(e => e.name.toLowerCase() ===
 COLL.leads = async () => {
   const [rows] = await Promise.all([API.all('/leads'), loadStages(), DB.ensure(['estates']), LEAD_FORM_KEY ? null : API.maybe('/crm/lead-form').then(r => { LEAD_FORM_KEY = r && r.key; }).catch(() => null)]);
   return rows.map(l => ({
-    id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', campaignId: l.campaign_id || '', tier: l.tier || '', score: l.score == null ? null : l.score, intake: l.intake || null, formRef: l.form_ref || '', budget: naira(l.budget_kobo),
+    id: l.id, name: l.name, phone: l.phone || '', email: l.email || '', source: srcIn(l.source), campaign: l.campaign || '', campaignId: l.campaign_id || '', campaignName: l.campaign_name || '', linkName: l.link_name || '', linkChannel: l.link_channel || '', creativeName: l.creative_name || '', creativeType: l.creative_type || '', tier: l.tier || '', score: l.score == null ? null : l.score, intake: l.intake || null, formRef: l.form_ref || '', budget: naira(l.budget_kobo),
     estateId: estateByName(l.property_interest)?.id || '', interest: l.property_interest || '', stage: stageName(l.stage_key), stageKey: l.stage_key,
     officer: l.assigned_to || '', created: ms(l.created_at), lastTouch: ms(l.last_activity_at), nextFollow: day(l.next_followup_at), lostReason: l.lost_reason || '',
     location: l.location || '', ready: l.ready_for_inspection === true ? 'yes' : l.ready_for_inspection === false ? 'no' : '', realtorId: l.realtor_ref || '', protectedUntil: day(l.protection_until), clientId: l.client_id || '', dupOf: l.duplicate_of || '', notes: '',

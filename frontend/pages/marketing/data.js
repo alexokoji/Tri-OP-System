@@ -22,6 +22,7 @@ COLL.mktSpend = async () => API.list('/marketing/spend');
 COLL.mktLinks = async () => API.list('/marketing/links');
 COLL.mktContent = async () => API.list('/marketing/content');
 COLL.mktPlatforms = async () => { const r = await API.maybe('/marketing/platforms'); return r ? [{ ...r, id: 'p' }] : []; };
+COLL.mktCreatives = async () => API.list('/marketing/creatives');
 COLL.mktCapture = async () => { const r = await API.maybe('/marketing/capture'); return r ? [{ ...r, id: 'c' }] : []; };
 COLL.mktAudiences = async () => API.list('/marketing/audiences');
 COLL.mktBroadcasts = async () => API.list('/marketing/broadcasts');
@@ -34,7 +35,7 @@ const mktPick = () => DB.q('mktCampaigns').filter(c => !['completed', 'cancelled
 
 NEEDS.marketing = (parts) => {
   const tab = parts[0] || 'overview';
-  if (tab === 'campaign') { if (MKT_ID !== parts[1]) DB.invalidate('mktDetail'); return ['mktCampaigns', 'mktDetail', 'estates', 'users', 'mktCapture', 'mktPlatforms']; }
+  if (tab === 'campaign') { if (MKT_ID !== parts[1]) DB.invalidate('mktDetail'); return ['mktCampaigns', 'mktDetail', 'estates', 'users', 'mktCapture', 'mktPlatforms', 'mktCreatives', 'campaigns', 'rltFormKey']; }
   const base = ['mktCampaigns', 'users'];
-  return base.concat({ overview: ['mktOverview'], campaigns: ['estates', 'mktArchived'], spend: ['mktSpend'], links: ['mktLinks'], content: ['mktContent'], audiences: ['mktAudiences', 'mktBroadcasts', 'estates'], capture: ['mktCapture'], platforms: ['mktPlatforms'] }[tab] || ['mktOverview']);
+  return base.concat({ overview: ['mktOverview'], campaigns: ['estates', 'mktArchived'], spend: ['mktSpend'], links: ['mktLinks', 'mktCreatives', 'campaigns', 'rltFormKey'], content: ['mktContent'], audiences: ['mktAudiences', 'mktBroadcasts', 'estates'], capture: ['mktCapture'], platforms: ['mktPlatforms'] }[tab] || ['mktOverview']);
 };

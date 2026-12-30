@@ -1,7 +1,7 @@
 'use strict';
 /* ----- Marketing: overview, campaigns, spend, tracking links, content calendar, audiences and broadcasts ----- */
 
-const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'platforms', l: 'Ad Platforms' }, { k: 'capture', l: 'Lead Capture' }];
+const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Creatives & Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'platforms', l: 'Ad Platforms' }, { k: 'capture', l: 'Lead Capture' }];
 const MKT_UI = { archived: false, view: 'calendar' };
 const mktOrigin = () => location.origin + '/m/';
 
@@ -11,7 +11,7 @@ PAGES.marketing = (parts, q) => {
   const body = { overview: mktOverview, campaigns: mktCampaigns, spend: mktSpendTab, links: mktLinks, content: mktContent, audiences: mktAudiences, capture: mktCapturePage, platforms: mktPlatforms }[tab]();
   const cs = DB.q('mktCampaigns'); const act = cs.filter(c => c.status === 'active').length;
   const acts = !mktW() ? '' : { overview: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`, campaigns: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`,
-    spend: mktCan('spend') ? `<button class="btn" data-act="mk.import">${icon('upload', 'sm')} Import spend</button><button class="btn primary" data-act="mk.spend">${icon('plus', 'sm')} Record spend</button>` : '', links: `<button class="btn primary" data-act="mk.link">${icon('plus', 'sm')} New tracking link</button>`,
+    spend: mktCan('spend') ? `<button class="btn" data-act="mk.import">${icon('upload', 'sm')} Import spend</button><button class="btn primary" data-act="mk.spend">${icon('plus', 'sm')} Record spend</button>` : '', links: `<button class="btn primary" data-act="mk.link">${icon('plus', 'sm')} New tracking links</button>`,
     content: `<button class="btn primary" data-act="mk.content">${icon('plus', 'sm')} Plan content</button>`, platforms: mktCan('spend') ? `<button class="btn" data-act="mk.plat.add">${icon('plus', 'sm')} Add figures</button>` : '', capture: mktCan('create') ? `<button class="btn primary" data-act="mk.cap.test">${icon('send', 'sm')} Send a test lead</button>` : '', audiences: `${mktCan('broadcast') ? `<button class="btn" data-act="mk.bc">${icon('send', 'sm')} New broadcast</button>` : ''}<button class="btn primary" data-act="mk.aud">${icon('plus', 'sm')} New audience</button>` }[tab] || '';
   return sgPage('mkt pg-sales-mkt-' + tab, pageHead({ title: 'Marketing', sub: `${cs.length} campaign${cs.length === 1 ? '' : 's'} · ${act} running now`, acts }) + tabs('marketing', tl, tab) + body);
 };
@@ -58,9 +58,9 @@ function mktCampaigns() {
 ACT['mk.archived'] = () => { MKT_UI.archived = !MKT_UI.archived; render(); };
 
 const MKT_FIELDS = (c = {}) => [{ n: 'name', l: 'Campaign name', req: true, ph: 'e.g. Harvest Estate launch' }, { n: 'objective', l: 'Main goal', t: 'select', o: Object.entries(MKT_OBJ), half: true }, { n: 'status', l: 'Status', t: 'select', o: Object.entries(MKT_STATUS).map(([k, v]) => [k, v[0]]), half: true },
-  { n: 'start_date', l: 'Starts', t: 'date', half: true }, { n: 'end_date', l: 'Ends', t: 'date', half: true }, { n: 'budget', l: 'Budget (₦)', t: 'money', half: true }, { n: 'estate_id', l: 'Estate promoted', t: 'select', o: DB.q('estates').map(e => [e.id, e.name]), blank: 'Not tied to one estate', half: true },
+  { n: 'start_date', l: 'Starts', t: 'date', half: true }, { n: 'end_date', l: 'Ends', t: 'date', half: true }, { n: 'budget', l: 'Budget (₦)', t: 'money', half: true }, { n: 'estate_id', l: c.id ? 'Estate promoted' : 'Project (estate) promoted', t: 'select', req: !c.id, o: DB.q('estates').map(e => [e.id, e.name]), blank: c.id ? 'Not tied to one estate' : 'Choose the project', half: true },
   { n: 'goal_leads', l: 'Goal: leads', t: 'number', half: true }, { n: 'goal_sales', l: 'Goal: sales value (₦)', t: 'money', half: true }, { n: 'owner_id', l: 'Owner', t: 'select', o: DB.q('users').map(u => [u.id, u.name]), blank: 'Me', half: true },
-  { n: 'landing_url', l: 'Landing page (where the tracking links send people)', ph: 'https://triconna.com/…', hint: 'Used by the campaign\'s tracking links.' }, { n: 'audience', l: 'Who it is for', t: 'textarea', ph: 'e.g. Diaspora buyers in the UK, 30–50' },
+  { n: 'landing_url', l: 'Landing page (where the tracking links send people)', req: !c.id, ph: 'https://triconna.com/…', hint: 'The page for this project. Every tracking link of the campaign sends people here.' }, { n: 'audience', l: 'Who it is for', t: 'textarea', ph: 'e.g. Diaspora buyers in the UK, 30–50' },
   { n: 'description', l: 'Plan and notes', t: 'textarea' }, ...(c.id ? [{ n: 'code', l: 'Campaign code', hint: 'Leads carry this code. Changing it does not affect leads already tied to the campaign.' }] : [])];
 const mktBody = v => ({ name: v.name, objective: v.objective || 'leads', status: v.status || 'draft', start_date: v.start_date || undefined, end_date: v.end_date || undefined, budget_kobo: v.budget ? kobo(v.budget) : 0, goal_leads: v.goal_leads || undefined, goal_sales_kobo: v.goal_sales ? kobo(v.goal_sales) : undefined,
   estate_id: v.estate_id || undefined, owner_id: v.owner_id || undefined, landing_url: v.landing_url || undefined, audience: v.audience || undefined, description: v.description || undefined });
@@ -99,22 +99,6 @@ ACT['mk.import'] = () => importDialog({ title: 'Import spend from CSV', cols: ['
     const r = await API.post('/marketing/spend/import', { csv }); DB.invalidate(['mktSpend', 'mktCampaigns', 'mktOverview']); render(); return r.added + ' of ' + r.total + ' rows added' + (r.failed.length ? '. Left out: ' + r.failed.slice(0, 3).map(f => 'row ' + f.row + ' (' + f.error + ')').join('; ') : ''); } });
 
 /* ---------- Tracking links ---------- */
-function mktLinks() {
-  const rows = DB.q('mktLinks').map(k => ({ ...k, url: mktOrigin() + k.code, conv: k.clicks ? mktPct(k.leads, k.clicks) : null }));
-  const clicks = sum(rows, r => r.clicks), leads = sum(rows, r => r.leads);
-  const tiles = sgTiles([{ ic: 'link', title: 'Active links', value: rows.filter(r => r.active).length, sub: rows.length + ' made in total' }, { cls: 'lime', ic: 'eye', title: 'Clicks', value: clicks, sub: 'People who opened a link' }, { cls: 'dark', ic: 'users', title: 'Leads from links', value: leads, sub: clicks ? mktPct(leads, clicks) + '% of clicks became a lead' : 'No clicks yet' }]);
-  return sgBanner('link', 'Each link counts the people who open it and carries the campaign to the website form, so the lead, the inspection and the sale are credited to the right campaign. Put one link on each ad, post or message.') + tiles + `<div style="height:16px"></div>` +
-    fxTable({ id: 'mktlinks', title: 'Tracking links', rows: () => rows, ph: 'Search links', sort: { k: 'clicks', dir: -1 }, empty: 'No tracking links yet.', onRow: k => ACT['mk.link.view']({ dataset: { id: k.id } }),
-      filters: [{ k: 'campaign_name', l: 'Campaign', o: uniq(rows.map(r => r.campaign_name)), get: r => r.campaign_name }, { k: 'channel', l: 'Channel', o: uniq(rows.map(r => r.channel)), get: r => r.channel }],
-      cols: [{ k: 'name', l: 'Link', r: k => `<div class="row" style="gap:10px;flex-wrap:nowrap">${rltQr(k.url, 44)}<div class="cellmain"><b>${esc(k.name)}</b><span>${esc(k.channel)} · ${esc(k.campaign_code)}</span></div></div>`, x: k => k.name + ' ' + k.channel + ' ' + k.campaign_name },
-        { k: 'url', l: 'Short link', r: k => `<code class="small">/m/${esc(k.code)}</code>`, x: k => k.url }, { k: 'clicks', l: 'Clicks', r: k => k.clicks, sv: k => k.clicks }, { k: 'leads', l: 'Leads', r: k => k.leads, sv: k => k.leads },
-        { k: 'active', l: 'Status', r: k => spill(k.active ? 'On' : 'Off', k.active ? 'ok' : 'mute'), sv: k => k.active ? 1 : 0 },
-        { k: 'a', l: '', r: k => `<button class="btn sm" data-act="copy" data-t="${esc(k.url)}">${icon('copy', 'sm')} Copy</button>`, x: () => '' }] });
-}
-ACT['mk.link'] = el => { const c = el && el.dataset && el.dataset.c || '';
-  openForm({ title: 'New tracking link', fields: [{ n: 'campaign_id', l: 'Campaign', t: 'select', req: true, o: mktPick() }, { n: 'name', l: 'Name', req: true, ph: 'e.g. Instagram bio link' }, { n: 'channel', l: 'Channel', t: 'select', req: true, o: MKT_CHANNELS, half: true }, { n: 'utm_medium', l: 'Type of placement', half: true, ph: 'e.g. paid, organic, bio, story' },
-    { n: 'destination_url', l: 'Send people to', ph: 'Leave blank to use the campaign\'s landing page', hint: 'A full address starting with https://' }, { n: 'utm_content', l: 'Which ad or post', ph: 'Optional, e.g. reel-3' }], vals: { campaign_id: c }, submit: 'Create link',
-    onSubmit: v => apiAct(() => API.post('/marketing/links', { campaign_id: v.campaign_id, name: v.name, channel: v.channel, destination_url: v.destination_url || undefined, utm_medium: v.utm_medium || undefined, utm_content: v.utm_content || undefined }), { reload: ['mktLinks', 'mktCampaigns', 'mktDetail'], ok: 'Link created' }) }); };
 ACT['mk.link.view'] = el => { const k = DB.q('mktLinks').find(x => x.id === el.dataset.id) || (mktDetail(MKT_ID)?.links || []).find(x => x.id === el.dataset.id); if (!k) return; const url = mktOrigin() + k.code;
   openModal({ title: esc(k.name), live: false, body: `<div class="stack" style="align-items:center;gap:14px">${rltQr(url, 220)}<div class="sg-url small" style="word-break:break-all;text-align:center">${esc(url)}</div>${kv([['Goes to', esc(k.destination_url)], ['Clicks', k.clicks], ['Leads', k.leads ?? 0], ['Status', k.active ? 'On' : 'Switched off']])}</div>`,
     foot: `<button class="btn" data-act="copy" data-t="${esc(url)}">${icon('copy', 'sm')} Copy link</button>${mktCan('edit') ? `<button class="btn" data-act="mk.link.toggle" data-id="${k.id}" data-on="${k.active ? 1 : 0}">${k.active ? 'Switch off' : 'Switch on'}</button>` : ''}${mktCan('delete') && !k.leads ? `<button class="btn danger" data-act="mk.link.del" data-id="${k.id}">Delete</button>` : ''}<button class="btn primary" data-act="ov.close">Close</button>` }); };
@@ -209,7 +193,7 @@ const mkSnippet = (url, camp) => `<script>
   sessionStorage.setItem("triopLead", TRIOP_ID);
   function sendLead(fields) {            // call it after each step of the form, with what you know so far
     var q = new URLSearchParams(location.search);
-    var lead = Object.assign({ id: TRIOP_ID, campaign: ${JSON.stringify(camp || 'CAMPAIGN-CODE')}, source: q.get("utm_source") || "" }, fields);
+    var lead = Object.assign({ id: TRIOP_ID, campaign: ${JSON.stringify(camp || 'CAMPAIGN-CODE')}, source: q.get("utm_source") || "", link_code: q.get("ml") || "" }, fields);   // ml is the tracking link the visitor came through
     return fetch(TRIOP_URL, { method: "POST", body: JSON.stringify(lead) });   // plain text body: no CORS set-up needed
   }
   // sendLead({ estate: "Heritage Residence", name: "Ada Obi", phone: "08031234567", lives: "Nigeria" });

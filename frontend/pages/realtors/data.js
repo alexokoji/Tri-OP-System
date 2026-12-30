@@ -41,6 +41,7 @@ COLL.events = async () => (await API.list('/realtors/events', { from: addDays(to
   id: e.id, title: e.title, type: evtType(e), venue: e.location || '', date: localDay(e.starts_at), time: localTime(e.starts_at), batch: e.batch || '',
   invited: e.invited, attended: e.attended, created: ms(e.created_at), ...(EVT_DETAIL[e.id] || {}),
 }));
+COLL.mktRecruitLinks = async () => (await API.list('/marketing/links')).filter(k => k.recruit_campaign_id);
 /* The company's public form key: the Form A links carry it so the public page can submit. */
 COLL.rltFormKey = async () => { const r = await API.maybe('/realtors/form-key'); return [{ id: 'key', key: r && r.form_key || '' }]; };
 const rltFormKey = () => DB.get('rltFormKey', 'key')?.key || '';
@@ -48,7 +49,7 @@ const rltFormKey = () => DB.get('rltFormKey', 'key')?.key || '';
 NEEDS.realtors = (parts) => {
   const tab = parts[0] || 'pipeline';
   const base = ['realtors', 'campaigns'];
-  return base.concat({ events: ['events'], network: ['sales', 'commissions'], leads: ['leads'], reports: ['events', 'sales', 'commissions'], formA: ['rltFormKey', 'forms'], sources: ['rltFormKey'] }[tab] || []);
+  return base.concat({ events: ['events'], network: ['sales', 'commissions'], leads: ['leads'], reports: ['events', 'sales', 'commissions'], formA: ['rltFormKey', 'forms'], sources: ['rltFormKey', 'mktRecruitLinks', 'mktCreatives'] }[tab] || []);
 };
 
 /* A deal is one purchase, not one plot: the plots bought together on Tri-Pay share one purchase reference and count once. */
@@ -88,7 +89,7 @@ async function rltSetItem(id, k, done) {
 ACT['forma.submit'] = el => {
   const form = $('#forma'); const fields = [{ n: 'name', l: 'Full name', req: true }, { n: 'phone', l: 'Phone number', req: true }, { n: 'email', l: 'Email', req: true }, { n: 'address', l: 'Address' }, { n: 'refcode', l: 'Referral code' }, { n: 'heard', l: 'Heard' }, { n: 'agree', l: 'Consent', t: 'check', req: true }];
   const v = readForm(form, fields); if (!v) return; if (!v.agree) { toast('Please accept the data consent.', 'warn'); return; }
-  const body = { name: v.name, phone: v.phone, email: v.email || undefined, address: (v.address || '').trim() || undefined, how_heard: v.heard || undefined, ref: (v.refcode || '').trim().toUpperCase() || undefined, c: el.dataset.camp || undefined };
+  const body = { name: v.name, phone: v.phone, email: v.email || undefined, address: (v.address || '').trim() || undefined, how_heard: v.heard || undefined, ref: (v.refcode || '').trim().toUpperCase() || undefined, c: el.dataset.camp || undefined, ml: el.dataset.ml || undefined };
   el.disabled = true;
   fetch(API_BASE + '/public/realtor-signup', { method: 'POST', headers: { 'content-type': 'application/json', 'x-form-key': el.dataset.k }, body: JSON.stringify(body) })
     .then(async r => { const d = await r.json().catch(() => null); if (!r.ok) throw new ApiError(r.status, d); return d; })
