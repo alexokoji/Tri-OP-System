@@ -30,7 +30,8 @@ ACT['t.page'] = el => { TBL[el.dataset.t].page += +el.dataset.d; retable(el.data
 ACT['t.clearsel'] = el => { TBL[el.dataset.t].sel.clear(); retable(el.dataset.t); };
 ACT['t.bulk'] = el => { const st = TBL[el.dataset.t]; st.def.bulk[+el.dataset.i].f([...st.sel]); };
 ACT['t.exmenu'] = el => {
-  const id = el.dataset.t; openModal({ title: 'Export', body: `<p class="muted" style="margin-bottom:14px">Exports the rows matching your current search and filters.</p><div class="stack" style="gap:8px"><button class="btn" data-act="t.ex" data-t="${id}" data-f="xlsx">${icon('file', 'sm')} Excel</button><button class="btn" data-act="t.ex" data-t="${id}" data-f="csv">${icon('file', 'sm')} CSV</button><button class="btn" data-act="t.ex" data-t="${id}" data-f="pdf">${icon('file', 'sm')} PDF (print)</button></div>`, live: false });
+  const id = el.dataset.t;
+  openExport(() => { const st = TBL[id], def = st.def; return { title: def.title || def.id, cols: def.cols.map(c => ({ l: c.l, x: r => c.x ? c.x(r) : c.sv ? c.sv(r) : c.r ? textOf(c.r(r)) : r[c.k] })).filter(c => c.l), rows: tableRows(id) }; });
 };
 ACT['t.ex'] = el => {
   const st = TBL[el.dataset.t], def = st.def; const rows = tableRows(el.dataset.t);
@@ -47,7 +48,7 @@ function exportRows(title, cols, rows, fmt) {
 function printHtml(html) { $('#print-root').innerHTML = html; setTimeout(() => window.print(), 80); }
 function exportBtn(title, cols, rowsFn) { const id = 'ex_' + rid(); EXP[id] = { title, cols, rowsFn }; return `<button class="btn sm" data-act="ex.menu" data-i="${id}">${icon('download', 'sm')} Export</button>`; }
 const EXP = {};
-ACT['ex.menu'] = el => { const id = el.dataset.i; openModal({ title: 'Export', body: `<div class="stack" style="gap:8px"><button class="btn" data-act="ex.go" data-i="${id}" data-f="xlsx">Excel</button><button class="btn" data-act="ex.go" data-i="${id}" data-f="csv">CSV</button><button class="btn" data-act="ex.go" data-i="${id}" data-f="pdf">PDF (print)</button></div>`, live: false }); };
+ACT['ex.menu'] = el => { const id = el.dataset.i; openExport(() => { const e = EXP[id]; return { title: e.title, cols: e.cols, rows: e.rowsFn() }; }); };
 ACT['ex.go'] = el => { const e = EXP[el.dataset.i]; exportRows(e.title, e.cols, e.rowsFn(), el.dataset.f); closeOverlay(); };
 
 /* table input handlers (wired from app.js) */

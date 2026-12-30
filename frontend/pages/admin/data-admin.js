@@ -42,8 +42,8 @@ ACT['bin.purge'] = el => confirmDlg('Delete this record for good? It cannot be b
 /* ---- export ---- */
 ACT['adm.export'] = async () => {
   const kinds = await API.list('/data/export'); if (!kinds.length) return toast('Your role cannot export data.', 'warn');
-  openForm({ title: 'Export a table', fields: [{ n: 'c', l: 'Data set', t: 'select', req: true, blank: false, o: kinds.map(k => [k.key, k.label]) }, { n: 'f', l: 'Format', t: 'select', blank: false, o: [['csv', 'CSV'], ['xlsx', 'Excel'], ['json', 'JSON']] }], vals: { f: 'csv' }, submit: 'Export',
-    onSubmit: v => { fetchDownload(`/data/export/${v.c}?format=${v.f}`, `${v.c}.${v.f}`); } });
+  openForm({ title: 'Export a table', fields: [{ n: 'c', l: 'Data set', t: 'select', req: true, blank: false, o: kinds.map(k => [k.key, k.label]) }, { n: 'f', l: 'Format', t: 'select', blank: false, o: [['csv', 'CSV'], ['xlsx', 'Excel'], ['json', 'JSON']] }, ...(perm('workspace', 'upload') ? [{ n: 'dest', l: 'Send it to', t: 'select', blank: false, o: [['download', 'This computer'], ['workspace', 'Workspace (Zoho WorkDrive)']] }] : [])], vals: { f: 'csv', dest: 'download' }, submit: 'Export',
+    onSubmit: v => { if (v.dest === 'workspace') { closeAllOverlays(); sendToWorkspace(() => serverFile(`/data/export/${v.c}`, { format: v.f }, `${v.c}.${v.f}`), v.c); return false; } fetchDownload(`/data/export/${v.c}?format=${v.f}`, `${v.c}.${v.f}`); } });
 };
 ACT['adm.backup'] = () => {
   if (!perm('data', 'backup')) return toast('Only the Super Admin can download a snapshot.', 'warn');

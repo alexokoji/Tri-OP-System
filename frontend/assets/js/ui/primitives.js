@@ -97,5 +97,5 @@ const userChip = id => { const u = userById(id); return u ? `<span class="row" s
 const opts = (list, sel, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : '') + list.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(l)}</option>`; }).join('');
 const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v ?? '—'}</dd>`).join('')}</dl>`;
 const emptyState = (msg, ic = 'inbox') => `<div class="empty">${icon(ic)}<div>${esc(msg)}</div></div>`;
-const textOf = html => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent.trim(); };
+const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html).replace(/<\/(b|span|div|p|small|li)>/gi, m => m + ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
 const ACT = {}; const ACTB = {};
