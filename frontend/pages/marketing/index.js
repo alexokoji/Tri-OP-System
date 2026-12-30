@@ -1,18 +1,18 @@
 'use strict';
 /* ----- Marketing: overview, campaigns, spend, tracking links, content calendar, audiences and broadcasts ----- */
 
-const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }];
+const MKT_TABS = () => [{ k: 'overview', l: 'Overview' }, { k: 'campaigns', l: 'Campaigns' }, { k: 'spend', l: 'Budget & Spend' }, { k: 'links', l: 'Tracking Links' }, { k: 'content', l: 'Content Calendar' }, { k: 'audiences', l: 'Audiences & Messages' }, { k: 'capture', l: 'Lead Capture' }];
 const MKT_UI = { archived: false };
 const mktOrigin = () => location.origin + '/m/';
 
 PAGES.marketing = (parts, q) => {
   if (parts[0] === 'campaign') return mktCampaignPage(parts[1]);
   const tl = MKT_TABS(); const tab = parts[0] && tl.find(t => t.k === parts[0]) ? parts[0] : 'overview';
-  const body = { overview: mktOverview, campaigns: mktCampaigns, spend: mktSpendTab, links: mktLinks, content: mktContent, audiences: mktAudiences }[tab]();
+  const body = { overview: mktOverview, campaigns: mktCampaigns, spend: mktSpendTab, links: mktLinks, content: mktContent, audiences: mktAudiences, capture: mktCapturePage }[tab]();
   const cs = DB.q('mktCampaigns'); const act = cs.filter(c => c.status === 'active').length;
   const acts = !mktW() ? '' : { overview: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`, campaigns: `<button class="btn primary" data-act="mk.new">${icon('plus', 'sm')} New campaign</button>`,
     spend: mktCan('spend') ? `<button class="btn" data-act="mk.import">${icon('upload', 'sm')} Import spend</button><button class="btn primary" data-act="mk.spend">${icon('plus', 'sm')} Record spend</button>` : '', links: `<button class="btn primary" data-act="mk.link">${icon('plus', 'sm')} New tracking link</button>`,
-    content: `<button class="btn primary" data-act="mk.content">${icon('plus', 'sm')} Plan content</button>`, audiences: `${mktCan('broadcast') ? `<button class="btn" data-act="mk.bc">${icon('send', 'sm')} New broadcast</button>` : ''}<button class="btn primary" data-act="mk.aud">${icon('plus', 'sm')} New audience</button>` }[tab] || '';
+    content: `<button class="btn primary" data-act="mk.content">${icon('plus', 'sm')} Plan content</button>`, capture: mktCan('create') ? `<button class="btn primary" data-act="mk.cap.test">${icon('send', 'sm')} Send a test lead</button>` : '', audiences: `${mktCan('broadcast') ? `<button class="btn" data-act="mk.bc">${icon('send', 'sm')} New broadcast</button>` : ''}<button class="btn primary" data-act="mk.aud">${icon('plus', 'sm')} New audience</button>` }[tab] || '';
   return sgPage('mkt pg-sales-mkt-' + tab, pageHead({ title: 'Marketing', sub: `${cs.length} campaign${cs.length === 1 ? '' : 's'} · ${act} running now`, acts }) + tabs('marketing', tl, tab) + body);
 };
 
@@ -189,3 +189,40 @@ ACT['mk.bc.view'] = el => { const b = DB.q('mktBroadcasts').find(x => x.id === e
     foot: `${b.status !== 'sent' && mktCan('broadcast') ? `<button class="btn danger" data-act="mk.bc.del" data-id="${b.id}">Delete</button><button class="btn primary" data-act="mk.bc.send" data-id="${b.id}">${icon('send', 'sm')} Send now</button>` : ''}<button class="btn" data-act="ov.close">Close</button>` }); };
 ACT['mk.bc.send'] = el => { const b = DB.q('mktBroadcasts').find(x => x.id === el.dataset.id); if (!b) return; confirmDlg(`Send <b>${esc(b.name)}</b> to everyone in ${esc(b.audience_name || 'the audience')} who has ${b.channel === 'sms' ? 'a phone number' : 'an email address'}? This cannot be undone.`, () => apiAct(() => API.post('/marketing/broadcasts/' + b.id + '/send', {}), { reload: ['mktBroadcasts'], ok: r => r.queued + ' message' + (r.queued === 1 ? '' : 's') + ' queued to send' }).then(() => closeAllOverlays()), { title: 'Send broadcast', yes: 'Send' }); };
 ACT['mk.bc.del'] = el => confirmDlg('Delete this draft?', () => apiAct(() => API.del('/marketing/broadcasts/' + el.dataset.id), { reload: ['mktBroadcasts'], ok: 'Draft deleted' }).then(() => closeAllOverlays()), { title: 'Delete draft', yes: 'Delete', danger: true });
+
+/* ---------- Lead capture: the address landing pages and forms send leads to ---------- */
+const mkCapUrl = (c) => location.origin + c.path;
+const mkSnippet = (url, camp) => `<script>
+  // One id per visitor, kept for the visit, so every step of the form updates the same lead.
+  var TRIOP_URL = "${url}";
+  var TRIOP_ID = sessionStorage.getItem("triopLead") || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
+  sessionStorage.setItem("triopLead", TRIOP_ID);
+  function sendLead(fields) {            // call it after each step of the form, with what you know so far
+    var q = new URLSearchParams(location.search);
+    var lead = Object.assign({ id: TRIOP_ID, campaign: ${JSON.stringify(camp || 'CAMPAIGN-CODE')}, source: q.get("utm_source") || "" }, fields);
+    return fetch(TRIOP_URL, { method: "POST", body: JSON.stringify(lead) });   // plain text body: no CORS set-up needed
+  }
+  // sendLead({ estate: "Heritage Residence", name: "Ada Obi", phone: "08031234567", lives: "Nigeria" });
+  // sendLead({ pay: "Instalments", ready: "Within 3 months", time: "Evenings", score: 5, tier: "WARM", completed: "Yes" });
+</script>`;
+function mktCapturePage() {
+  const c = DB.q('mktCapture')[0];
+  if (!c) return card('Lead capture', '<p class="muted">Your role cannot open lead capture.</p>', { ic: 'inbox' });
+  const url = mkCapUrl(c);
+  const tiles = sgTiles([{ ic: 'inbox', title: 'Leads from forms', value: c.counts.total, sub: 'Sent in by landing pages' }, { cls: 'lime', ic: 'check', title: 'Finished the form', value: c.counts.completed, sub: c.counts.total ? mktPct(c.counts.completed, c.counts.total) + '% of them' : 'None yet' }, { cls: 'dark', ic: 'bell', title: 'HOT leads', value: c.counts.hot, sub: 'The sales team is alerted the moment a lead turns HOT' }]);
+  const how = card('Send leads to Tri-OP instead of Google Sheets', `<p class="muted">Send a <b>POST</b> to this address with the lead as JSON in the body. Send it as plain text (do not set a JSON content type), so the browser needs no CORS set-up. The same <code>id</code> sent again updates that lead, so the four steps of a form make one lead.</p>
+    <div class="fld" style="margin-top:10px"><label>Address</label><div class="sg-url small" style="word-break:break-all">${esc(url)}</div></div>
+    <div class="row wrap" style="margin:10px 0"><button class="btn sm" data-act="copy" data-t="${esc(url)}">${icon('copy', 'sm')} Copy address</button>${mktCan('edit') ? `<button class="btn sm danger" data-act="mk.cap.rotate">${icon('key', 'sm')} Make a new address</button>` : ''}</div>
+    <p class="small muted">Anyone with this address can send leads, so keep it to your landing pages. If it leaks, make a new one: the old one stops working at once and you paste the new one into your pages.</p>`, { ic: 'link' });
+  const fields = card('What to send', `<div class="twrap"><table class="tbl"><thead><tr><th>Field</th><th>What it is</th></tr></thead><tbody>${[['id', 'Required. Your own unique id for the lead. Send the same id on every step.'], ['estate, name, phone', 'The estate they asked about and who they are. Phone numbers like 0803… are fixed to +234… automatically.'], ['lives', 'Nigeria or Abroad'], ['pay, ready, time', 'Their answers: how they plan to pay, when they are ready, the best time to call'], ['score, tier', 'Score 0 to 6. Tier HOT, WARM, COLD or Incomplete. Tier HOT alerts the sales team.'], ['source, campaign', 'Where the click came from (facebook, instagram…) and the campaign code or name, which ties the lead to a campaign here'], ['completed', 'Yes or No'], ['status', 'Optional. A pipeline stage. A new lead starts as New.']].map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`, { ic: 'list' });
+  const code = card('Paste this in the landing page', `<pre class="vwr-text" style="max-height:300px">${esc(mkSnippet(url))}</pre><div class="row wrap" style="margin-top:10px"><button class="btn sm" data-act="copy" data-t="${esc(mkSnippet(url))}">${icon('copy', 'sm')} Copy the code</button></div><p class="small muted" style="margin-top:8px">Each campaign page has the same code with its own campaign code filled in.</p>`, { ic: 'file' });
+  const recent = fxTable({ id: 'mkcap', title: 'Latest leads from forms', rows: () => c.recent.map(r => ({ ...r, ts: Date.parse(r.last_activity_at) })), ps: 8, sort: { k: 'ts', dir: -1 }, empty: 'Nothing has arrived yet. Send a test lead to try it.', onRow: r => { location.hash = '#/crm/leads?l=' + r.id; },
+    cols: [{ k: 'name', l: 'Lead', r: r => `<div class="cellmain"><b>${esc(r.name)}</b><span>${esc(r.phone || 'No phone yet')}</span></div>`, x: r => r.name + ' ' + (r.phone || '') },
+      { k: 'tier', l: 'Score', r: r => (r.tier ? tierPill(r.tier) : '<span class="muted">—</span>') + (r.score != null ? ' <small class="muted">' + r.score + '/6</small>' : ''), sv: r => r.score ?? -1 },
+      { k: 'campaign_name', l: 'Campaign', r: r => esc(r.campaign_name || r.campaign || '') || '<span class="muted">—</span>' }, { k: 'source', l: 'Source', r: r => esc(capWords(r.source || '')) },
+      { k: 'intake', l: 'Form', r: r => spill(r.intake && r.intake.completed === 'Yes' ? 'Finished' : 'Started', r.intake && r.intake.completed === 'Yes' ? 'ok' : 'mute') }, { k: 'ts', l: 'Last step', r: r => fmtDT(r.ts), sv: r => r.ts }] }, { ic: 'inbox', pill: mktCan('create') ? `<button class="btn sm" data-act="mk.cap.clear">Remove test leads</button>` : '' });
+  return tiles + `<div style="height:16px"></div><div class="grid g2" style="margin-bottom:16px;align-items:start">${how}${fields}</div><div style="margin-bottom:16px">${code}</div>${recent}`;
+}
+ACT['mk.cap.test'] = () => apiAct(() => API.post('/marketing/capture/test', {}), { reload: ['mktCapture'], ok: 'A test lead was sent through the address. It is in the table below and in Sales, Leads.' });
+ACT['mk.cap.clear'] = () => apiAct(() => API.post('/marketing/capture/clear-tests', {}), { reload: ['mktCapture'], ok: r => r.removed + ' test lead' + (r.removed === 1 ? '' : 's') + ' removed' });
+ACT['mk.cap.rotate'] = () => confirmDlg('Make a new address? The current one stops working straight away, so every landing page using it must be given the new one.', () => apiAct(() => API.post('/marketing/capture/rotate', {}), { reload: ['mktCapture'], ok: 'New address made. Copy it into your pages.' }), { title: 'New address', yes: 'Make a new address', danger: true });

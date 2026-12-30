@@ -36,9 +36,9 @@ export class CrmService {
     return r?.id ?? null;
   }
 
-  async capture(input: LeadInput, actorId?: string | null) {
+  async capture(input: LeadInput, actorId?: string | null, opts: { noContact?: boolean } = {}) {
     const phone = normalizePhone(input.phone), email = normalizeEmail(input.email);
-    if (!phone && !email) throw new BadRequestException('A phone number or an email address is required');
+    if (!phone && !email && !opts.noContact) throw new BadRequestException('A phone number or an email address is required');
     if (input.phone && !phone) throw new BadRequestException('Phone number is not valid');
 
     const dup = await this.db.one(
@@ -59,7 +59,7 @@ export class CrmService {
     }
     if (!campaignId && input.campaign_id) campaignId = (await this.db.one(`SELECT id FROM mkt_campaigns WHERE id = $1`, [input.campaign_id]))?.id ?? null;
     if (!campaignId && input.campaign) {
-      const c = await this.db.one(`SELECT id FROM mkt_campaigns WHERE upper(code) = upper($1) AND archived_at IS NULL`, [input.campaign.trim()]);
+      const c = await this.db.one(`SELECT id FROM mkt_campaigns WHERE (upper(code) = upper($1) OR lower(name) = lower($1)) AND archived_at IS NULL ORDER BY (upper(code) = upper($1)) DESC LIMIT 1`, [input.campaign.trim()]);
       campaignId = c?.id ?? null;
     }
     const lead = await this.db.one(

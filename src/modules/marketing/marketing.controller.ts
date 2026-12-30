@@ -4,6 +4,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 import { AuthUser } from '../../platform/auth/auth.types';
 import { Can, CurrentUser } from '../../platform/auth/decorators';
+import { LeadCaptureService } from './lead-capture.service';
 import { MarketingService } from './marketing.service';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
@@ -43,7 +44,17 @@ class BroadcastDto extends createZodDto(z.object({ name: z.string().trim().min(2
 
 @ApiTags('Marketing') @ApiBearerAuth() @Controller('marketing')
 export class MarketingController {
-  constructor(private svc: MarketingService) {}
+  constructor(private svc: MarketingService, private capture: LeadCaptureService) {}
+
+  // Lead capture: the address landing pages post to
+  @Get('capture') @Can('marketing', 'view')
+  captureInfo() { return this.capture.info(); }
+  @Post('capture/rotate') @Can('marketing', 'edit')
+  rotateKey() { return this.capture.rotate().then(() => this.capture.info()); }
+  @Post('capture/test') @Can('marketing', 'create')
+  captureTest() { return this.capture.test(); }
+  @Post('capture/clear-tests') @Can('marketing', 'create')
+  clearTests() { return this.capture.clearTest(); }
 
   @Get('overview') @Can('marketing', 'view')
   overview(@Query('months') months?: string) { return this.svc.overview(months ? Number(months) : 6); }
