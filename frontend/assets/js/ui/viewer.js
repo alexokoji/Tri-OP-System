@@ -53,8 +53,17 @@ async function viewFile(path, name, type) {
     else body = `<pre class="vwr-text">${esc(text)}</pre>${blob.size > 600000 ? '<p class="small muted">Showing the start of the file. Download it to read all of it.</p>' : ''}`;
   } else body = `<div class="vwr-none">${icon('file')}<b>${esc(name)}</b><p>A preview is not available for this kind of file (${esc((String(name).split('.').pop() || 'file').toUpperCase())}). Download it to open it in the program that made it.</p></div>`;
   openModal({ title: esc(name || 'Document'), xl: true, live: false, body: `<div class="vwr">${body}</div><div class="small muted vwr-meta">${esc(size)}</div>`,
-    foot: `<button class="btn" data-act="file.save">${icon('download', 'sm')} Download</button>${['pdf', 'image'].includes(kind) ? `<button class="btn" data-act="file.tab">${icon('arrowur', 'sm')} Open in New Tab</button>` : ''}<button class="btn primary" data-act="ov.close">Close</button>` });
+    foot: `<button class="btn" data-act="vwr.full">${icon('arrowur', 'sm')} Full screen</button><button class="btn" data-act="file.save">${icon('download', 'sm')} Download</button>${['pdf', 'image'].includes(kind) ? `<button class="btn" data-act="file.tab">${icon('arrowur', 'sm')} Open in New Tab</button>` : ''}<button class="btn primary" data-act="ov.close">Close</button>` });
 }
 ACT['file.view'] = el => viewFile(el.dataset.url, el.dataset.name, el.dataset.type);
 ACT['file.save'] = () => { if (!VIEW.url) return; const a = document.createElement('a'); a.href = VIEW.url; a.download = VIEW.name; document.body.appendChild(a); a.click(); a.remove(); };
 ACT['file.tab'] = () => { if (VIEW.url) window.open(VIEW.url, '_blank', 'noopener'); };
+
+/* Full screen: the window fills the whole screen (and the browser's own full screen is used where it exists), so a document can be read properly. The same button leaves it. */
+ACT['vwr.full'] = el => {
+  const m = el.closest('.modal'); if (!m) return; const on = m.classList.toggle('maxi');
+  el.innerHTML = on ? `${icon('x', 'sm')} Exit full screen` : `${icon('arrowur', 'sm')} Full screen`;
+  if (on) { const r = m.requestFullscreen || m.webkitRequestFullscreen; if (r) { try { Promise.resolve(r.call(m)).catch(() => { }); } catch (e) { } } }
+  else if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => { });
+};
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.querySelectorAll('.modal.maxi').forEach(m => { m.classList.remove('maxi'); const b = m.querySelector('[data-act="vwr.full"]'); if (b) b.innerHTML = `${icon('arrowur', 'sm')} Full screen`; }); });
