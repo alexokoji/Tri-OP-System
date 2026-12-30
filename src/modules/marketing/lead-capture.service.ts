@@ -11,7 +11,7 @@ const clip = (v: unknown, n: number) => { const s = v === undefined || v === nul
 const slug = (v: string | undefined) => v ? v.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || undefined : undefined;
 const yes = (v: unknown) => /^(y|yes|true|1|completed|complete)$/i.test(String(v ?? '').trim());
 
-export interface CapturePayload { id?: unknown; estate?: unknown; name?: unknown; phone?: unknown; email?: unknown; lives?: unknown; pay?: unknown; ready?: unknown; time?: unknown; score?: unknown; tier?: unknown; source?: unknown; campaign?: unknown; completed?: unknown; status?: unknown }
+export interface CapturePayload { id?: unknown; estate?: unknown; name?: unknown; phone?: unknown; email?: unknown; lives?: unknown; pay?: unknown; ready?: unknown; time?: unknown; score?: unknown; tier?: unknown; source?: unknown; campaign?: unknown; completed?: unknown; status?: unknown; link_code?: unknown; ml?: unknown }
 
 /**
  * Leads sent in by a landing page or form (a Google Form, an embedded form, a script): the same lead arrives up to four times as the person moves through
@@ -74,12 +74,12 @@ export class LeadCaptureService {
     if (lives) answers.lives = lives; for (const k of ['pay', 'ready', 'time'] as const) { const v = clip((p as any)[k], 300); if (v) answers[k] = v; }
     if (p.completed !== undefined && p.completed !== null && p.completed !== '') answers.completed = yes(p.completed) ? 'Yes' : 'No';
     if (phoneRaw && !phone) answers.phone_as_typed = phoneRaw;
-    const source = slug(clip(p.source, 60)), campaign = clip(p.campaign, 200);
+    const source = slug(clip(p.source, 60)), campaign = clip(p.campaign, 200); const linkCode = clip(p.link_code ?? p.ml, 20);
 
     const cur: any = await this.db.one(`SELECT * FROM leads WHERE form_ref = $1 AND deleted_at IS NULL`, [id]);
     let leadId: string; let created = false; let before: string | null = null; let assigned: string | null = null;
     if (!cur) {
-      const lead: any = await this.crm.capture({ name: name || 'Website visitor', phone: phone ? phoneRaw : undefined, email: email ?? undefined, source: source ?? 'website', campaign, property_interest: estate, location: lives }, null, { noContact: true });
+      const lead: any = await this.crm.capture({ name: name || 'Website visitor', phone: phone ? phoneRaw : undefined, email: email ?? undefined, source: source ?? 'website', campaign, property_interest: estate, location: lives, link_code: linkCode }, null, { noContact: true });
       leadId = lead.id; created = true; assigned = lead.assigned_to ?? null;
       const stage = clip(p.status, 40); const st: any = stage ? await this.db.one(`SELECT key FROM pipeline_stages WHERE lower(key) = lower($1) OR lower(name) = lower($1)`, [stage]) : null;
       await this.db.query(`UPDATE leads SET form_ref = $2, intake = $3::jsonb, score = $4, tier = $5${st && st.key !== 'new' ? ', stage_key = $6' : ''} WHERE id = $1`,
@@ -98,6 +98,10 @@ export class LeadCaptureService {
         set('campaign', campaign);
         const c: any = await this.db.one(`SELECT id FROM mkt_campaigns WHERE (upper(code) = upper($1) OR lower(name) = lower($1)) AND archived_at IS NULL ORDER BY (upper(code) = upper($1)) DESC LIMIT 1`, [campaign]);
         if (c) set('campaign_id', c.id);
+      }
+      if (linkCode) {
+        const k: any = await this.db.one(`SELECT id, campaign_id FROM mkt_links WHERE code = upper($1) AND campaign_id IS NOT NULL`, [linkCode]);
+        if (k) { set('link_id', k.id); if (!cur.campaign_id) set('campaign_id', k.campaign_id); }
       }
       if (scoreN !== undefined) set('score', scoreN);
       if (tier) set('tier', tier);

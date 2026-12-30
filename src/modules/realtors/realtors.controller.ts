@@ -15,7 +15,7 @@ const person = { name: z.string().min(2), phone: z.string().min(7), email: z.str
 
 class RegisterDto extends createZodDto(z.object({ ...person, ...sourceFields, walk_in: z.boolean().optional(), received_by: z.string().uuid().optional(), onboarding_batch: z.string().max(40).optional() })) {}
 class ImportDto extends createZodDto(z.object({ csv: z.string().min(10).max(2_000_000) })) {}
-class PublicSignupDto extends createZodDto(z.object({ ...person, ref: z.string().max(40).optional(), c: z.string().max(40).optional() })) {}
+class PublicSignupDto extends createZodDto(z.object({ ...person, ref: z.string().max(40).optional(), c: z.string().max(40).optional(), ml: z.string().max(20).optional() })) {}
 class RealtorPatchDto extends createZodDto(z.object({ name: z.string().min(2), email: z.string().email(), onboarding_batch: z.string().max(40).nullable(), how_heard: z.string().max(200), home_address: z.string().trim().max(300).nullable() }).partial()) {}
 class ItemDto extends createZodDto(z.object({ done: z.boolean().default(true), done_on: date.optional(), note: z.string().max(500).optional() })) {}
 class SideStateDto extends createZodDto(z.object({ state: z.enum(['inactive', 'exited', 'reactivate']), reason: z.string().min(3) })) {}
@@ -51,7 +51,10 @@ export class RealtorsController {
     if (!company) throw new UnauthorizedException('Invalid form key');
     return this.db.runInTenant(company.id, undefined, async () => {
       try {
-        const r = await this.svc.register({ name: dto.name, phone: dto.phone, email: dto.email, how_heard: dto.how_heard, address: dto.address, referral_code: dto.ref, campaign_slug: dto.c }, null);
+        // a tracking link from Marketing: it decides the campaign when the form was opened without one, and is remembered on the recruit
+        const k: any = dto.ml ? await this.db.one(`SELECT k.id, rc.slug FROM mkt_links k LEFT JOIN consultant_campaigns rc ON rc.id = k.recruit_campaign_id WHERE k.code = upper($1)`, [dto.ml]) : null;
+        const r = await this.svc.register({ name: dto.name, phone: dto.phone, email: dto.email, how_heard: dto.how_heard, address: dto.address, referral_code: dto.ref, campaign_slug: dto.c || k?.slug || undefined }, null);
+        if (k) await this.db.query(`UPDATE realtors SET link_id = $2 WHERE id = $1`, [r.id, k.id]);
         return { received: true, reference: r.id.slice(0, 8).toUpperCase() };
       } catch (e: any) {
         if (e?.status === 409) return { received: true, already_registered: true };   // do not reveal who is registered

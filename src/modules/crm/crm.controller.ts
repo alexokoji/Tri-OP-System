@@ -107,7 +107,8 @@ export class CrmController {
     if (q.followup_due === 'true') w.push(`l.next_followup_at <= now() AND l.stage_key NOT IN ('won','lost')`);
     const { limit, offset } = pageOf({ page: Number(q.page), page_size: Number(q.page_size) });
     const rows = await this.db.rows(
-      `SELECT l.*, u.full_name AS assignee_name FROM leads l LEFT JOIN users u ON u.id = l.assigned_to WHERE ${w.join(' AND ')}
+      `SELECT l.*, u.full_name AS assignee_name, mc.name AS campaign_name, mc.code AS campaign_code, ml.name AS link_name, ml.channel AS link_channel, cr.name AS creative_name, cr.type AS creative_type
+         FROM leads l LEFT JOIN users u ON u.id = l.assigned_to LEFT JOIN mkt_campaigns mc ON mc.id = l.campaign_id LEFT JOIN mkt_links ml ON ml.id = l.link_id LEFT JOIN mkt_creatives cr ON cr.id = ml.creative_id WHERE ${w.join(' AND ')}
         ORDER BY l.created_at DESC LIMIT ${limit} OFFSET ${offset}`, p);
     return { data: rows };
   }

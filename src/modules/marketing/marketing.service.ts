@@ -90,11 +90,11 @@ export class MarketingService {
   async getCampaign(id: string) {
     const c: any = await this.db.one(`SELECT c.*, e.name AS estate_name, e.code AS estate_code, u.full_name AS owner_name FROM mkt_campaigns c LEFT JOIN estates e ON e.id = c.estate_id LEFT JOIN users u ON u.id = c.owner_id WHERE c.id = $1`, [id]);
     if (!c) throw new NotFoundException('Campaign not found');
-    const [m, funnel, bySource, links, spendByChannel, spend, content, broadcasts, leads, stock, platforms] = await Promise.all([
+    const [m, funnel, bySource, links, spendByChannel, spend, content, broadcasts, leads, stock, platforms, creatives] = await Promise.all([
       this.metrics([id]),
       this.db.rows(`SELECT l.stage_key, coalesce(ps.name, l.stage_key) AS name, count(*)::int AS n FROM leads l LEFT JOIN pipeline_stages ps ON ps.key = l.stage_key WHERE l.campaign_id = $1 AND l.deleted_at IS NULL GROUP BY l.stage_key, ps.name, ps.position ORDER BY coalesce(ps.position, 99)`, [id]),
       this.db.rows(`SELECT l.source, count(*)::int AS leads, count(*) FILTER (WHERE l.stage_key = 'won')::int AS won FROM leads l WHERE l.campaign_id = $1 AND l.deleted_at IS NULL GROUP BY l.source ORDER BY count(*) DESC`, [id]),
-      this.db.rows(`SELECT k.*, (SELECT count(*)::int FROM leads l WHERE l.link_id = k.id AND l.deleted_at IS NULL) AS leads FROM mkt_links k WHERE k.campaign_id = $1 ORDER BY k.created_at DESC`, [id]),
+      this.listLinks({ campaign_id: id }),
       this.db.rows(`SELECT channel, coalesce(sum(amount_kobo), 0) AS spend FROM mkt_spend WHERE campaign_id = $1 GROUP BY channel ORDER BY sum(amount_kobo) DESC`, [id]),
       this.db.rows(`SELECT s.*, u.full_name AS by_name FROM mkt_spend s LEFT JOIN users u ON u.id = s.created_by WHERE s.campaign_id = $1 ORDER BY s.spend_date DESC, s.created_at DESC LIMIT 200`, [id]),
       this.db.rows(`SELECT ct.*, u.full_name AS owner_name FROM mkt_content ct LEFT JOIN users u ON u.id = ct.owner_id WHERE ct.campaign_id = $1 ORDER BY ct.scheduled_for NULLS LAST, ct.created_at DESC`, [id]),
@@ -105,10 +105,11 @@ export class MarketingService {
       c.estate_id ? this.db.one(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'available')::int AS available, count(*) FILTER (WHERE status = 'reserved')::int AS reserved,
                                         count(*) FILTER (WHERE status IN ('allocated', 'paid', 'documented'))::int AS sold FROM plots WHERE estate_id = $1`, [c.estate_id]) : Promise.resolve(null),
       this.ads.byPlatform(id),
+      this.creatives({ campaign_id: id }),
     ]);
     return { ...c, budget_kobo: num(c.budget_kobo), goal_sales_kobo: c.goal_sales_kobo == null ? null : num(c.goal_sales_kobo), metrics: m[id] ?? this.blank(), funnel, by_source: bySource,
       links, spend_by_channel: spendByChannel.map((r: any) => ({ channel: r.channel, spend_kobo: num(r.spend) })), spend: spend.map((r: any) => ({ ...r, amount_kobo: num(r.amount_kobo) })), content, broadcasts,
-      leads: leads.map((r: any) => ({ ...r, sale_kobo: num(r.sale_kobo) })), estate_stock: stock, platforms };
+      leads: leads.map((r: any) => ({ ...r, sale_kobo: num(r.sale_kobo) })), estate_stock: stock, platforms, creatives };
   }
 
   async createCampaign(d: { name: string; objective?: string; status?: string; start_date?: string; end_date?: string; budget_kobo?: number; goal_leads?: number; goal_sales_kobo?: number; estate_id?: string; owner_id?: string; audience?: string; landing_url?: string; description?: string; tags?: string[]; code?: string }, actorId: string) {
@@ -238,21 +239,103 @@ export class MarketingService {
     }
     throw new ConflictException('Could not make a link code. Try again.');
   }
-  async listLinks(campaignId?: string) {
-    return this.db.rows(`SELECT k.*, c.name AS campaign_name, c.code AS campaign_code, (SELECT count(*)::int FROM leads l WHERE l.link_id = k.id AND l.deleted_at IS NULL) AS leads
-                          FROM mkt_links k JOIN mkt_campaigns c ON c.id = k.campaign_id ${campaignId ? 'WHERE k.campaign_id = $1' : ''} ORDER BY k.created_at DESC LIMIT 500`, campaignId ? [campaignId] : []);
+  async listLinks(q: { campaign_id?: string; recruit_campaign_id?: string; creative_id?: string } = {}) {
+    const w = ['true']; const p: any[] = [];
+    if (q.campaign_id) { p.push(q.campaign_id); w.push(`k.campaign_id = $${p.length}`); }
+    if (q.recruit_campaign_id) { p.push(q.recruit_campaign_id); w.push(`k.recruit_campaign_id = $${p.length}`); }
+    if (q.creative_id) { p.push(q.creative_id); w.push(`k.creative_id = $${p.length}`); }
+    return this.db.rows(`SELECT k.*, c.name AS campaign_name, c.code AS campaign_code, rc.name AS recruit_campaign_name, cr.name AS creative_name, cr.type AS creative_type,
+                                (SELECT count(*)::int FROM leads l WHERE l.link_id = k.id AND l.deleted_at IS NULL) AS leads, (SELECT count(*)::int FROM realtors r WHERE r.link_id = k.id) AS recruits
+                           FROM mkt_links k LEFT JOIN mkt_campaigns c ON c.id = k.campaign_id LEFT JOIN consultant_campaigns rc ON rc.id = k.recruit_campaign_id LEFT JOIN mkt_creatives cr ON cr.id = k.creative_id
+                          WHERE ${w.join(' AND ')} ORDER BY k.created_at DESC LIMIT 500`, p);
   }
-  async createLink(d: { campaign_id: string; name: string; channel: string; destination_url?: string; utm_source?: string; utm_medium?: string; utm_content?: string }, actorId: string) {
-    const c: any = await this.db.one(`SELECT landing_url FROM mkt_campaigns WHERE id = $1`, [d.campaign_id]);
-    if (!c) throw new NotFoundException('Campaign not found');
-    const dest = (d.destination_url ?? c.landing_url ?? '').trim();
+  /** One tracking link. For a marketing campaign the destination defaults to its landing page; for a recruitment campaign the destination is given (its registration form). */
+  async createLink(d: { campaign_id?: string; recruit_campaign_id?: string; creative_id?: string; name: string; channel: string; destination_url?: string; utm_source?: string; utm_medium?: string; utm_content?: string }, actorId: string) {
+    if (!d.campaign_id && !d.recruit_campaign_id) throw new BadRequestException('Choose the campaign this link is for');
+    let landing: string | null = null;
+    if (d.campaign_id) { const c: any = await this.db.one(`SELECT landing_url FROM mkt_campaigns WHERE id = $1`, [d.campaign_id]); if (!c) throw new NotFoundException('Campaign not found'); landing = c.landing_url; }
+    else if (!(await this.db.one(`SELECT 1 FROM consultant_campaigns WHERE id = $1`, [d.recruit_campaign_id]))) throw new NotFoundException('Recruitment campaign not found');
+    if (d.creative_id) { const cr: any = await this.db.one(`SELECT campaign_id, recruit_campaign_id FROM mkt_creatives WHERE id = $1`, [d.creative_id]); if (!cr) throw new NotFoundException('Ad creative not found'); if ((d.campaign_id ?? null) !== cr.campaign_id || (d.recruit_campaign_id ?? null) !== cr.recruit_campaign_id) throw new BadRequestException('That ad creative belongs to another campaign'); }
+    const dest = (d.destination_url ?? landing ?? '').trim();
     try { const u = new URL(dest); if (!/^https?:$/.test(u.protocol)) throw new Error('x'); } catch { throw new BadRequestException('The destination must be a full web address starting with https://. Set the campaign\'s landing page, or give one here.'); }
     const code = await this.newLinkCode();
-    const r = await this.db.one(`INSERT INTO mkt_links (company_id, campaign_id, code, name, channel, destination_url, utm_source, utm_medium, utm_content, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [this.db.companyId, d.campaign_id, code, d.name.trim(), d.channel.trim(), dest, d.utm_source ?? d.channel.trim().toLowerCase().replace(/\s+/g, '-'), d.utm_medium ?? null, d.utm_content ?? null, actorId]);
-    await this.audit.record({ action: 'marketing.link_created', entity: 'marketing_link', entityId: r.id, after: { code, campaign_id: d.campaign_id } });
+    const r = await this.db.one(`INSERT INTO mkt_links (company_id, campaign_id, recruit_campaign_id, creative_id, code, name, channel, destination_url, utm_source, utm_medium, utm_content, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [this.db.companyId, d.campaign_id ?? null, d.recruit_campaign_id ?? null, d.creative_id ?? null, code, d.name.trim(), d.channel.trim(), dest, d.utm_source ?? d.channel.trim().toLowerCase().replace(/\s+/g, '-'), d.utm_medium ?? null, d.utm_content ?? null, actorId]);
+    await this.audit.record({ action: 'marketing.link_created', entity: 'marketing_link', entityId: r.id, after: { code, campaign_id: d.campaign_id ?? null, recruit_campaign_id: d.recruit_campaign_id ?? null, creative_id: d.creative_id ?? null } });
     return r;
   }
+
+  /** The usual way to make links: name the ad creative once (a reel, a graphic, a carousel) and get one link for each place it will be posted. */
+  async createLinks(d: { campaign_id?: string; recruit_campaign_id?: string; creative_id?: string; creative?: { name: string; type?: string; notes?: string }; channels: string[]; destination_url?: string }, actorId: string) {
+    const channels = [...new Set(d.channels.map((c) => c.trim()).filter(Boolean))]; if (!channels.length) throw new BadRequestException('Choose where it will be posted');
+    let cid = d.creative_id ?? null; let creative: any = null;
+    if (!cid && d.creative) creative = await this.createCreative({ campaign_id: d.campaign_id, recruit_campaign_id: d.recruit_campaign_id, ...d.creative }, actorId);
+    if (creative) cid = creative.id;
+    const cr: any = cid ? await this.db.one(`SELECT id, name FROM mkt_creatives WHERE id = $1`, [cid]) : null;
+    const slug = (cr?.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || undefined;
+    const links: any[] = [];
+    for (const ch of channels) links.push(await this.createLink({ campaign_id: d.campaign_id, recruit_campaign_id: d.recruit_campaign_id, creative_id: cid ?? undefined, name: cr ? `${cr.name} · ${ch}` : ch, channel: ch, destination_url: d.destination_url, utm_content: slug }, actorId));
+    return { creative: cr ?? null, links };
+  }
+
+  // ───────── Ad creatives ─────────
+
+  async createCreative(d: { campaign_id?: string; recruit_campaign_id?: string; name: string; type?: string; notes?: string }, actorId: string) {
+    if (!d.campaign_id && !d.recruit_campaign_id) throw new BadRequestException('Choose the campaign this ad creative is for');
+    const dup = await this.db.one(`SELECT id FROM mkt_creatives WHERE lower(name) = lower($1) AND campaign_id IS NOT DISTINCT FROM $2 AND recruit_campaign_id IS NOT DISTINCT FROM $3`, [d.name.trim(), d.campaign_id ?? null, d.recruit_campaign_id ?? null]);
+    if (dup) throw new ConflictException(`There is already an ad creative called "${d.name.trim()}" in this campaign`);
+    const r = await this.db.one(`INSERT INTO mkt_creatives (company_id, campaign_id, recruit_campaign_id, name, type, notes, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [this.db.companyId, d.campaign_id ?? null, d.recruit_campaign_id ?? null, d.name.trim(), d.type ?? 'video', d.notes ?? null, actorId]);
+    await this.audit.record({ action: 'marketing.creative_created', entity: 'marketing_creative', entityId: r.id, after: { name: r.name, type: r.type } });
+    return r;
+  }
+  async updateCreative(id: string, d: { name?: string; type?: string; notes?: string | null; active?: boolean }) {
+    const sets: string[] = []; const p: any[] = [id];
+    for (const k of ['name', 'type', 'notes', 'active'] as const) if ((d as any)[k] !== undefined) { p.push((d as any)[k]); sets.push(`${k} = $${p.length}`); }
+    if (!sets.length) return this.db.one(`SELECT * FROM mkt_creatives WHERE id = $1`, [id]);
+    const r = await this.db.one(`UPDATE mkt_creatives SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, p);
+    if (!r) throw new NotFoundException('Ad creative not found');
+    // switching a creative off also switches its links off, so the ad that is stopped stops counting new clicks as live
+    if (d.active !== undefined) await this.db.query(`UPDATE mkt_links SET active = $2 WHERE creative_id = $1`, [id, d.active]);
+    return r;
+  }
+  async removeCreative(id: string) {
+    const used: any = await this.db.one(`SELECT (SELECT count(*) FROM mkt_links k WHERE k.creative_id = $1 AND (k.clicks > 0 OR EXISTS (SELECT 1 FROM leads l WHERE l.link_id = k.id) OR EXISTS (SELECT 1 FROM realtors r WHERE r.link_id = k.id))) AS n`, [id]);
+    if (Number(used?.n) > 0) throw new ConflictException('Clicks or leads came through this ad creative, so it cannot be deleted. Switch it off instead.');
+    await this.db.query(`DELETE FROM mkt_links WHERE creative_id = $1`, [id]);
+    const r = await this.db.one(`DELETE FROM mkt_creatives WHERE id = $1 RETURNING id`, [id]);
+    if (!r) throw new NotFoundException('Ad creative not found');
+    return { id, deleted: true };
+  }
+
+  /**
+   * How each ad creative is doing: clicks on its links, the leads (or realtor recruits) that came from those clicks, the sales, and a plain verdict set against the
+   * campaign's own average, so the weak ones can be stopped. Too few clicks to judge says so instead of guessing.
+   */
+  async creatives(q: { campaign_id?: string; recruit_campaign_id?: string } = {}) {
+    const w = ['true']; const p: any[] = [];
+    if (q.campaign_id) { p.push(q.campaign_id); w.push(`cr.campaign_id = $${p.length}`); }
+    if (q.recruit_campaign_id) { p.push(q.recruit_campaign_id); w.push(`cr.recruit_campaign_id = $${p.length}`); }
+    const rows: any[] = await this.db.rows(
+      `SELECT cr.id, cr.name, cr.type, cr.notes, cr.active, cr.campaign_id, cr.recruit_campaign_id, cr.created_at, c.name AS campaign_name, c.code AS campaign_code, rc.name AS recruit_campaign_name,
+              (SELECT count(*)::int FROM mkt_links k WHERE k.creative_id = cr.id) AS links,
+              (SELECT coalesce(sum(k.clicks), 0)::int FROM mkt_links k WHERE k.creative_id = cr.id) AS clicks,
+              (SELECT count(*)::int FROM leads l JOIN mkt_links k ON k.id = l.link_id WHERE k.creative_id = cr.id AND l.deleted_at IS NULL) AS leads,
+              (SELECT count(*)::int FROM leads l JOIN mkt_links k ON k.id = l.link_id WHERE k.creative_id = cr.id AND l.deleted_at IS NULL AND l.stage_key = 'won') AS won,
+              (SELECT count(DISTINCT s.id)::int FROM sales s JOIN leads l ON l.id = s.lead_id JOIN mkt_links k ON k.id = l.link_id WHERE k.creative_id = cr.id AND s.status IN ('active', 'completed')) AS sales,
+              (SELECT count(*)::int FROM realtors r JOIN mkt_links k ON k.id = r.link_id WHERE k.creative_id = cr.id) AS recruits
+         FROM mkt_creatives cr LEFT JOIN mkt_campaigns c ON c.id = cr.campaign_id LEFT JOIN consultant_campaigns rc ON rc.id = cr.recruit_campaign_id WHERE ${w.join(' AND ')} ORDER BY cr.created_at DESC LIMIT 500`, p);
+    const results = (r: any) => (r.recruit_campaign_id ? r.recruits : r.leads);
+    const tClicks = rows.reduce((t, r) => t + r.clicks, 0), tRes = rows.reduce((t, r) => t + results(r), 0); const avg = tClicks ? tRes / tClicks : 0;
+    return rows.map((r) => {
+      const res = results(r); const conv = r.clicks ? Math.round((res / r.clicks) * 1000) / 10 : null;
+      let verdict: 'good' | 'ok' | 'weak' | 'early' | 'off' = 'early';
+      if (!r.active) verdict = 'off';
+      else if (r.clicks >= 30) verdict = (res === 0 && r.clicks >= 50) || (avg > 0 && res / r.clicks < avg * 0.5) ? 'weak' : avg > 0 && res / r.clicks >= avg * 0.8 ? 'good' : 'ok';
+      return { ...r, results: res, conversion_pct: conv, verdict };
+    });
+  }
+
   async updateLink(id: string, d: Record<string, any>) {
     const sets: string[] = []; const p: any[] = [id];
     for (const k of ['name', 'channel', 'destination_url', 'utm_source', 'utm_medium', 'utm_content', 'active']) if (d[k] !== undefined) { p.push(d[k]); sets.push(`${k} = $${p.length}`); }
@@ -262,7 +345,7 @@ export class MarketingService {
     return r;
   }
   async removeLink(id: string) {
-    const used = await this.db.one(`SELECT count(*)::int AS n FROM leads WHERE link_id = $1`, [id]);
+    const used = await this.db.one(`SELECT (SELECT count(*) FROM leads WHERE link_id = $1) + (SELECT count(*) FROM realtors WHERE link_id = $1) AS n`, [id]);
     if (num(used?.n)) throw new ConflictException('Leads came through this link, so it cannot be deleted. Switch it off instead.');
     const r = await this.db.one(`DELETE FROM mkt_links WHERE id = $1 RETURNING id`, [id]);
     if (!r) throw new NotFoundException('Link not found');
@@ -279,7 +362,7 @@ export class MarketingService {
   /** The public short link: records the click and returns where to send the visitor, with the campaign and UTM details added so the website form can pass them on. */
   async followLink(code: string, referrer: string | null, userAgent: string | null): Promise<string | null> {
     const row: any = (await this.db.system(
-      `SELECT k.*, c.code AS campaign_code, c.status AS campaign_status FROM mkt_links k JOIN mkt_campaigns c ON c.id = k.campaign_id WHERE k.code = $1`, [String(code).toUpperCase()])).rows[0];
+      `SELECT k.*, c.code AS campaign_code, c.status AS campaign_status FROM mkt_links k LEFT JOIN mkt_campaigns c ON c.id = k.campaign_id WHERE k.code = $1`, [String(code).toUpperCase()])).rows[0];
     if (!row || !row.active) return null;
     const ua = userAgent ?? ''; const device = /bot|crawl|spider|preview|facebookexternalhit|slackbot|whatsapp/i.test(ua) ? 'bot' : /mobile|android|iphone/i.test(ua) ? 'mobile' : 'desktop';
     if (device !== 'bot') {
@@ -288,8 +371,10 @@ export class MarketingService {
     }
     const u = new URL(row.destination_url);
     const set = (k: string, v: string | null) => { if (v) u.searchParams.set(k, v); };
-    set('utm_source', row.utm_source); set('utm_medium', row.utm_medium); set('utm_campaign', row.campaign_code); set('utm_content', row.utm_content);
-    set('mc', row.campaign_code); set('ml', row.code);
+    set('utm_source', row.utm_source); set('utm_medium', row.utm_medium); set('utm_campaign', row.campaign_code ?? null); set('utm_content', row.utm_content);
+    set('mc', row.campaign_code ?? null); set('ml', row.code);
+    // a page inside Tri-OP (a registration form) keeps its settings after the #, so the link code goes there
+    if (u.hash.includes('/')) { u.searchParams.delete('ml'); const h = u.hash.includes('?') ? u.hash + '&' : u.hash + '?'; u.hash = h + 'ml=' + encodeURIComponent(row.code); }
     return u.toString();
   }
 

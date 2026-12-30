@@ -33,7 +33,11 @@ class SyncDto extends createZodDto(z.object({ days: z.number().int().min(1).max(
 class StatDto extends createZodDto(z.object({ campaign_id: z.string().uuid(), platform: z.string().trim().min(1).max(40), day: date.optional(), impressions: z.number().int().min(0).optional(), reach: z.number().int().min(0).optional(), clicks: z.number().int().min(0).optional(), leads: z.number().int().min(0).optional() })) {}
 class LinkMetaDto extends createZodDto(z.object({ ext_campaign_id: z.string().trim().min(1).max(40), campaign_id: z.string().uuid() })) {}
 class CsvDto extends createZodDto(z.object({ csv: z.string().min(10).max(2_000_000) })) {}
-class LinkDto extends createZodDto(z.object({ campaign_id: z.string().uuid(), name: z.string().trim().min(2).max(120), channel: z.string().trim().min(2).max(60), destination_url: z.string().url().max(500).optional(), utm_source: z.string().max(60).optional(), utm_medium: z.string().max(60).optional(), utm_content: z.string().max(100).optional() })) {}
+class LinkDto extends createZodDto(z.object({ campaign_id: z.string().uuid().optional(), recruit_campaign_id: z.string().uuid().optional(), creative_id: z.string().uuid().optional(), name: z.string().trim().min(2).max(120), channel: z.string().trim().min(2).max(60), destination_url: z.string().url().max(500).optional(), utm_source: z.string().max(60).optional(), utm_medium: z.string().max(60).optional(), utm_content: z.string().max(100).optional() })) {}
+const CREATIVE_TYPES = ['video', 'reel', 'graphic', 'carousel', 'story', 'text', 'audio', 'other'] as const;
+class GenerateDto extends createZodDto(z.object({ campaign_id: z.string().uuid().optional(), recruit_campaign_id: z.string().uuid().optional(), creative_id: z.string().uuid().optional(), creative: z.object({ name: z.string().trim().min(2).max(120), type: z.enum(CREATIVE_TYPES).optional(), notes: z.string().max(1000).optional() }).optional(), channels: z.array(z.string().trim().min(2).max(60)).min(1).max(15), destination_url: z.string().url().max(500).optional() })) {}
+class CreativeDto extends createZodDto(z.object({ campaign_id: z.string().uuid().optional(), recruit_campaign_id: z.string().uuid().optional(), name: z.string().trim().min(2).max(120), type: z.enum(CREATIVE_TYPES).optional(), notes: z.string().max(1000).optional() })) {}
+class CreativePatchDto extends createZodDto(z.object({ name: z.string().trim().min(2).max(120), type: z.enum(CREATIVE_TYPES), notes: z.string().max(1000).nullable(), active: z.boolean() }).partial()) {}
 class LinkPatchDto extends createZodDto(z.object({ name: z.string().trim().min(2).max(120), channel: z.string().trim().min(2).max(60), destination_url: z.string().url().max(500), utm_source: z.string().max(60).nullable(), utm_medium: z.string().max(60).nullable(), utm_content: z.string().max(100).nullable(), active: z.boolean() }).partial()) {}
 const contentFields = { campaign_id: z.string().uuid(), title: z.string().trim().min(2).max(200), type: z.enum(CONTENT_TYPES), channel: z.string().max(60), status: z.enum(CONTENT_STATUSES), scheduled_for: date, owner_id: z.string().uuid(), url: z.string().url().max(500), body: z.string().max(20000), notes: z.string().max(5000) };
 class ContentDto extends createZodDto(z.object(contentFields).partial({ campaign_id: true, type: true, channel: true, status: true, scheduled_for: true, owner_id: true, url: true, body: true, notes: true })) {}
@@ -117,9 +121,22 @@ export class MarketingController {
 
   // Tracking links
   @Get('links') @Can('marketing', 'view')
-  links(@Query('campaign_id') campaignId?: string) { return this.svc.listLinks(campaignId); }
+  links(@Query() q: { campaign_id?: string; recruit_campaign_id?: string; creative_id?: string }) { return this.svc.listLinks(q); }
   @Post('links') @Can('marketing', 'create')
   createLink(@Body() dto: LinkDto, @CurrentUser() u: AuthUser) { return this.svc.createLink(dto as any, u.id); }
+  @Post('links/generate') @Can('marketing', 'create')
+  generateLinks(@Body() dto: GenerateDto, @CurrentUser() u: AuthUser) { return this.svc.createLinks(dto as any, u.id); }
+
+  // Ad creatives
+  @Get('creatives') @Can('marketing', 'view')
+  creatives(@Query() q: { campaign_id?: string; recruit_campaign_id?: string }) { return this.svc.creatives(q); }
+  @Post('creatives') @Can('marketing', 'create')
+  createCreative(@Body() dto: CreativeDto, @CurrentUser() u: AuthUser) { return this.svc.createCreative(dto as any, u.id); }
+  @Patch('creatives/:id') @Can('marketing', 'edit')
+  updateCreative(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreativePatchDto) { return this.svc.updateCreative(id, dto as any); }
+  @Delete('creatives/:id') @Can('marketing', 'delete')
+  removeCreative(@Param('id', ParseUUIDPipe) id: string) { return this.svc.removeCreative(id); }
+
   @Get('links/:id/stats') @Can('marketing', 'view')
   linkStats(@Param('id', ParseUUIDPipe) id: string) { return this.svc.linkStats(id); }
   @Patch('links/:id') @Can('marketing', 'edit')
